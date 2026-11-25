@@ -135,4 +135,23 @@ export const config = {
   get cadastroEmpresaAdaptador() {
     return texto('CADASTRO_EMPRESA_ADAPTADOR', 'dev');
   },
+  get armazenamentoAdaptador() {
+    return texto('ARMAZENAMENTO_ADAPTADOR', 'local');
+  },
+  /** Raiz do armazenamento local. Fora de `public/`, sempre. */
+  get armazenamentoRaiz() {
+    return texto('ARMAZENAMENTO_LOCAL_RAIZ', './var/documentos');
+  },
+  /**
+   * Validade do link assinado de documento, em segundos. Curta: o link serve à
+   * aba que está abrindo o arquivo agora. O teto de 3600 é cobrado em
+   * `emitirLink`.
+   */
+  get documentoLinkValidadeSegundos() {
+    return inteiro('DOCUMENTO_LINK_VALIDADE_SEGUNDOS', 120);
+  },
+  /** Teto de tamanho de upload, em bytes (seção 4.4: "configurável"). */
+  get documentoTamanhoMaximoBytes() {
+    return inteiro('DOCUMENTO_TAMANHO_MAXIMO_BYTES', 15728640);
+  },
 };
