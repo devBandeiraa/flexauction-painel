@@ -5,6 +5,11 @@
  * contexto, e é dele que `salvarDadosEmpresa` tira a organização. Nenhum id de
  * lead vem do formulário — se viesse, bastaria trocá-lo no navegador para
  * escrever no cadastro de outra empresa.
+ *
+ * O mesmo formulário atende três intenções, e o campo `intencao` diz qual
+ * (tarefa 2.8). O que **não** é intenção vira `salvar`, que é o caminho que
+ * valida tudo: requisição sem o campo, ou com valor inventado, não ganha o
+ * caminho mais permissivo.
  */
 import { banco } from '../db/driver.ts';
 import { protegerMutacao, mensagemRecusa } from '../seguranca/requisicao.ts';
@@ -15,6 +20,12 @@ import {
   salvarDadosEmpresa,
   type EntradaEmpresa,
 } from './dados-empresa.ts';
+import {
+  descartarRascunho,
+  MENSAGEM_RECUSA_RASCUNHO,
+  salvarRascunho,
+  type MotivoRecusaRascunho,
+} from './rascunho.ts';
 import type { EstadoEmpresa } from './estados.ts';
 
 export type { EstadoEmpresa } from './estados.ts';
@@ -64,9 +75,31 @@ function devolver(dados: FormData): Record<string, string> {
   return valores;
 }
 
+/** As três intenções do formulário. Texto desconhecido vira `salvar`. */
+export type IntencaoEmpresa = 'salvar' | 'rascunho' | 'descartar';
+
+export function intencaoDaEmpresa(dados: FormData): IntencaoEmpresa {
+  const valor = texto(dados, 'intencao');
+  return valor === 'rascunho' || valor === 'descartar' ? valor : 'salvar';
+}
+
+function recusaDeRascunho(
+  motivo: MotivoRecusaRascunho,
+  dados: FormData,
+  tentativa: number,
+): EstadoEmpresa {
+  return {
+    erro: MENSAGEM_RECUSA_RASCUNHO[motivo],
+    bloqueado: motivo === 'cadastro_enviado',
+    valores: devolver(dados),
+    tentativa,
+  };
+}
+
 export function processarEmpresa(dados: FormData, tentativa = Date.now()): EstadoEmpresa {
   const db = banco();
   const { ip, userAgent } = requisicaoAtual();
+  const intencao = intencaoDaEmpresa(dados);
 
   const leitura = sessaoDaArea('CENTRAL');
   if (!leitura.ok) {
@@ -96,13 +129,47 @@ export function processarEmpresa(dados: FormData, tentativa = Date.now()): Estad
     return { erro: mensagemRecusa(protecao), valores: devolver(dados), tentativa };
   }
 
-  const resultado = salvarDadosEmpresa(db, leitura.ctx, entradaDaEmpresa(dados), {
+  const contexto = {
     ator: atorDoContexto(db, leitura.ctx),
     origem: origemDoContexto(leitura.ctx, { ip: protecao.ip, userAgent }),
-  });
+  };
+
+  // Guardar sem validar (seção 4.1). Não toca o lead: o cadastro continua
+  // com o último valor que passou pela validação.
+  if (intencao === 'rascunho') {
+    const guardado = salvarRascunho(
+      db,
+      leitura.ctx,
+      { etapa: 'empresa', campos: devolver(dados) },
+      contexto,
+    );
+    if (!guardado.ok) return recusaDeRascunho(guardado.motivo, dados, tentativa);
+    return {
+      rascunhoSalvo: true,
+      rascunhoVazio: guardado.vazio,
+      valores: devolver(dados),
+      tentativa,
+    };
+  }
+
+  // Voltar ao que está gravado no cadastro: joga fora o que estava guardado.
+  if (intencao === 'descartar') {
+    const descarte = descartarRascunho(db, leitura.ctx, { etapa: 'empresa' }, contexto);
+    if (!descarte.ok) return recusaDeRascunho(descarte.motivo, dados, tentativa);
+    // Sem `valores`: é o que faz a tela voltar aos valores gravados, em vez de
+    // redesenhar o que a pessoa acabou de descartar.
+    return { descartado: true, tentativa };
+  }
+
+  const resultado = salvarDadosEmpresa(db, leitura.ctx, entradaDaEmpresa(dados), contexto);
 
   if (!resultado.ok) {
     if (resultado.motivo === 'dados_invalidos') {
+      // Recusa não apaga o que foi escrito: o rascunho guarda o formulário
+      // como ele está, para a correção sobreviver a fechar a aba. Se nem o
+      // rascunho couber, a recusa dos campos continua sendo a resposta — a
+      // pessoa precisa saber o que corrigir, e o texto está na tela.
+      salvarRascunho(db, leitura.ctx, { etapa: 'empresa', campos: devolver(dados) }, contexto);
       return { campos: resultado.erros, valores: devolver(dados), tentativa };
     }
     return {
@@ -112,6 +179,11 @@ export function processarEmpresa(dados: FormData, tentativa = Date.now()): Estad
       tentativa,
     };
   }
+
+  // Gravou: o valor validado é o canônico, e o rascunho da etapa sai de cena.
+  // Deixá-lo ali faria a próxima visita retomar o texto antigo por cima do que
+  // acabou de ser salvo.
+  descartarRascunho(db, leitura.ctx, { etapa: 'empresa' }, contexto);
 
   return { salvo: true, alterados: resultado.camposAlterados.length, tentativa };
 }

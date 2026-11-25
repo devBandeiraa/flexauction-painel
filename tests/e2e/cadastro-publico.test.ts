@@ -340,7 +340,170 @@ describe('dados da empresa pela Server Action', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 3. Isolamento entre empresas
+// 3. Rascunho do passo da empresa (tarefa 2.8)
+// ---------------------------------------------------------------------------
+
+describe('rascunho do cadastro pela Server Action', () => {
+  /** O que está guardado no rascunho da organização, direto do banco. */
+  function rascunhoGravado(): Record<string, Record<string, string>> {
+    const linha = banco().one<{ dados: string }>('SELECT dados FROM cadastro_rascunhos');
+    return JSON.parse(linha?.dados ?? '{}');
+  }
+
+  test('"continuar depois" guarda o formulário incompleto e não toca o cadastro', async () => {
+    const cookies = await abrirCadastro();
+    prepararRequisicao({ cookies });
+
+    const estadoFinal = await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({
+        ...EMPRESA,
+        // Valores que a validação do lead recusaria, que é o ponto: eles
+        // precisam sobreviver a fechar a aba.
+        cep: '8001',
+        emailGeral: 'contato@',
+        cidade: '',
+        intencao: 'rascunho',
+        _csrf: cookies['flex_csrf_central'] as string,
+      }),
+    );
+
+    assert.equal(estadoFinal.rascunhoSalvo, true, estadoFinal.erro);
+    assert.equal(estadoFinal.campos, undefined, 'guardar rascunho não recusa campo');
+    assert.equal(rascunhoGravado().empresa?.cep, '8001');
+    assert.equal(rascunhoGravado().empresa?.emailGeral, 'contato@');
+    assert.equal(rascunhoGravado().empresa?.cidade, undefined, 'campo vazio não é rascunho');
+    // O cadastro continua como estava: nada foi gravado no lead.
+    const lead = banco().one<{ cidade: string | null; cep: string | null; status: string }>(
+      'SELECT cidade, cep, status FROM leads',
+    );
+    assert.equal(lead?.cep, null);
+    assert.equal(lead?.status, 'RASCUNHO');
+  });
+
+  test('recusa por dado inválido guarda o rascunho junto com a recusa', async () => {
+    const cookies = await abrirCadastro();
+    prepararRequisicao({ cookies });
+
+    const estadoFinal = await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({
+        ...EMPRESA,
+        cep: '1',
+        cidade: 'Curitiba',
+        _csrf: cookies['flex_csrf_central'] as string,
+      }),
+    );
+
+    assert.ok(estadoFinal.campos?.cep, 'a recusa do campo precisa continuar aparecendo');
+    // E o que foi escrito ficou guardado: sair da página agora não perde nada.
+    assert.equal(rascunhoGravado().empresa?.cidade, 'Curitiba');
+    assert.equal(rascunhoGravado().empresa?.cep, '1');
+  });
+
+  test('salvar com tudo válido limpa o rascunho da etapa', async () => {
+    const cookies = await abrirCadastro();
+    prepararRequisicao({ cookies });
+    await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({
+        ...EMPRESA,
+        cep: '8001',
+        intencao: 'rascunho',
+        _csrf: cookies['flex_csrf_central'] as string,
+      }),
+    );
+    assert.ok(rascunhoGravado().empresa, 'o rascunho não foi guardado');
+
+    prepararRequisicao({ cookies });
+    const estadoFinal = await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({ ...EMPRESA, _csrf: cookies['flex_csrf_central'] as string }),
+    );
+
+    assert.equal(estadoFinal.salvo, true, estadoFinal.erro);
+    // Rascunho velho por cima do que acabou de ser salvo seria defeito visível
+    // na próxima visita: o valor validado é o canônico.
+    assert.deepEqual(rascunhoGravado(), {});
+  });
+
+  test('descartar devolve a tela aos valores gravados', async () => {
+    const cookies = await abrirCadastro();
+    prepararRequisicao({ cookies });
+    await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({
+        ...EMPRESA,
+        cidade: 'Londrina',
+        intencao: 'rascunho',
+        _csrf: cookies['flex_csrf_central'] as string,
+      }),
+    );
+
+    prepararRequisicao({ cookies });
+    const estadoFinal = await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({ intencao: 'descartar', _csrf: cookies['flex_csrf_central'] as string }),
+    );
+
+    assert.equal(estadoFinal.descartado, true, estadoFinal.erro);
+    // Sem `valores`: é o que faz o formulário voltar ao que está gravado.
+    assert.equal(estadoFinal.valores, undefined);
+    assert.deepEqual(rascunhoGravado(), {});
+  });
+
+  test('sem o campo de CSRF, o rascunho não é guardado nem descartado', async () => {
+    const cookies = await abrirCadastro();
+    prepararRequisicao({ cookies });
+
+    const semToken = await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({ ...EMPRESA, cep: '8001', intencao: 'rascunho' }),
+    );
+    assert.ok(semToken.erro, 'a recusa não apareceu na tela');
+    assert.deepEqual(rascunhoGravado(), {});
+
+    // E a mesma recusa vale para o descarte: ele também é mutação.
+    prepararRequisicao({ cookies });
+    await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({
+        ...EMPRESA,
+        cep: '8001',
+        intencao: 'rascunho',
+        _csrf: cookies['flex_csrf_central'] as string,
+      }),
+    );
+    prepararRequisicao({ cookies });
+    const descarteSemToken = await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({ intencao: 'descartar' }),
+    );
+    assert.ok(descarteSemToken.erro);
+    assert.equal(rascunhoGravado().empresa?.cep, '8001', 'o rascunho foi descartado sem CSRF');
+  });
+
+  test('intenção inventada cai no caminho que valida, não no mais permissivo', async () => {
+    const cookies = await abrirCadastro();
+    prepararRequisicao({ cookies });
+
+    const estadoFinal = await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({
+        ...EMPRESA,
+        cep: '1',
+        intencao: 'qualquer-coisa',
+        _csrf: cookies['flex_csrf_central'] as string,
+      }),
+    );
+
+    assert.ok(estadoFinal.campos?.cep, 'intenção desconhecida escapou da validação');
+    assert.equal(estadoFinal.rascunhoSalvo, undefined);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 4. Isolamento entre empresas
 // ---------------------------------------------------------------------------
 
 describe('isolamento entre empresas no cadastro', () => {
@@ -385,6 +548,62 @@ describe('isolamento entre empresas no cadastro', () => {
       "SELECT DISTINCT organization_id FROM audit_log WHERE acao = 'cadastro.empresa.salvo'",
     );
     assert.equal(orgs.length, 2, 'as duas gravações caíram no mesmo tenant');
+  });
+
+  test('o rascunho da empresa B não encosta no da empresa A', async () => {
+    const cookiesA = await abrirCadastro();
+    prepararRequisicao({ cookies: cookiesA });
+    await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({
+        ...EMPRESA,
+        cidade: 'Curitiba',
+        intencao: 'rascunho',
+        _csrf: cookiesA['flex_csrf_central'] as string,
+      }),
+    );
+    const orgA = banco().one<{ id: string }>('SELECT id FROM organizations')?.id;
+
+    const cookiesB = await abrirCadastro({
+      nome: 'Bia Souza',
+      email: 'bia@betaleiloes.test',
+      razaoSocial: 'Beta Leilões Ltda',
+      cnpj: '45.723.174/0001-10',
+    });
+    prepararRequisicao({ cookies: cookiesB });
+    await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({
+        ...EMPRESA,
+        cidade: 'Londrina',
+        intencao: 'rascunho',
+        _csrf: cookiesB['flex_csrf_central'] as string,
+      }),
+    );
+
+    const db = banco();
+    const deA = db.one<{ dados: string }>(
+      'SELECT dados FROM cadastro_rascunhos WHERE organization_id = ?',
+      [orgA as string],
+    );
+    assert.equal(JSON.parse(deA?.dados ?? '{}').empresa?.cidade, 'Curitiba');
+    assert.equal(
+      db.one<{ t: number }>('SELECT COUNT(*) AS t FROM cadastro_rascunhos')?.t,
+      2,
+      'cada empresa precisa do próprio rascunho',
+    );
+
+    // E o descarte de B também não atravessa.
+    prepararRequisicao({ cookies: cookiesB });
+    await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({ intencao: 'descartar', _csrf: cookiesB['flex_csrf_central'] as string }),
+    );
+    const aindaDeA = db.one<{ dados: string }>(
+      'SELECT dados FROM cadastro_rascunhos WHERE organization_id = ?',
+      [orgA as string],
+    );
+    assert.equal(JSON.parse(aindaDeA?.dados ?? '{}').empresa?.cidade, 'Curitiba');
   });
 
   test('id de organização pedido por cookie ou cabeçalho é ignorado', async () => {

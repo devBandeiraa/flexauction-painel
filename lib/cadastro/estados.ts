@@ -36,6 +36,16 @@ export type EstadoEmpresa = {
    * insistir nele não tem como dar certo.
    */
   bloqueado?: boolean;
+  /**
+   * `true` quando o que estava digitado foi guardado como rascunho, sem passar
+   * pela validação (seção 4.1). É estado diferente de `salvo`: salvo quer dizer
+   * "está no cadastro"; isto quer dizer "está guardado para você continuar".
+   */
+  rascunhoSalvo?: boolean;
+  /** `true` quando o formulário estava em branco e não havia rascunho a guardar. */
+  rascunhoVazio?: boolean;
+  /** `true` quando o rascunho foi descartado e a tela volta aos valores gravados. */
+  descartado?: boolean;
   tentativa?: number;
 };
 

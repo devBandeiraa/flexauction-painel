@@ -15,6 +15,7 @@ import {
   type LeadDoCadastro,
 } from '@/lib/cadastro/dados-empresa';
 import { conclusoesDoLead, ROTA_EMPRESA, trilha } from '@/lib/cadastro/passos';
+import { autorDoRascunho, camposDaEtapa, lerRascunho } from '@/lib/cadastro/rascunho';
 import {
   formatarCep,
   formatarCnpj,
@@ -77,6 +78,30 @@ function paraFormulario(
   };
 }
 
+/**
+ * Data e hora no fuso de Brasília, formatadas no servidor.
+ *
+ * No servidor de propósito: o mesmo texto no HTML e na hidratação, sem depender
+ * do fuso da máquina de quem abre a página.
+ *
+ * Data e hora em dois formatadores, e não um `dateStyle`+`timeStyle`, porque o
+ * conjunto do `pt-BR` devolve "25/11/2026, 17:45" — vírgula no meio de uma
+ * frase que diz "guardado em ... às ...".
+ */
+const DATA = new Intl.DateTimeFormat('pt-BR', {
+  dateStyle: 'short',
+  timeZone: 'America/Sao_Paulo',
+});
+const HORA = new Intl.DateTimeFormat('pt-BR', {
+  timeStyle: 'short',
+  timeZone: 'America/Sao_Paulo',
+});
+
+function quando(iso: string): string {
+  const momento = new Date(iso);
+  return `${DATA.format(momento)} às ${HORA.format(momento)}`;
+}
+
 export default function PassoEmpresaPage() {
   const { ctx } = exigirSessaoDaPagina('CENTRAL', ROTA_EMPRESA);
   const db = banco();
@@ -108,6 +133,12 @@ export default function PassoEmpresaPage() {
   const conclusoes = conclusoesDoLead(lead);
   const passos = trilha('empresa', conclusoes);
   const enviado = lead.status !== 'RASCUNHO';
+
+  // O rascunho é o que foi digitado e ainda não passou pela validação (tarefa
+  // 2.8). Cadastro enviado não tem mais formulário, então não se lê rascunho.
+  const rascunho = enviado ? null : lerRascunho(db, ctx, lead.id);
+  const digitado = camposDaEtapa(rascunho, 'empresa');
+  const temRascunho = Object.keys(digitado).length > 0;
 
   return (
     <MolduraCadastro passos={passos}>
@@ -141,6 +172,15 @@ export default function PassoEmpresaPage() {
             acao={salvarEmpresa}
             tokenCsrf={tokenCsrfDaPagina('CENTRAL', ctx.sessaoId)}
             gravado={paraFormulario(lead, contatosDoCadastro(db, ctx, lead.id))}
+            digitado={digitado}
+            rascunho={
+              temRascunho && rascunho
+                ? {
+                    quando: quando(rascunho.atualizadoEm),
+                    autor: autorDoRascunho(db, ctx, rascunho),
+                  }
+                : null
+            }
             cnpjFormatado={formatarCnpj(lead.cnpj)}
             ufs={UFS}
             limitePoderes={LIMITE_EMPRESA.poderes}

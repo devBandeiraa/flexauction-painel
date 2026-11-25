@@ -15,6 +15,14 @@ export type FormularioEmpresaProps = {
   tokenCsrf: string;
   /** O que já está gravado no cadastro. Vem do servidor, filtrado pela sessão. */
   gravado: Record<string, string>;
+  /**
+   * O que foi digitado e guardado como rascunho, sem passar pela validação
+   * (tarefa 2.8). Vence o que está gravado, porque é mais recente — e a tela
+   * diz isso em voz alta, em vez de trocar os valores em silêncio.
+   */
+  digitado?: Record<string, string>;
+  /** Quando o rascunho foi guardado e por quem, se não foi quem está olhando. */
+  rascunho?: { quando: string; autor: string | null } | null;
   /** CNPJ do cadastro, formatado. Mostrado, não editável. */
   cnpjFormatado: string;
   ufs: readonly string[];
@@ -58,12 +66,29 @@ export function FormularioEmpresa({
   acao,
   tokenCsrf,
   gravado,
+  digitado,
+  rascunho,
   cnpjFormatado,
   ufs,
   limitePoderes,
 }: FormularioEmpresaProps) {
   const [estado, enviar] = useFormState(acao, ESTADO_EMPRESA_INICIAL);
   const formulario = React.useRef<HTMLFormElement>(null);
+
+  /**
+   * Muda só quando o rascunho é descartado, e é a chave dos campos.
+   *
+   * Os campos são não controlados (`defaultValue`), e trocar `defaultValue` de
+   * um campo já montado não muda o que está escrito nele — é assim que o texto
+   * da pessoa sobrevive a uma recusa do servidor. Mas descartar o rascunho
+   * precisa justamente do contrário: os campos têm de voltar ao que está
+   * gravado. Remontá-los pela chave é o que faz o descarte aparecer na tela,
+   * sem recarregar a página e sem transformar 24 campos em estado controlado.
+   */
+  const [geracao, setGeracao] = React.useState(0);
+  React.useEffect(() => {
+    if (estado.descartado) setGeracao((anterior) => anterior + 1);
+  }, [estado.tentativa, estado.descartado]);
 
   React.useEffect(() => {
     if (!estado.tentativa) return;
@@ -74,13 +99,23 @@ export function FormularioEmpresa({
     }
     // Sem campo recusado e com resposta nova: ou salvou, ou foi recusa geral.
     // Nos dois casos o aviso está no topo do formulário.
-    if (estado.salvo || estado.erro) formulario.current?.scrollIntoView({ block: 'start' });
-  }, [estado.tentativa, estado.salvo, estado.erro]);
+    if (estado.salvo || estado.erro || estado.rascunhoSalvo || estado.descartado) {
+      formulario.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [estado.tentativa, estado.salvo, estado.erro, estado.rascunhoSalvo, estado.descartado]);
 
   const campos = estado.campos ?? {};
-  // Depois de uma recusa, o que a pessoa digitou vence o que está no banco: é o
-  // texto dela que precisa voltar à tela para ser corrigido.
-  const valor = (nome: string) => estado.valores?.[nome] ?? gravado[nome] ?? '';
+  /**
+   * Depois de descartar, o rascunho que a página trouxe no render não vale
+   * mais; depois de salvar, o que vale é o que a pessoa tem na tela. Nos dois
+   * casos o `digitado` desta renderização está velho.
+   */
+  const usarDigitado = !estado.descartado && !estado.salvo;
+  // Ordem: o que o servidor devolveu, depois o rascunho, depois o gravado. É o
+  // texto da pessoa que precisa voltar à tela para ser corrigido.
+  const valor = (nome: string) =>
+    estado.valores?.[nome] ?? (usarDigitado ? digitado?.[nome] : undefined) ?? gravado[nome] ?? '';
+  const mostrarRascunho = Boolean(rascunho) && usarDigitado;
 
   if (estado.bloqueado) {
     return (
@@ -91,7 +126,8 @@ export function FormularioEmpresa({
   }
 
   return (
-    <form ref={formulario} action={enviar} className="space-y-7" noValidate>
+    // A chave remonta o formulário quando o rascunho é descartado; ver `geracao`.
+    <form key={geracao} ref={formulario} action={enviar} className="space-y-7" noValidate>
       <input type="hidden" name="_csrf" value={tokenCsrf} />
 
       {estado.erro ? (
@@ -108,6 +144,20 @@ export function FormularioEmpresa({
         </Aviso>
       ) : null}
 
+      {estado.rascunhoSalvo ? (
+        <Aviso key={`rascunho-${estado.tentativa}`} tom="sucesso" urgente>
+          {estado.rascunhoVazio
+            ? 'Não havia nada para guardar: o formulário está em branco.'
+            : 'Guardamos o que você escreveu. Pode fechar a página e continuar depois — ainda falta conferir os campos e salvar no cadastro.'}
+        </Aviso>
+      ) : null}
+
+      {estado.descartado ? (
+        <Aviso key={`descartado-${estado.tentativa}`} tom="informacao" urgente>
+          Rascunho descartado. O formulário voltou para o que está salvo no cadastro.
+        </Aviso>
+      ) : null}
+
       {Object.keys(campos).length > 0 ? (
         <Aviso key={`campos-${estado.tentativa}`} tom="erro" urgente>
           {Object.keys(campos).length === 1
@@ -115,6 +165,8 @@ export function FormularioEmpresa({
             : `${Object.keys(campos).length} campos precisam de correção. Eles estão marcados abaixo.`}
         </Aviso>
       ) : null}
+
+      {mostrarRascunho && rascunho ? <AvisoRascunho {...rascunho} /> : null}
 
       <Secao
         titulo="Identificação da empresa"
@@ -420,33 +472,95 @@ export function FormularioEmpresa({
   );
 }
 
-function BarraSalvar({ salvo }: { salvo?: boolean }) {
-  const { pending } = useFormStatus();
-  // Fundo opaco, não translúcido: com 95% de opacidade o texto do campo que
-  // passa por baixo continua legível através da barra, e dois textos
-  // sobrepostos num celular de 320px é ruído, não profundidade.
+/**
+ * O rascunho retomado, dito antes do primeiro campo.
+ *
+ * Trocar em silêncio o que está gravado pelo que foi digitado seria a tela
+ * mentindo sobre o que a empresa tem no cadastro. Então o aviso diz quando foi
+ * guardado, quem guardou quando não foi quem está olhando, e oferece a saída:
+ * voltar ao que está salvo.
+ */
+function AvisoRascunho({ quando, autor }: { quando: string; autor: string | null }) {
+  const { pending, data } = useFormStatus();
+  const descartando = pending && data?.get('intencao') === 'descartar';
+
   return (
-    <div className="sticky bottom-0 -mx-5 border-t border-line bg-surface px-5 py-4 shadow-[0_-4px_12px_-8px_rgba(16,24,40,0.25)] sm:-mx-8 sm:px-8 lg:static lg:mx-0 lg:border-t-0 lg:bg-transparent lg:px-0 lg:shadow-none">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <p className="text-xs leading-relaxed text-muted">
-          Salvar não envia o cadastro. O envio para análise é o último passo.
-        </p>
-        <Botao
-          type="submit"
-          tamanho="lg"
-          carregando={pending}
-          rotuloCarregando="Salvando os dados da empresa"
-          className="max-sm:w-full"
-        >
-          {salvo && !pending ? (
-            <>
-              <Check className="h-4 w-4" aria-hidden="true" />
-              Salvo
-            </>
-          ) : (
-            'Salvar dados da empresa'
-          )}
-        </Botao>
+    <Aviso tom="informacao" titulo="Retomamos o que você estava preenchendo">
+      <p>
+        {autor
+          ? `Guardado em ${quando} por ${autor}, da sua empresa.`
+          : `Guardado em ${quando}.`}{' '}
+        Estes valores ainda não foram conferidos nem salvos no cadastro.
+      </p>
+      {/* Botão de verdade, não texto sublinhado: descartar é mutação, com token
+          de CSRF e gravação no servidor. Dentro do aviso tingido, a variante
+          neutra é o que o separa do corpo do texto sem gritar. */}
+      <Botao
+        type="submit"
+        name="intencao"
+        value="descartar"
+        variante="neutro"
+        tamanho="md"
+        carregando={descartando}
+        rotuloCarregando="Descartando o rascunho"
+        className="mt-2.5"
+      >
+        Descartar e voltar ao que está salvo
+      </Botao>
+    </Aviso>
+  );
+}
+
+function BarraSalvar({ salvo }: { salvo?: boolean }) {
+  const { pending, data } = useFormStatus();
+  // Qual botão está em curso: os dois enviam o mesmo formulário, e indicador em
+  // cima dos dois faria a tela dizer que está fazendo duas coisas.
+  const intencao = pending ? String(data?.get('intencao') ?? 'salvar') : null;
+
+  // Só os botões ficam na barra fixa. Com o texto de ajuda dentro dela, num
+  // celular de 320px a barra tomava quase um terço da altura da tela e cobria
+  // justamente o campo que a pessoa estava preenchendo — medido, não suposto.
+  // O texto sobe para o fluxo da página, onde ele rola junto e é lido uma vez.
+  return (
+    <div className="lg:flex lg:items-center lg:justify-between lg:gap-6">
+      <p className="mb-3.5 max-w-[46ch] text-xs leading-relaxed text-muted lg:mb-0">
+        Salvar confere os campos e grava no cadastro. Continuar depois guarda o que está escrito,
+        mesmo incompleto. Nenhum dos dois envia o cadastro para análise.
+      </p>
+      {/* Fundo opaco, não translúcido: com 95% de opacidade o texto do campo
+          que passa por baixo continua legível através da barra, e dois textos
+          sobrepostos num celular de 320px é ruído, não profundidade. */}
+      <div className="sticky bottom-0 -mx-5 border-t border-line bg-surface px-5 py-3.5 shadow-[0_-4px_12px_-8px_rgba(16,24,40,0.25)] sm:-mx-8 sm:px-8 lg:static lg:mx-0 lg:shrink-0 lg:border-t-0 lg:bg-transparent lg:p-0 lg:shadow-none">
+        <div className="flex flex-col gap-2.5 sm:flex-row-reverse sm:justify-start lg:shrink-0">
+          <Botao
+            type="submit"
+            name="intencao"
+            value="salvar"
+            tamanho="lg"
+            carregando={intencao === 'salvar'}
+            rotuloCarregando="Salvando os dados da empresa"
+          >
+            {salvo && !pending ? (
+              <>
+                <Check className="h-4 w-4" aria-hidden="true" />
+                Salvo
+              </>
+            ) : (
+              'Salvar dados da empresa'
+            )}
+          </Botao>
+          <Botao
+            type="submit"
+            name="intencao"
+            value="rascunho"
+            variante="neutro"
+            tamanho="lg"
+            carregando={intencao === 'rascunho'}
+            rotuloCarregando="Guardando o que você escreveu"
+          >
+            Continuar depois
+          </Botao>
+        </div>
       </div>
     </div>
   );
