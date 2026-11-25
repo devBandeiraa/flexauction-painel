@@ -27,8 +27,12 @@ export default function LoginCentralPage({
   searchParams: { destino?: string; saiu?: string };
 }) {
   // Quem já tem sessão válida não precisa ver a tela de entrada.
-  const leitura = sessaoDaArea('CENTRAL');
+  const leitura = sessaoDaArea('CENTRAL', new Date(), {
+    renovar: false,
+  });
   if (leitura.ok) redirect(destinoSeguro('CENTRAL', searchParams.destino ?? null));
+  // Sessão aberta à espera do segundo fator volta para onde parou.
+  if (leitura.motivo === 'mfa_pendente') redirect('/central/mfa');
 
   const destino = searchParams.destino ? destinoSeguro('CENTRAL', searchParams.destino) : undefined;
   const barrado = Boolean(searchParams.destino) && !leitura.ok;

@@ -24,7 +24,9 @@ export default function LoginPainelPage({
 }: {
   searchParams: { destino?: string; saiu?: string };
 }) {
-  const leitura = sessaoDaArea('PAINEL');
+  const leitura = sessaoDaArea('PAINEL', new Date(), {
+    renovar: false,
+  });
   if (leitura.ok) redirect(destinoSeguro('PAINEL', searchParams.destino ?? null));
   // Sessão aberta à espera do segundo fator volta para onde parou.
   if (leitura.motivo === 'mfa_pendente') redirect('/admin/mfa');
