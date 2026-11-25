@@ -54,7 +54,7 @@ import {
   resumoDaResposta,
   type LinhaResposta,
 } from './questionario.ts';
-import { ROTA_EMPRESA } from './passos.ts';
+import { ROTA_DOCUMENTOS, ROTA_EMPRESA } from './passos.ts';
 
 export const ACAO_ENVIO = {
   enviado: 'cadastro.enviado',
@@ -64,7 +64,10 @@ export const ACAO_ENVIO = {
 export const ETIQUETA_AVISO = 'cadastro.enviado';
 
 /** Endereços dos passos que resolvem pendência. */
-export const ROTA_DOCUMENTOS = '/central/cadastro/documentos';
+// O endereço do passo de documentos mora em `passos.ts`, que é o mapa dos
+// passos do cadastro. Reexportado aqui porque a lista de pendências aponta para
+// ele, e duas constantes com o mesmo endereço divergem no primeiro renome.
+export { ROTA_DOCUMENTOS } from './passos.ts';
 export const ROTA_QUESTIONARIO = '/central/cadastro/questionario';
 export const ROTA_ACOMPANHAMENTO = '/central/cadastro';
 

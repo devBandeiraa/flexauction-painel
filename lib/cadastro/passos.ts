@@ -14,28 +14,51 @@ import type { Passo } from '../../components/cadastro/PassosCadastro.tsx';
 import { empresaCompleta, type LeadDoCadastro } from './dados-empresa.ts';
 
 export const ROTA_EMPRESA = '/central/cadastro/empresa';
+export const ROTA_DOCUMENTOS = '/central/cadastro/documentos';
 
 export type ChavePasso = 'empresa' | 'documentos' | 'questionario' | 'envio';
 
 export const PASSOS: readonly { chave: ChavePasso; rotulo: string; rota: string | null }[] = [
   { chave: 'empresa', rotulo: 'Dados da empresa', rota: ROTA_EMPRESA },
-  { chave: 'documentos', rotulo: 'Documentos', rota: null },
+  { chave: 'documentos', rotulo: 'Documentos', rota: ROTA_DOCUMENTOS },
   { chave: 'questionario', rotulo: 'Questionário', rota: null },
   { chave: 'envio', rotulo: 'Revisão e envio', rota: null },
 ];
 
 export type Conclusoes = Partial<Record<ChavePasso, boolean>>;
 
-/** Quais passos já estão completos, lidos do próprio cadastro. */
-export function conclusoesDoLead(lead: LeadDoCadastro | null): Conclusoes {
+/**
+ * Quais passos já estão completos, lidos do próprio cadastro.
+ *
+ * `extras` existe porque a conclusão de documentos e do questionário depende de
+ * consulta ao banco, e este módulo é propositalmente sem banco: ele é
+ * importado pelas telas e pelo teste de trilha. Quem tem o dado em mão — a tela
+ * de documentos tem a visão dos documentos — passa o que sabe; quem não tem
+ * recebe `false`, que é o lado honesto do desconhecimento.
+ */
+export function conclusoesDoLead(
+  lead: LeadDoCadastro | null,
+  extras: Conclusoes = {},
+): Conclusoes {
   return {
     empresa: empresaCompleta(lead),
-    // Documentos, questionário e envio ganham sua regra junto com a tela que
-    // os implementa. Até lá, dizer "concluído" seria falso.
     documentos: false,
     questionario: false,
+    ...extras,
     envio: lead !== null && lead.status !== 'RASCUNHO',
   };
+}
+
+/** Passo seguinte que já tem tela, ou `null` quando não existe ainda. */
+export function proximoPassoComTela(
+  atual: ChavePasso,
+): { chave: ChavePasso; rotulo: string; rota: string } | null {
+  const indice = PASSOS.findIndex((passo) => passo.chave === atual);
+  if (indice < 0) return null;
+  for (const passo of PASSOS.slice(indice + 1)) {
+    if (passo.rota) return { chave: passo.chave, rotulo: passo.rotulo, rota: passo.rota };
+  }
+  return null;
 }
 
 /** Trilha de passos para a tela, com o passo atual marcado. */

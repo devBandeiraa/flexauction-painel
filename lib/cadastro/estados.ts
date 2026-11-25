@@ -50,3 +50,20 @@ export type EstadoEmpresa = {
 };
 
 export const ESTADO_EMPRESA_INICIAL: EstadoEmpresa = {};
+
+/** Passo 3: documentos (seção 4.4). Uma resposta por arquivo enviado. */
+export type EstadoDocumentos = {
+  /** Chave do tipo de documento a que esta resposta se refere. */
+  chaveTipo?: string;
+  /** Nome do arquivo aceito e o número da versão que ele passou a ser. */
+  enviado?: { nome: string; numero: number };
+  /** Mensagem geral da resposta: formato, tamanho, varredura, permissão. */
+  erro?: string;
+  /** Mensagem do campo de nome, nos tipos que aceitam vários documentos. */
+  erroTitulo?: string;
+  /** O que foi digitado no nome, devolvido para a pessoa não redigitar. */
+  titulo?: string;
+  tentativa?: number;
+};
+
+export const ESTADO_DOCUMENTOS_INICIAL: EstadoDocumentos = {};

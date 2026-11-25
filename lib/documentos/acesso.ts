@@ -56,6 +56,15 @@ import {
 } from './link-assinado.ts';
 import type { VersaoDocumento } from './upload.ts';
 
+/**
+ * Endereço da rota que emite o bilhete e entrega o arquivo na Central.
+ *
+ * Mora aqui, e não no arquivo da rota: a tela precisa do endereço para montar o
+ * link, e importar um módulo `route.ts` de dentro de uma página arrastaria o
+ * manipulador HTTP para o pacote da página.
+ */
+export const ROTA_ARQUIVO = '/central/arquivo';
+
 export const ACAO_ACESSO_AUDITORIA = {
   visualizado: 'documento.visualizado',
   baixado: 'documento.baixado',

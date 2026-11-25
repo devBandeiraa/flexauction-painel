@@ -73,9 +73,18 @@ const config: Config = {
           from: { opacity: '0', transform: 'translateY(8px)' },
           to: { opacity: '1', transform: 'translateY(0)' },
         },
+        // Barra de progresso indeterminada: o servidor nao informa
+        // porcentagem de upload, entao o movimento diz "em andamento" sem
+        // inventar numero. So o transform anima, dentro de um pai com
+        // overflow-hidden.
+        desliza: {
+          '0%': { transform: 'translateX(-100%)' },
+          '100%': { transform: 'translateX(300%)' },
+        },
       },
       animation: {
         'fade-up': 'fade-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) both',
+        desliza: 'desliza 1.15s cubic-bezier(0.65, 0, 0.35, 1) infinite',
       },
     },
   },
