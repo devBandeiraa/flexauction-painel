@@ -28,7 +28,9 @@ export type PrefixoId =
   // Documentos (008_documentos.sql): versão de documento e registro de acesso.
   // O dossiê usa `doc`, que já existia.
   | 'dvs'
-  | 'dac';
+  | 'dac'
+  // Envio pela porta de WhatsApp (seção 4.6).
+  | 'wpp';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

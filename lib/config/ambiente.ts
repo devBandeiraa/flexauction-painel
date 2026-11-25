@@ -157,4 +157,15 @@ export const config = {
   get antivirusAdaptador() {
     return texto('ANTIVIRUS_ADAPTADOR', 'dev');
   },
+  get whatsappAdaptador() {
+    return texto('WHATSAPP_ADAPTADOR', 'dev');
+  },
+  /**
+   * O canal de WhatsApp está ligado? A seção 4.6 trata o aviso por WhatsApp
+   * como "se configurado", e o padrão é desligado: sem fornecedor contratado,
+   * ligar o canal só produziria erro na hora do envio.
+   */
+  get whatsappAtivo() {
+    return booleano('WHATSAPP_ATIVO', false);
+  },
 };
