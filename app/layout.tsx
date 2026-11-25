@@ -1,5 +1,25 @@
 import type { Metadata, Viewport } from 'next';
+import { Inter, Poppins } from 'next/font/google';
 import './globals.css';
+
+/**
+ * As mesmas duas famílias da landing, auto-hospedadas pelo `next/font`: Inter
+ * carrega a interface inteira e Poppins só o que é título e marca. Fonte do
+ * sistema como voz da marca seria uma identidade diferente da que já existe —
+ * e a CSP (`font-src 'self'`) não permitiria buscar de fora de todo modo.
+ */
+const inter = Inter({
+  subsets: ['latin'],
+  variable: '--fonte-inter',
+  display: 'swap',
+});
+
+const poppins = Poppins({
+  subsets: ['latin'],
+  weight: ['500', '600', '700'],
+  variable: '--fonte-poppins',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: {
@@ -8,6 +28,14 @@ export const metadata: Metadata = {
   },
   description:
     'Painel Administrativo e Central do Cliente da FlexAuction: cadastro, contratos, financeiro, infraestrutura e suporte.',
+  icons: {
+    icon: [
+      { url: '/favicon.svg', type: 'image/svg+xml' },
+      { url: '/favicon.png', type: 'image/png' },
+    ],
+    apple: '/favicon.png',
+  },
+  // Área autenticada não entra em índice de busca.
   robots: { index: false, follow: false },
 };
 
@@ -19,7 +47,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" className={`${inter.variable} ${poppins.variable}`}>
       <body className="min-h-dvh antialiased">{children}</body>
     </html>
   );

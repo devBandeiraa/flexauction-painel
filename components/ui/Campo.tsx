@@ -1,0 +1,109 @@
+'use client';
+
+import * as React from 'react';
+import { Eye, EyeOff } from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+export type CampoProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'id'> & {
+  id: string;
+  rotulo: string;
+  /** Texto de apoio permanente, acima do campo. */
+  ajuda?: string;
+  /** Mensagem de erro do servidor para este campo. */
+  erro?: string | null;
+  /** Mostra o botão de revelar a senha. */
+  revelavel?: boolean;
+  /** Conteúdo à direita do rótulo (ex.: "Esqueci minha senha"). */
+  acessorio?: React.ReactNode;
+};
+
+/**
+ * Campo de formulário com rótulo, ajuda e erro.
+ *
+ * Detalhes que decidem se o formulário parece construído ou montado:
+ *
+ *  * o rótulo é sempre visível. Placeholder como rótulo desaparece justamente
+ *    quando a pessoa precisa revisar o que digitou;
+ *  * `aria-describedby` amarra ajuda e erro ao campo, e `aria-invalid` faz o
+ *    leitor de tela anunciar o estado antes do texto;
+ *  * `autoComplete` explícito: o gerenciador de senhas é parte da interface;
+ *  * revelar senha é um `<button>` dentro do campo, com rótulo que muda — não
+ *    um ícone mudo.
+ */
+export function Campo({
+  id,
+  rotulo,
+  ajuda,
+  erro,
+  revelavel = false,
+  acessorio,
+  className,
+  type = 'text',
+  ...resto
+}: CampoProps) {
+  const [revelada, setRevelada] = React.useState(false);
+  const idAjuda = `${id}-ajuda`;
+  const idErro = `${id}-erro`;
+  const descrito = [ajuda ? idAjuda : null, erro ? idErro : null].filter(Boolean).join(' ');
+  const tipoAtual = revelavel && revelada ? 'text' : type;
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <label htmlFor={id} className="text-[0.8125rem] font-medium text-ink-soft">
+          {rotulo}
+        </label>
+        {acessorio}
+      </div>
+
+      {ajuda ? (
+        <p id={idAjuda} className="text-xs text-muted">
+          {ajuda}
+        </p>
+      ) : null}
+
+      <div className="relative">
+        <input
+          id={id}
+          type={tipoAtual}
+          aria-invalid={erro ? true : undefined}
+          aria-describedby={descrito || undefined}
+          className={cn(
+            'h-11 w-full rounded-md border bg-surface px-3 text-[0.9375rem] text-ink',
+            'transition-[border-color,box-shadow] duration-150 ease-out',
+            'placeholder:text-muted/90',
+            'hover:border-line-strong',
+            'focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15',
+            erro ? 'border-danger' : 'border-line-strong',
+            revelavel && 'pr-11',
+            className,
+          )}
+          {...resto}
+        />
+        {revelavel ? (
+          <button
+            type="button"
+            onClick={() => setRevelada((v) => !v)}
+            // `tabIndex={-1}` seria mais cômodo e menos acessível: quem navega
+            // por teclado também precisa poder conferir o que digitou.
+            className="absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center rounded-r-md text-muted transition-colors hover:text-ink"
+            aria-pressed={revelada}
+          >
+            {revelada ? (
+              <EyeOff className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Eye className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span className="sr-only">{revelada ? 'Ocultar senha' : 'Mostrar senha'}</span>
+          </button>
+        ) : null}
+      </div>
+
+      {erro ? (
+        <p id={idErro} className="text-xs font-medium text-danger">
+          {erro}
+        </p>
+      ) : null}
+    </div>
+  );
+}

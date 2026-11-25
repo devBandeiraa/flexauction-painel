@@ -37,8 +37,8 @@
     /* Gestao e densa em dados: raio menor que o da landing (1.25rem) */
     --radius: 0.75rem;
 
-    --font-sans: Inter, "Segoe UI", system-ui, sans-serif;
-    --font-display: Poppins, var(--font-sans);
+    --font-sans: var(--fonte-inter), Inter, "Segoe UI", system-ui, sans-serif;
+    --font-display: var(--fonte-poppins), Poppins, var(--font-sans);
     --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
   }
 
@@ -90,5 +90,53 @@
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+@layer base {
+  /* Superfícies que o navegador desenha por nós. Sem isto, o preenchimento
+     automático do Chrome pinta o campo de amarelo, o cursor fica preto e a
+     barra de rolagem entra com a cor do sistema — três detalhes que denunciam
+     interface montada em vez de construída. */
+  input,
+  textarea,
+  select {
+    caret-color: hsl(var(--coral));
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    /* O fundo do autofill não aceita `background-color`; a sombra interna é a
+       única forma de cobri-lo. */
+    -webkit-box-shadow: 0 0 0 30px hsl(var(--surface)) inset;
+    -webkit-text-fill-color: hsl(var(--ink));
+    caret-color: hsl(var(--coral));
+  }
+
+  @supports selector(::-webkit-scrollbar) {
+    ::-webkit-scrollbar {
+      width: 12px;
+      height: 12px;
+    }
+    ::-webkit-scrollbar-track {
+      background-color: hsl(var(--surface-sunken));
+    }
+    ::-webkit-scrollbar-thumb {
+      background-color: hsl(var(--line-strong));
+      border: 3px solid hsl(var(--surface-sunken));
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: hsl(var(--muted-text) / 0.5);
+    }
+  }
+
+  /* Dado numérico alinha por coluna: data, valor e contador em tabela de gestão
+     ficam ilegíveis quando os dígitos têm larguras diferentes. */
+  table,
+  time,
+  [data-numerico] {
+    font-variant-numeric: tabular-nums;
   }
 }
