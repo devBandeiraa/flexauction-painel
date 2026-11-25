@@ -88,6 +88,9 @@ export const config = {
   get resetSenhaValidadeMinutos() {
     return inteiro('RESET_SENHA_VALIDADE_MINUTOS', 30);
   },
+  get resetSenhaMaxPorHora() {
+    return inteiro('RESET_SENHA_MAX_POR_HORA', 3);
+  },
   get logNivel() {
     return texto('LOG_NIVEL', 'info');
   },
