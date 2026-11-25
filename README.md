@@ -139,12 +139,33 @@ lib/
   seguranca/          CSRF, cabeçalhos e rate limiting
   tenant/             contexto de organização da requisição
   integracoes/        portas neutras das integrações externas
-  dominio/            regras de domínio (ids, status do lead)
+  cadastro/           cadastro público: conta, dados da empresa e rascunho
+  documentos/         validação de arquivo, envio versionado, link assinado
+                      e acesso registrado
+  dominio/            regras de domínio (ids, status do lead e do documento)
 migrations/           schema versionado
 scripts/              migrar e semear
 tests/                suíte, espelhando a estrutura de lib/
 middleware.ts         cabeçalhos de segurança, cookie de CSRF e porta das áreas
 ```
+
+## Onde os documentos ficam em desenvolvimento
+
+Documento enviado pela Central vai para `var/documentos/`, que está no
+`.gitignore` e **fora de `public/`** — qualquer coisa dentro de `public/` é
+servida por URL pelo Next, e documento de cliente não se serve por URL (seção 8
+da especificação). O adaptador local recusa iniciar se a raiz configurada em
+`ARMAZENAMENTO_LOCAL_RAIZ` estiver dentro de `public` ou `static`.
+
+O arquivo só sai pela aplicação, contra um link assinado de curta validade
+(`DOCUMENTO_LINK_VALIDADE_SEGUNDOS`, padrão 120s) amarrado a organização,
+documento, versão e ação. Cada visualização, download, emissão de link e recusa
+fica em `documento_acessos`, e os três primeiros, menos a emissão, também em
+`audit_log`.
+
+A varredura antivírus é uma porta sem fornecedor: o adaptador `dev` devolve
+`NAO_VERIFICADO` para todo arquivo (e `INFECTADO` para a assinatura de teste
+EICAR). Ele não finge `LIMPO`.
 
 ## Como a segurança está montada
 
