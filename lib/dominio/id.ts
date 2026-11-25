@@ -18,7 +18,13 @@ export type PrefixoId =
   | 'lim'
   | 'led'
   | 'doc'
-  | 'eml';
+  | 'eml'
+  // Cadastro público (006_cadastro.sql).
+  | 'ctt'
+  | 'qst'
+  | 'rsc'
+  | 'pnd'
+  | 'cns';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

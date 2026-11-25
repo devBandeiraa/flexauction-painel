@@ -27,6 +27,13 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   memberships: 'organization_id',
   sessions: 'organization_id',
   audit_log: 'organization_id',
+  // Cadastro público (006_cadastro.sql).
+  leads: 'organization_id',
+  lead_contatos: 'organization_id',
+  lead_respostas_questionario: 'organization_id',
+  cadastro_rascunhos: 'organization_id',
+  lead_pendencias: 'organization_id',
+  consentimentos: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {
