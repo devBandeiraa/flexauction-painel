@@ -16,7 +16,8 @@ export type PrefixoId =
   | 'tnt'
   | 'aud'
   | 'led'
-  | 'doc';
+  | 'doc'
+  | 'eml';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;
