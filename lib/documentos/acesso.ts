@@ -1,0 +1,446 @@
+/**
+ * Acesso a documento: emissão de link, entrega do arquivo e registro de quem
+ * viu o quê (seção 4.4, "registro de download/visualização", e seção 8).
+ *
+ * **O arquivo só sai por aqui.** Nenhuma rota lê o armazenamento direto, e a
+ * porta não emite URL de leitura direta. Este módulo é o funil, e o funil
+ * confere, em ordem:
+ *
+ *   1. a assinatura e a validade do bilhete, e que ele foi emitido para a
+ *      organização da sessão (`link-assinado.ts`);
+ *   2. que o documento e a versão existem **dentro do tenant da sessão** — a
+ *      leitura passa pelo repositório, então id de outra empresa não devolve
+ *      linha, mesmo tendo bilhete bem formado;
+ *   3. a permissão: `documento.ler` para qualquer documento e, nos tipos
+ *      marcados como sensíveis, também `documento.sensivel.ler` (seção 6.6: a
+ *      pessoa de suporte e a técnica não veem documento sensível);
+ *   4. o resultado do antivírus: arquivo infectado ou ainda não varrido não é
+ *      entregue (`arquivoLiberavel`).
+ *
+ * **Onde o acesso é registrado.** Duas tabelas, de propósito e sem duplicação
+ * de verdade:
+ *
+ *   * `documento_acessos` é o registro completo, e é o que a tela do documento
+ *     lista. Ele guarda coisa que não é alteração de campo: emissão de link,
+ *     validade do link, visualização, download e recusa com motivo;
+ *   * `audit_log` recebe **só** visualização, download e recusa, porque a
+ *     seção 6.10 manda a auditoria consultável responder "quem acessou o
+ *     documento do cliente X". Emissão de link não vai: ela acontece a cada
+ *     render de lista e afogaria a trilha sem dizer nada que o acesso seguinte
+ *     não diga melhor.
+ *
+ * As duas escritas saem de uma função só (`registrarAcesso`), para não existir
+ * caminho que grave numa e esqueça a outra.
+ *
+ * **Alcance de hoje: a Central.** Todas as funções resolvem a organização pela
+ * sessão (`orgIdObrigatorio`), que é o que faz o isolamento não depender de
+ * parâmetro. Sessão da Flex não tem organização própria, então o Painel vai
+ * precisar passar o cliente explicitamente — é a tarefa 3.6, que traz a análise
+ * documental. Deixar essa porta aberta agora, sem tela que a use, seria criar
+ * um caminho de leitura entre empresas antes de existir quem o teste.
+ */
+import type { Banco } from '../db/driver.ts';
+import { novoId } from '../dominio/id.ts';
+import { repositorio } from '../db/repositorio.ts';
+import { orgIdObrigatorio, type Contexto } from '../tenant/contexto.ts';
+import { registrarEvento, type Ator, type Origem } from '../auditoria.ts';
+import { pode } from '../auth/rbac.ts';
+import { arquivoLiberavel, type AcaoAcesso } from '../dominio/documentos.ts';
+import { portaArmazenamento, type PortaArmazenamento } from '../integracoes/armazenamento/index.ts';
+import {
+  emitirLink,
+  verificarLink,
+  descricaoDoMotivo,
+  LinkInvalidoError,
+  type AcaoLink,
+} from './link-assinado.ts';
+import type { VersaoDocumento } from './upload.ts';
+
+export const ACAO_ACESSO_AUDITORIA = {
+  visualizado: 'documento.visualizado',
+  baixado: 'documento.baixado',
+  recusado: 'documento.acesso_recusado',
+} as const;
+
+export type MotivoRecusaAcesso =
+  | 'link_invalido'
+  | 'sem_permissao'
+  | 'sem_permissao_sensivel'
+  | 'nao_encontrado'
+  | 'arquivo_nao_liberado';
+
+export type ContextoAcesso = {
+  ator: Ator;
+  origem: Origem;
+  agora?: Date;
+  armazenamento?: PortaArmazenamento;
+};
+
+export type ResultadoLink =
+  | { ok: true; token: string; expiraEm: string }
+  | { ok: false; motivo: MotivoRecusaAcesso };
+
+export type ResultadoEntrega =
+  | {
+      ok: true;
+      conteudo: Uint8Array;
+      nomeOriginal: string;
+      tipoMime: string;
+      tamanhoBytes: number;
+    }
+  | { ok: false; motivo: MotivoRecusaAcesso };
+
+type LinhaDossie = {
+  id: string;
+  organization_id: string;
+  tipo_documento_id: string;
+  titulo: string | null;
+  excluido_em: string | null;
+};
+
+/**
+ * Grava o acesso nas duas tabelas. Único caminho de escrita.
+ *
+ * `detalhe` não leva nada do conteúdo do arquivo: nome, tipo e tamanho são
+ * metadados que a própria versão já guarda, e o que interessa à trilha é quem,
+ * quando, de onde e qual versão.
+ */
+function registrarAcesso(
+  db: Banco,
+  ctx: Contexto,
+  contexto: ContextoAcesso,
+  dados: {
+    documentoId: string;
+    versaoId: string | null;
+    acao: AcaoAcesso;
+    motivo?: string | null;
+    linkExpiraEm?: string | null;
+  },
+  agora: Date,
+): void {
+  const iso = agora.toISOString();
+  const orgId = orgIdObrigatorio(ctx);
+
+  repositorio(db, ctx).inserir('documento_acessos', {
+    id: novoId('dac'),
+    documento_id: dados.documentoId,
+    versao_id: dados.versaoId,
+    acao: dados.acao,
+    user_id: ctx.userId ?? null,
+    user_email: contexto.ator.email ?? null,
+    area: contexto.origem.area === 'PAINEL' ? 'PAINEL' : 'CENTRAL',
+    origem_ip: contexto.origem.ip ?? null,
+    origem_user_agent: contexto.origem.userAgent ?? null,
+    motivo: dados.motivo ?? null,
+    link_expira_em: dados.linkExpiraEm ?? null,
+    ocorrido_em: iso,
+  });
+
+  // Emissão de link fica fora da trilha global: ver o cabeçalho do módulo.
+  if (dados.acao === 'LINK_EMITIDO') return;
+
+  const acaoAuditoria =
+    dados.acao === 'DOWNLOAD'
+      ? ACAO_ACESSO_AUDITORIA.baixado
+      : dados.acao === 'VISUALIZACAO'
+        ? ACAO_ACESSO_AUDITORIA.visualizado
+        : ACAO_ACESSO_AUDITORIA.recusado;
+
+  registrarEvento(
+    db,
+    {
+      ator: contexto.ator,
+      origem: contexto.origem,
+      organizationId: orgId,
+      acao: acaoAuditoria,
+      entidade: 'documento_versoes',
+      entidadeId: dados.versaoId,
+      detalhe: {
+        documentoId: dados.documentoId,
+        motivo: dados.motivo ?? null,
+      },
+    },
+    agora,
+  );
+}
+
+/** O dossiê, dentro do tenant da sessão. `null` quando não é desta empresa. */
+function dossieDoTenant(db: Banco, ctx: Contexto, documentoId: string): LinhaDossie | null {
+  const linhas = repositorio(db, ctx).lista<LinhaDossie>('documentos', {
+    onde: 'id = ? AND excluido_em IS NULL',
+    parametros: [documentoId],
+    limite: 1,
+  });
+  return linhas[0] ?? null;
+}
+
+function versaoDoTenant(
+  db: Banco,
+  ctx: Contexto,
+  documentoId: string,
+  versaoId: string | null,
+): VersaoDocumento | null {
+  const repo = repositorio(db, ctx);
+  const linhas = repo.lista<VersaoDocumento>('documento_versoes', {
+    onde: versaoId ? 'documento_id = ? AND id = ?' : 'documento_id = ? AND atual = 1',
+    parametros: versaoId ? [documentoId, versaoId] : [documentoId],
+    limite: 1,
+  });
+  return linhas[0] ?? null;
+}
+
+function tipoSensivel(db: Banco, tipoDocumentoId: string): boolean {
+  const linha = db.one<{ sensivel: number }>(
+    'SELECT sensivel FROM tipos_documento WHERE id = ?',
+    [tipoDocumentoId],
+  );
+  // Tipo sumido do catálogo é tratado como sensível: o lado seguro do erro.
+  return linha ? linha.sensivel === 1 : true;
+}
+
+/**
+ * Permissão de leitura, considerando a sensibilidade do tipo.
+ * Devolve o motivo em vez de lançar, porque toda recusa é registrada.
+ */
+function permissaoDeLeitura(
+  db: Banco,
+  ctx: Contexto,
+  dossie: LinhaDossie,
+): MotivoRecusaAcesso | null {
+  if (!pode(ctx, 'documento.ler')) return 'sem_permissao';
+
+  // A restrição de documento sensível é **sobre a equipe da Flex**. A seção 6.6
+  // pede para "restringir dados financeiros e documentos sensíveis conforme
+  // necessidade", e isso fala de quem analisa o cadastro de terceiros: suporte
+  // e técnico não precisam abrir o contrato social de um interessado.
+  //
+  // Para a própria empresa a regra não se aplica, e aplicá-la seria absurdo:
+  // `documento.sensivel.ler` só existe na área do Painel (ver o catálogo de
+  // permissões), então exigi-la de todos negaria ao cliente o acesso ao
+  // documento que ele mesmo enviou.
+  if (
+    ctx.escopo === 'FLEX' &&
+    tipoSensivel(db, dossie.tipo_documento_id) &&
+    !pode(ctx, 'documento.sensivel.ler')
+  ) {
+    return 'sem_permissao_sensivel';
+  }
+  return null;
+}
+
+/**
+ * Emite o link assinado de uma versão. Registra a emissão e a validade.
+ *
+ * `versaoId` omitido significa "a versão atual" — é o caso da tela, que mostra
+ * o documento de agora.
+ */
+export function emitirLinkDeDocumento(
+  db: Banco,
+  ctx: Contexto,
+  entrada: { documentoId: string; versaoId?: string | null; acao: AcaoLink },
+  contexto: ContextoAcesso,
+): ResultadoLink {
+  const agora = contexto.agora ?? new Date();
+  const orgId = orgIdObrigatorio(ctx);
+
+  const dossie = dossieDoTenant(db, ctx, entrada.documentoId);
+  if (!dossie) return { ok: false, motivo: 'nao_encontrado' };
+
+  const impedimento = permissaoDeLeitura(db, ctx, dossie);
+  if (impedimento) {
+    registrarAcesso(
+      db,
+      ctx,
+      contexto,
+      {
+        documentoId: dossie.id,
+        versaoId: null,
+        acao: 'ACESSO_RECUSADO',
+        motivo: impedimento,
+      },
+      agora,
+    );
+    return { ok: false, motivo: impedimento };
+  }
+
+  const versao = versaoDoTenant(db, ctx, dossie.id, entrada.versaoId ?? null);
+  if (!versao) return { ok: false, motivo: 'nao_encontrado' };
+
+  const emitido = emitirLink(
+    {
+      organizationId: orgId,
+      documentoId: dossie.id,
+      versaoId: versao.id,
+      acao: entrada.acao,
+    },
+    Math.floor(agora.getTime() / 1000),
+  );
+
+  registrarAcesso(
+    db,
+    ctx,
+    contexto,
+    {
+      documentoId: dossie.id,
+      versaoId: versao.id,
+      acao: 'LINK_EMITIDO',
+      linkExpiraEm: emitido.expiraEm,
+    },
+    agora,
+  );
+
+  return { ok: true, token: emitido.token, expiraEm: emitido.expiraEm };
+}
+
+/**
+ * Entrega o arquivo contra um bilhete. É o que a rota de download chama.
+ *
+ * Toda recusa é registrada em `documento_acessos` **e** em `audit_log`, com o
+ * motivo. Registro só de acesso bem-sucedido deixaria invisível justamente a
+ * tentativa que interessa investigar.
+ */
+export async function entregarDocumento(
+  db: Banco,
+  ctx: Contexto,
+  token: string,
+  contexto: ContextoAcesso,
+): Promise<ResultadoEntrega> {
+  const agora = contexto.agora ?? new Date();
+  const orgId = orgIdObrigatorio(ctx);
+
+  let bilhete;
+  try {
+    bilhete = verificarLink(
+      token,
+      { organizationId: orgId },
+      Math.floor(agora.getTime() / 1000),
+    );
+  } catch (erro) {
+    if (!(erro instanceof LinkInvalidoError)) throw erro;
+    // Sem bilhete válido não há documento a que amarrar o registro em
+    // `documento_acessos` (a coluna é obrigatória e tem chave estrangeira).
+    // A tentativa vai para a trilha global, que é onde ela pode ser
+    // investigada, com o motivo técnico separado da mensagem ao usuário.
+    registrarEvento(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: orgId,
+        acao: ACAO_ACESSO_AUDITORIA.recusado,
+        entidade: 'documento_versoes',
+        detalhe: { motivo: 'link_invalido', causa: descricaoDoMotivo(erro.motivo) },
+      },
+      agora,
+    );
+    return { ok: false, motivo: 'link_invalido' };
+  }
+
+  const dossie = dossieDoTenant(db, ctx, bilhete.documentoId);
+  if (!dossie) return { ok: false, motivo: 'nao_encontrado' };
+
+  const impedimento = permissaoDeLeitura(db, ctx, dossie);
+  if (impedimento) {
+    registrarAcesso(
+      db,
+      ctx,
+      contexto,
+      {
+        documentoId: dossie.id,
+        versaoId: bilhete.versaoId,
+        acao: 'ACESSO_RECUSADO',
+        motivo: impedimento,
+      },
+      agora,
+    );
+    return { ok: false, motivo: impedimento };
+  }
+
+  const versao = versaoDoTenant(db, ctx, dossie.id, bilhete.versaoId);
+  if (!versao) return { ok: false, motivo: 'nao_encontrado' };
+
+  if (!arquivoLiberavel(versao.antivirus_status as never)) {
+    registrarAcesso(
+      db,
+      ctx,
+      contexto,
+      {
+        documentoId: dossie.id,
+        versaoId: versao.id,
+        acao: 'ACESSO_RECUSADO',
+        motivo: `arquivo_nao_liberado:${versao.antivirus_status}`,
+      },
+      agora,
+    );
+    return { ok: false, motivo: 'arquivo_nao_liberado' };
+  }
+
+  const armazenamento = contexto.armazenamento ?? portaArmazenamento();
+  const lido = await armazenamento.ler(versao.storage_chave);
+
+  registrarAcesso(
+    db,
+    ctx,
+    contexto,
+    {
+      documentoId: dossie.id,
+      versaoId: versao.id,
+      acao: bilhete.acao === 'DOWNLOAD' ? 'DOWNLOAD' : 'VISUALIZACAO',
+    },
+    agora,
+  );
+
+  return {
+    ok: true,
+    conteudo: lido.conteudo,
+    nomeOriginal: versao.nome_original,
+    // O tipo vem do banco, não do armazenamento: é o tipo que foi conferido
+    // por assinatura no envio.
+    tipoMime: versao.tipo_mime,
+    tamanhoBytes: versao.tamanho_bytes,
+  };
+}
+
+export type LinhaAcesso = {
+  id: string;
+  documento_id: string;
+  versao_id: string | null;
+  acao: AcaoAcesso;
+  user_id: string | null;
+  user_email: string | null;
+  area: string;
+  origem_ip: string | null;
+  motivo: string | null;
+  ocorrido_em: string;
+};
+
+/** Histórico de acesso de um documento, do mais recente para o mais antigo. */
+export function acessosDoDocumento(
+  db: Banco,
+  ctx: Contexto,
+  documentoId: string,
+  opcoes?: { limite?: number },
+): LinhaAcesso[] {
+  return repositorio(db, ctx).lista<LinhaAcesso>('documento_acessos', {
+    onde: 'documento_id = ?',
+    parametros: [documentoId],
+    ordem: { coluna: 'ocorrido_em', direcao: 'desc' },
+    limite: opcoes?.limite ?? 100,
+  });
+}
+
+/** Mensagem para a tela. Recusa de link não diz qual barreira recusou. */
+export function mensagemRecusaAcesso(motivo: MotivoRecusaAcesso): string {
+  switch (motivo) {
+    case 'link_invalido':
+      return 'Este link não é mais válido. Volte à lista e abra o documento de novo.';
+    case 'sem_permissao':
+      return 'Seu perfil não pode ver documentos.';
+    case 'sem_permissao_sensivel':
+      return 'Este documento é restrito e seu perfil não pode abri-lo.';
+    case 'nao_encontrado':
+      return 'Documento não encontrado.';
+    case 'arquivo_nao_liberado':
+      return 'O arquivo está indisponível por verificação de segurança.';
+  }
+}
