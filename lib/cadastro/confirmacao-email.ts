@@ -1,0 +1,362 @@
+/**
+ * Prova de posse do e-mail do representante (seção 4.2).
+ *
+ * O cadastro abre antes da confirmação — pedir para a pessoa sair, abrir o
+ * e-mail e voltar antes de digitar qualquer coisa perde o interessado. O que a
+ * confirmação governa é o que vem depois: **enviar** o cadastro exige endereço
+ * confirmado (tarefa 2.14), porque todo o acompanhamento, o protocolo e a
+ * cobrança futura dependem de a Flex alcançar essa caixa.
+ *
+ * Desenho do token, igual ao da redefinição de senha e pelos mesmos motivos:
+ *
+ *  * 32 bytes aleatórios, e o banco guarda só o sha256 (seção 8);
+ *  * uso único, com expiração;
+ *  * emitir um invalida os anteriores — um link válido por vez;
+ *  * vinculado ao **endereço**, não só ao usuário: corrigido o e-mail, o token
+ *    antigo morre, senão o dono do endereço antigo confirmaria o novo;
+ *  * limite de reenvio por janela, contra uso da plataforma como disparador de
+ *    e-mail para terceiros.
+ *
+ * O token nunca aparece em log, em resposta de função ou em auditoria: sai
+ * daqui só dentro do corpo do e-mail.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import type { Banco } from '../db/driver.ts';
+import { novoId } from '../dominio/id.ts';
+import { config } from '../config/ambiente.ts';
+import { enviarEmail } from '../integracoes/email/index.ts';
+import { registrarEvento, type Origem } from '../auditoria.ts';
+
+/** Validade do link de confirmação. Mais folgada que a de senha: o risco é menor. */
+export const VALIDADE_MINUTOS = 60 * 24;
+/** Quantos e-mails de confirmação por usuário em uma hora. */
+export const MAX_ENVIOS_POR_HORA = 3;
+
+export const ACAO_CONFIRMACAO = {
+  enviada: 'cadastro.email.confirmacao_enviada',
+  limite: 'cadastro.email.confirmacao_limitada',
+  confirmado: 'cadastro.email.confirmado',
+  falha: 'cadastro.email.confirmacao_falhou',
+} as const;
+
+export function gerarTokenConfirmacao(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+export type MotivoNaoEnviado =
+  | 'enviado'
+  | 'usuario_desconhecido'
+  | 'ja_confirmado'
+  | 'usuario_inativo'
+  | 'limite_por_hora';
+
+/**
+ * Resultado do pedido de envio. `enviado` e `motivo` servem a teste e log; a
+ * tela mostra sempre a mesma frase, porque esta função também é chamada do
+ * botão "reenviar", e distinguir os casos na resposta diria a um visitante
+ * qualquer se um endereço tem conta.
+ */
+export type ResultadoEnvio = {
+  readonly aceito: true;
+  readonly enviado: boolean;
+  readonly motivo: MotivoNaoEnviado;
+};
+
+export type EntradaEnvio = {
+  userId: string;
+  origem: Origem;
+};
+
+export async function enviarConfirmacaoEmail(
+  db: Banco,
+  entrada: EntradaEnvio,
+  agora: Date = new Date(),
+): Promise<ResultadoEnvio> {
+  const usuario = db.one<{
+    id: string;
+    nome: string;
+    email: string;
+    escopo: string;
+    ativo: number;
+    bloqueado_em: string | null;
+    email_confirmado_em: string | null;
+  }>(
+    `SELECT id, nome, email, escopo, ativo, bloqueado_em, email_confirmado_em
+       FROM users WHERE id = ? AND excluido_em IS NULL`,
+    [entrada.userId],
+  );
+
+  if (!usuario) return { aceito: true, enviado: false, motivo: 'usuario_desconhecido' };
+  if (usuario.email_confirmado_em !== null) {
+    return { aceito: true, enviado: false, motivo: 'ja_confirmado' };
+  }
+  if (usuario.ativo !== 1 || usuario.bloqueado_em !== null) {
+    return { aceito: true, enviado: false, motivo: 'usuario_inativo' };
+  }
+
+  const ator = {
+    tipo: 'USUARIO' as const,
+    userId: usuario.id,
+    email: usuario.email,
+    nome: usuario.nome,
+  };
+  const organizationId = organizacaoDoUsuario(db, usuario.id);
+
+  const umaHoraAtras = new Date(agora.getTime() - 60 * 60_000).toISOString();
+  const recentes = db.one<{ total: number }>(
+    'SELECT COUNT(*) AS total FROM email_confirmation_tokens WHERE user_id = ? AND criado_em >= ?',
+    [usuario.id, umaHoraAtras],
+  );
+  if ((recentes?.total ?? 0) >= MAX_ENVIOS_POR_HORA) {
+    registrarEvento(
+      db,
+      {
+        ator,
+        origem: entrada.origem,
+        organizationId,
+        acao: ACAO_CONFIRMACAO.limite,
+        entidade: 'users',
+        entidadeId: usuario.id,
+        detalhe: { limite: MAX_ENVIOS_POR_HORA, janela: '1h' },
+      },
+      agora,
+    );
+    return { aceito: true, enviado: false, motivo: 'limite_por_hora' };
+  }
+
+  db.run(
+    `UPDATE email_confirmation_tokens SET invalidado_em = ?
+      WHERE user_id = ? AND usado_em IS NULL AND invalidado_em IS NULL`,
+    [agora.toISOString(), usuario.id],
+  );
+
+  const token = gerarTokenConfirmacao();
+  const id = novoId('tnt');
+  const expiraEm = new Date(agora.getTime() + VALIDADE_MINUTOS * 60_000);
+
+  db.run(
+    `INSERT INTO email_confirmation_tokens
+       (id, token_hash, user_id, email, ip_solicitante, criado_em, expira_em)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      hashToken(token),
+      usuario.id,
+      usuario.email,
+      entrada.origem.ip ?? null,
+      agora.toISOString(),
+      expiraEm.toISOString(),
+    ],
+  );
+
+  // Auditoria antes do envio, pelo mesmo motivo do reset de senha: o token já
+  // existe no banco, e processo que morre no meio do `await` do provedor não
+  // pode deixar token válido sem registro de quem o pediu.
+  registrarEvento(
+    db,
+    {
+      ator,
+      origem: entrada.origem,
+      organizationId,
+      acao: ACAO_CONFIRMACAO.enviada,
+      entidade: 'users',
+      entidadeId: usuario.id,
+      detalhe: { tokenId: id, expiraEm: expiraEm.toISOString() },
+    },
+    agora,
+  );
+
+  const url = `${config.appUrl}/cadastro/confirmar?token=${encodeURIComponent(token)}`;
+  await enviarEmail({
+    para: { email: usuario.email, nome: usuario.nome },
+    assunto: 'Confirme seu e-mail — FlexAuction',
+    etiqueta: 'cadastro.confirmacao',
+    chaveIdempotencia: `cadastro.confirmacao:${id}`,
+    texto: [
+      `Olá, ${usuario.nome}.`,
+      '',
+      'Você começou um cadastro na Plataforma de Gestão da FlexAuction.',
+      `Para confirmar que este endereço é seu, acesse: ${url}`,
+      '',
+      `O link vale por ${Math.round(VALIDADE_MINUTOS / 60)} horas e só pode ser usado uma vez.`,
+      'Confirmar o e-mail não contrata nada: seu cadastro continua sendo uma solicitação de',
+      'avaliação, que a nossa equipe comercial analisa antes de qualquer proposta.',
+      '',
+      'Se não foi você, ignore esta mensagem.',
+    ].join('\n'),
+  });
+
+  return { aceito: true, enviado: true, motivo: 'enviado' };
+}
+
+export type MotivoTokenInvalido =
+  | 'desconhecido'
+  | 'expirado'
+  | 'usado'
+  | 'invalidado'
+  | 'email_mudou'
+  | 'usuario_inativo';
+
+export type ResultadoConfirmacao =
+  | { ok: true; userId: string; email: string; jaEstavaConfirmado: boolean }
+  | { ok: false; motivo: MotivoTokenInvalido };
+
+/** Mensagens de tela. Nenhuma revela se o endereço tem conta. */
+export const MENSAGEM_TOKEN: Record<MotivoTokenInvalido, string> = {
+  desconhecido: 'Este link de confirmação não é válido. Peça um novo e-mail de confirmação.',
+  expirado: 'Este link expirou. Peça um novo e-mail de confirmação.',
+  usado: 'Este link já foi usado. Se o seu e-mail ainda não está confirmado, peça um novo.',
+  invalidado: 'Este link foi substituído por um mais novo. Use o último e-mail que recebeu.',
+  email_mudou:
+    'O e-mail da conta mudou depois que este link foi enviado. Peça a confirmação do endereço atual.',
+  usuario_inativo: 'Esta conta não está ativa. Fale com a nossa equipe pelo contato do site.',
+};
+
+/**
+ * Consome o token e marca o e-mail como confirmado.
+ *
+ * Idempotente no caminho feliz: quem clica duas vezes no mesmo link vê a
+ * segunda tentativa recusada como `usado`, mas o e-mail continua confirmado. A
+ * tela trata `usado` com e-mail já confirmado como sucesso, e é por isso que
+ * `jaEstavaConfirmado` existe.
+ */
+export function confirmarEmail(
+  db: Banco,
+  token: string,
+  origem: Origem,
+  agora: Date = new Date(),
+): ResultadoConfirmacao {
+  const linha = db.one<{
+    id: string;
+    user_id: string;
+    email: string;
+    expira_em: string;
+    usado_em: string | null;
+    invalidado_em: string | null;
+  }>(
+    `SELECT id, user_id, email, expira_em, usado_em, invalidado_em
+       FROM email_confirmation_tokens WHERE token_hash = ?`,
+    [hashToken(token ?? '')],
+  );
+
+  const recusar = (motivo: MotivoTokenInvalido, userId?: string): ResultadoConfirmacao => {
+    registrarEvento(
+      db,
+      {
+        ator: userId
+          ? { tipo: 'USUARIO', userId }
+          : { tipo: 'ANONIMO' },
+        origem,
+        organizationId: userId ? organizacaoDoUsuario(db, userId) : null,
+        acao: ACAO_CONFIRMACAO.falha,
+        entidade: 'email_confirmation_tokens',
+        entidadeId: linha?.id ?? null,
+        // O token não entra na trilha: motivo, sim.
+        detalhe: { motivo },
+      },
+      agora,
+    );
+    return { ok: false, motivo };
+  };
+
+  if (!linha) return recusar('desconhecido');
+  if (linha.usado_em !== null) return recusar('usado', linha.user_id);
+  if (linha.invalidado_em !== null) return recusar('invalidado', linha.user_id);
+  if (linha.expira_em <= agora.toISOString()) return recusar('expirado', linha.user_id);
+
+  const usuario = db.one<{
+    nome: string;
+    email: string;
+    ativo: number;
+    bloqueado_em: string | null;
+    email_confirmado_em: string | null;
+  }>(
+    'SELECT nome, email, ativo, bloqueado_em, email_confirmado_em FROM users WHERE id = ? AND excluido_em IS NULL',
+    [linha.user_id],
+  );
+  if (!usuario) return recusar('desconhecido', linha.user_id);
+  if (usuario.ativo !== 1 || usuario.bloqueado_em !== null) {
+    return recusar('usuario_inativo', linha.user_id);
+  }
+  if (usuario.email !== linha.email) return recusar('email_mudou', linha.user_id);
+
+  const jaEstavaConfirmado = usuario.email_confirmado_em !== null;
+  const iso = agora.toISOString();
+
+  db.transacao(() => {
+    db.run('UPDATE email_confirmation_tokens SET usado_em = ? WHERE id = ?', [iso, linha.id]);
+    if (!jaEstavaConfirmado) {
+      db.run('UPDATE users SET email_confirmado_em = ?, atualizado_em = ? WHERE id = ?', [
+        iso,
+        iso,
+        linha.user_id,
+      ]);
+    }
+  });
+
+  registrarEvento(
+    db,
+    {
+      ator: { tipo: 'USUARIO', userId: linha.user_id, email: usuario.email, nome: usuario.nome },
+      origem,
+      organizationId: organizacaoDoUsuario(db, linha.user_id),
+      acao: ACAO_CONFIRMACAO.confirmado,
+      entidade: 'users',
+      entidadeId: linha.user_id,
+      campo: 'email_confirmado_em',
+      valorAnterior: usuario.email_confirmado_em,
+      valorNovo: iso,
+    },
+    agora,
+  );
+
+  return { ok: true, userId: linha.user_id, email: usuario.email, jaEstavaConfirmado };
+}
+
+/** O e-mail do usuário está confirmado? É a pré-condição do envio do cadastro. */
+export function emailConfirmado(db: Banco, userId: string): boolean {
+  const u = db.one<{ email_confirmado_em: string | null }>(
+    'SELECT email_confirmado_em FROM users WHERE id = ? AND excluido_em IS NULL',
+    [userId],
+  );
+  return u?.email_confirmado_em != null;
+}
+
+/**
+ * Trocar o e-mail da conta derruba a confirmação e os tokens pendentes: o
+ * endereço novo precisa provar posse por conta própria.
+ */
+export function registrarTrocaDeEmail(
+  db: Banco,
+  userId: string,
+  emailNovo: string,
+  agora: Date = new Date(),
+): void {
+  const iso = agora.toISOString();
+  db.transacao(() => {
+    db.run(
+      `UPDATE email_confirmation_tokens SET invalidado_em = ?
+        WHERE user_id = ? AND usado_em IS NULL AND invalidado_em IS NULL`,
+      [iso, userId],
+    );
+    db.run(
+      'UPDATE users SET email = ?, email_confirmado_em = NULL, atualizado_em = ? WHERE id = ?',
+      [emailNovo.trim().toLowerCase(), iso, userId],
+    );
+  });
+}
+
+/** Organização do vínculo ativo, para que o evento fique no tenant certo. */
+function organizacaoDoUsuario(db: Banco, userId: string): string | null {
+  const vinculo = db.one<{ organization_id: string | null }>(
+    `SELECT organization_id FROM memberships
+      WHERE user_id = ? AND revogado_em IS NULL
+      ORDER BY principal DESC LIMIT 1`,
+    [userId],
+  );
+  return vinculo?.organization_id ?? null;
+}
