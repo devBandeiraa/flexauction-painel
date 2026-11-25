@@ -271,6 +271,8 @@ export const ACAO = {
   mfaInscrito: 'mfa.inscrito',
   mfaVerificado: 'mfa.verificado',
   mfaFalha: 'mfa.falha',
+  mfaDesativado: 'mfa.desativado',
+  mfaCodigosRegerados: 'mfa.codigos_regerados',
   permissaoAlterada: 'permissao.alterada',
   permissaoNegada: 'permissao.negada',
 } as const;
