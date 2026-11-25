@@ -96,6 +96,29 @@ describe('destinoSeguro', () => {
     assert.equal(destinoSeguro('PAINEL', '/administrativo'), '/admin');
   });
 
+  test('travessia por `..` é recusada — o prefixo certo não basta', () => {
+    // O navegador resolve `/central/../admin` como `/admin`: começa com a raiz
+    // da Central e termina no Painel. Checar só o prefixo deixaria passar.
+    const travessias = [
+      '/central/../admin',
+      '/central/../../etc/passwd',
+      '/central/a/../../admin/clientes',
+      '/central/%2e%2e/admin',
+      '/central/%2E%2E/admin',
+      '/central/./../admin',
+    ];
+    for (const valor of travessias) {
+      assert.equal(destinoSeguro('CENTRAL', valor), '/central', valor);
+    }
+    assert.equal(destinoSeguro('PAINEL', '/admin/../central/faturas'), '/admin');
+  });
+
+  test('ponto dentro de um segmento continua valendo', () => {
+    // `..` é segmento inteiro; um nome de arquivo com ponto não é travessia.
+    assert.equal(destinoSeguro('CENTRAL', '/central/doc.pdf'), '/central/doc.pdf');
+    assert.equal(destinoSeguro('CENTRAL', '/central/a..b'), '/central/a..b');
+  });
+
   test('a própria tela de login nunca é destino', () => {
     assert.equal(destinoSeguro('CENTRAL', '/central/login'), '/central');
     assert.equal(destinoSeguro('CENTRAL', '/central/login?destino=/central'), '/central');

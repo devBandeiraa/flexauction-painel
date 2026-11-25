@@ -74,6 +74,11 @@ export function destinoSeguro(area: Area, valor: string | null | undefined): str
   // Fora de ASCII imprimível, espaço ou contrabarra: ou é tentativa de
   // contornar a checagem, ou é caminho que não existe. Nos dois casos, raiz.
   if (/[^!-~]|\\/.test(limpo)) return raiz;
+  // `..` em qualquer segmento: "/central/../admin" começa com a raiz certa e o
+  // navegador resolve para a outra área. A checagem de prefixo sozinha não vê.
+  if (limpo.split(/[/?#]/).some((parte) => parte === '..' || parte === '.')) return raiz;
+  // Forma percent-codificada do mesmo truque (%2e%2e, %2E%2E).
+  if (/%2e/i.test(limpo)) return raiz;
   if (limpo !== raiz && !limpo.startsWith(`${raiz}/`)) return raiz;
   // A tela de login nunca é destino: voltaria a pedir o que já foi dado.
   if (limpo === ROTA_LOGIN[area] || limpo.startsWith(`${ROTA_LOGIN[area]}?`)) return raiz;

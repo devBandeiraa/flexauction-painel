@@ -6,7 +6,9 @@
  * manipulando URL, corpo de requisição, parâmetro de consulta ou troca de id?
  *
  * Na fase 1 a superfície é a autenticação: sessão, contexto de tenant, guarda
- * de repositório, separação das duas portas e destino de redirecionamento.
+ * de repositório e separação das duas portas. A validação do destino de
+ * redirecionamento é coberta em `tests/auth/rotas.test.ts`, que é onde a função
+ * mora — repeti-la aqui engordaria a contagem sem cobrir nada novo.
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +16,14 @@ import { cenarioDuasEmpresas } from './ajuda/cenario.ts';
 import { bancoMigrado } from './ajuda/banco.ts';
 import { gerarHashSenha } from '../lib/auth/password.ts';
 import { autenticar } from '../lib/auth/login.ts';
-import { destinoSeguro } from '../lib/auth/rotas.ts';
+import { rotaExigeSessao } from '../lib/auth/rotas.ts';
+import { CAMINHO_COOKIE, NOME_COOKIE } from '../lib/auth/cookie.ts';
+import {
+  gerarTokenCsrf,
+  validarTokenCsrf,
+  vinculoDe,
+  NOME_COOKIE_CSRF,
+} from '../lib/seguranca/csrf.ts';
 import { criarSessao, lerSessao } from '../lib/auth/sessao.ts';
 import {
   AcessoCruzadoError,
@@ -210,14 +219,27 @@ describe('isolamento — a sessão não atravessa empresa nem área', () => {
   });
 });
 
-describe('isolamento — URL não leva de uma área para a outra', () => {
-  test('destino pedido para a outra área é descartado', () => {
-    assert.equal(destinoSeguro('CENTRAL', '/admin/clientes/org_b'), '/central');
-    assert.equal(destinoSeguro('PAINEL', '/central/faturas'), '/admin');
+describe('isolamento — as duas áreas não compartilham cookie', () => {
+  test('o cookie de sessão de cada área tem nome e caminho exclusivos', () => {
+    // É o `path` que faz o navegador nem enviar o cookie da Central numa
+    // requisição a /admin. Sem isso, o isolamento entre as portas dependeria só
+    // da checagem no servidor — uma camada em vez de duas.
+    assert.notEqual(NOME_COOKIE.CLIENTE, NOME_COOKIE.FLEX);
+    assert.equal(CAMINHO_COOKIE.CLIENTE, '/central');
+    assert.equal(CAMINHO_COOKIE.FLEX, '/admin');
+    assert.notEqual(NOME_COOKIE_CSRF.CENTRAL, NOME_COOKIE_CSRF.PAINEL);
   });
 
-  test('destino para fora do site é descartado', () => {
-    assert.equal(destinoSeguro('CENTRAL', 'https://exemplo.invalid/central'), '/central');
-    assert.equal(destinoSeguro('CENTRAL', '//exemplo.invalid/central'), '/central');
+  test('o token de CSRF de uma área não vale na outra nem com o mesmo id de sessão', () => {
+    const token = gerarTokenCsrf(vinculoDe('CENTRAL', 'ses_1'));
+    assert.equal(validarTokenCsrf(token, token, vinculoDe('CENTRAL', 'ses_1')).ok, true);
+    assert.equal(validarTokenCsrf(token, token, vinculoDe('PAINEL', 'ses_1')).ok, false);
+    // E nem na mesma área com outra sessão.
+    assert.equal(validarTokenCsrf(token, token, vinculoDe('CENTRAL', 'ses_2')).ok, false);
+  });
+
+  test('rota de uma área nunca exige a sessão da outra', () => {
+    assert.equal(rotaExigeSessao('/central/documentos'), 'CENTRAL');
+    assert.equal(rotaExigeSessao('/admin/clientes'), 'PAINEL');
   });
 });

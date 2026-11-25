@@ -11,6 +11,7 @@ import { protegerMutacao, mensagemRecusa } from '../seguranca/requisicao.ts';
 import { solicitarRedefinicao } from './recuperacao-senha.ts';
 import { ESCOPO_DA_AREA, normalizarEmail, type Area } from './login.ts';
 import { cabecalhosAtuais, requisicaoAtual } from './servidor.ts';
+import { log } from '../log.ts';
 import type { EstadoRecuperacao } from './estados.ts';
 
 export type { EstadoRecuperacao } from './estados.ts';
@@ -45,11 +46,18 @@ export async function processarRecuperacao(
     return { campos: { email: 'Informe um e-mail válido.' }, email, tentativa };
   }
 
-  await solicitarRedefinicao(db, {
+  // **Sem `await`.** Esperar o envio faria o endereço que existe pagar a
+  // latência do provedor de e-mail, enquanto o inexistente volta em
+  // milissegundos — a mesma frase na tela, dois tempos de resposta diferentes,
+  // e a tela vira consulta de quem é cliente. A promessa segue sozinha; o erro
+  // dela vai para o log, porque ninguém está esperando por ele.
+  void solicitarRedefinicao(db, {
     email,
     escopo: ESCOPO_DA_AREA[area],
     ip: protecao.ip,
     userAgent,
+  }).catch((erro: unknown) => {
+    log.error('senha.reset.solicitacao_falhou', { erro: String(erro) });
   });
 
   return { concluido: true, email };
