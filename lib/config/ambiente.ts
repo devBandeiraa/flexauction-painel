@@ -132,4 +132,7 @@ export const config = {
   get emailRemetenteNome() {
     return texto('EMAIL_REMETENTE_NOME', 'FlexAuction');
   },
+  get cadastroEmpresaAdaptador() {
+    return texto('CADASTRO_EMPRESA_ADAPTADOR', 'dev');
+  },
 };
