@@ -4,7 +4,7 @@ import { bancoMigrado } from '../ajuda/banco.ts';
 import {
   CABECALHO_CSRF,
   CAMPO_CSRF,
-  NOME_COOKIE_CSRF,
+  nomeCookieCsrf,
   gerarTokenCsrf,
   origemPropria,
   vinculoDe,
@@ -30,13 +30,18 @@ type Opcoes = {
   cookie?: string | null;
   token?: string | null;
   area?: 'PAINEL' | 'CENTRAL' | 'PUBLICO';
+  /** Cofre de onde o cookie vem: sem sessão é o anônimo (ver nomeCookieCsrf). */
+  sessaoId?: string | null;
 };
 
 function requisicao(o: Opcoes = {}) {
   const area = o.area ?? 'CENTRAL';
   const cabecalhos = new Headers();
   if (o.origem !== null) cabecalhos.set('origin', o.origem ?? PROPRIA);
-  if (o.cookie) cabecalhos.set('cookie', `${NOME_COOKIE_CSRF[area]}=${o.cookie}`);
+  if (o.cookie) {
+    const nome = nomeCookieCsrf(area, o.sessaoId === undefined ? 'ses_1' : o.sessaoId);
+    cabecalhos.set('cookie', `${nome}=${o.cookie}`);
+  }
   if (o.token) cabecalhos.set(CABECALHO_CSRF, o.token);
   return { method: o.metodo ?? 'POST', headers: cabecalhos };
 }
@@ -151,7 +156,7 @@ describe('porteiro de mutação — recusas', () => {
     const doPainel = tokenValido('ses_1', 'PAINEL');
     const cabecalhos = new Headers({
       origin: PROPRIA,
-      cookie: `${NOME_COOKIE_CSRF.CENTRAL}=${doPainel}`,
+      cookie: `${nomeCookieCsrf('CENTRAL', 'ses_1')}=${doPainel}`,
       [CABECALHO_CSRF]: doPainel,
     });
     const r = protegerMutacao(
@@ -197,7 +202,7 @@ describe('porteiro de mutação — recusas', () => {
     for (let i = 0; i < limite.porIdentidade; i += 1) {
       const r = protegerMutacao(
         db,
-        requisicao({ cookie: token, token, area: 'PUBLICO' }),
+        requisicao({ cookie: token, token, area: 'PUBLICO', sessaoId: null }),
         contexto,
         null,
         T0,
@@ -207,7 +212,7 @@ describe('porteiro de mutação — recusas', () => {
 
     const r = protegerMutacao(
       db,
-      requisicao({ cookie: token, token, area: 'PUBLICO' }),
+      requisicao({ cookie: token, token, area: 'PUBLICO', sessaoId: null }),
       contexto,
       null,
       T0,

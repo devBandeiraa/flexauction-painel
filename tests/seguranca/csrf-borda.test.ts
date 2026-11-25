@@ -5,6 +5,8 @@ import {
   validarTokenCsrf,
   vinculoDe,
   NOME_COOKIE_CSRF,
+  NOME_COOKIE_CSRF_ANONIMO,
+  nomeCookieCsrf,
   areaDaRota,
 } from '../../lib/seguranca/csrf.ts';
 import { assinarNaBorda, gerarTokenCsrfNaBorda } from '../../lib/seguranca/csrf-borda.ts';
@@ -73,5 +75,39 @@ describe('areaDaRota — qual cookie o middleware semeia', () => {
   test('os três cookies têm nomes distintos', () => {
     const nomes = new Set(Object.values(NOME_COOKIE_CSRF));
     assert.equal(nomes.size, 3);
+  });
+});
+
+describe('dois cofres de CSRF por área', () => {
+  test('o cofre anônimo e o da sessão têm nomes diferentes', () => {
+    for (const area of ['PAINEL', 'CENTRAL', 'PUBLICO'] as const) {
+      assert.notEqual(NOME_COOKIE_CSRF[area], NOME_COOKIE_CSRF_ANONIMO[area]);
+    }
+    // Seis nomes, todos distintos: nenhum cofre é alcançável por outra área.
+    const todos = [
+      ...Object.values(NOME_COOKIE_CSRF),
+      ...Object.values(NOME_COOKIE_CSRF_ANONIMO),
+    ];
+    assert.equal(new Set(todos).size, 6);
+  });
+
+  test('o cofre segue o vínculo: sem sessão, anônimo; com sessão, o da sessão', () => {
+    assert.equal(nomeCookieCsrf('CENTRAL'), NOME_COOKIE_CSRF_ANONIMO.CENTRAL);
+    assert.equal(nomeCookieCsrf('CENTRAL', null), NOME_COOKIE_CSRF_ANONIMO.CENTRAL);
+    assert.equal(nomeCookieCsrf('CENTRAL', 'ses_1'), NOME_COOKIE_CSRF.CENTRAL);
+  });
+
+  test('sobra de sessão morta não ocupa o lugar do token da tela de login', () => {
+    // É este o bug que a separação resolve: o token da sessão vale 12 h e a
+    // sessão morre em 1 h de inatividade. Em cofres separados, o login continua
+    // lendo o cofre anônimo, que o middleware mantém semeado.
+    const daSessaoMorta = gerarTokenCsrf(vinculoDe('CENTRAL', 'ses_morta'));
+    const doLogin = gerarTokenCsrf(vinculoDe('CENTRAL'));
+    assert.notEqual(
+      nomeCookieCsrf('CENTRAL', 'ses_morta'),
+      nomeCookieCsrf('CENTRAL'),
+    );
+    assert.equal(validarTokenCsrf(doLogin, doLogin, vinculoDe('CENTRAL')).ok, true);
+    assert.equal(validarTokenCsrf(daSessaoMorta, daSessaoMorta, vinculoDe('CENTRAL')).ok, false);
   });
 });

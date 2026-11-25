@@ -2,6 +2,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   NOME_COOKIE_CSRF,
+  NOME_COOKIE_CSRF_ANONIMO,
   gerarTokenCsrf,
   metodoMuta,
   opcoesCookieCsrf,
@@ -175,11 +176,15 @@ describe('CSRF — cookie', () => {
   });
 
   test('o cookie é httpOnly e SameSite=Lax', () => {
-    const o = opcoesCookieCsrf('CENTRAL');
+    const o = opcoesCookieCsrf('CENTRAL', 'ses_1');
     assert.equal(o.httpOnly, true);
     assert.equal(o.sameSite, 'lax');
     assert.equal(o.name, NOME_COOKIE_CSRF.CENTRAL);
     assert.ok(o.maxAge > 0);
+  });
+
+  test('sem sessão, as opções apontam para o cofre anônimo', () => {
+    assert.equal(opcoesCookieCsrf('CENTRAL').name, NOME_COOKIE_CSRF_ANONIMO.CENTRAL);
   });
 
   test('fora de produção o cookie não exige Secure (localhost é http)', () => {

@@ -29,7 +29,7 @@ export default function AdminPage() {
       abertaEm={sessao.criado_em}
       expiraEm={sessao.expira_em}
       acaoSair={sairDoPainel}
-      tokenCsrf={tokenCsrfDaPagina('PAINEL')}
+      tokenCsrf={tokenCsrfDaPagina('PAINEL', sessao.id)}
       pendente="O Painel — CRM, fichas de cliente, propostas, contratos, financeiro, infraestrutura, suporte e relatórios — é construído nas fases 3 a 7. Nada aqui mostra dado de exemplo."
     />
   );

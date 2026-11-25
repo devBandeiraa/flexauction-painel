@@ -19,7 +19,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { cabecalhosSeguranca } from './lib/seguranca/cabecalhos.ts';
 import {
   areaDaRota,
-  NOME_COOKIE_CSRF,
+  NOME_COOKIE_CSRF_ANONIMO,
   opcoesCookieCsrf,
   vinculoDe,
 } from './lib/seguranca/csrf-comum.ts';
@@ -58,15 +58,16 @@ export async function middleware(requisicao: NextRequest): Promise<NextResponse>
   }
 
   // --- 2. cookie de CSRF ---------------------------------------------------
-  const nomeCookieCsrf = NOME_COOKIE_CSRF[area];
-  const tokenExistente = requisicao.cookies.get(nomeCookieCsrf)?.value;
+  // Só o cofre **anônimo**, e só quando ele falta. O cofre da sessão é escrito
+  // pela ação de login, que conhece o id da sessão, e apagado no logout.
+  // Como são cookies diferentes, sobra de sessão morta nunca ocupa o lugar do
+  // token que a tela de login precisa.
+  const nomeCookieAnonimo = NOME_COOKIE_CSRF_ANONIMO[area];
+  const vinculoAnonimo = vinculoDe(area);
   let tokenNovo: string | null = null;
-  if (!tokenExistente) {
-    // Vínculo anônimo: o token da sessão é emitido pela ação de login, que já
-    // conhece o id da sessão. Trocar um token existente aqui quebraria o par
-    // cookie/campo de um formulário já renderizado, então só semeia o que falta.
-    tokenNovo = await gerarTokenCsrfNaBorda(vinculoDe(area));
-    requisicao.cookies.set(nomeCookieCsrf, tokenNovo);
+  if (!requisicao.cookies.get(nomeCookieAnonimo)) {
+    tokenNovo = await gerarTokenCsrfNaBorda(vinculoAnonimo);
+    requisicao.cookies.set(nomeCookieAnonimo, tokenNovo);
   }
 
   // --- 1. cabeçalhos -------------------------------------------------------

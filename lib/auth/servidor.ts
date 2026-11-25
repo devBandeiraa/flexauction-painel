@@ -34,7 +34,7 @@ import { destinoSeguro, RAIZ_DA_AREA, ROTA_LOGIN, ROTA_MFA, type Area } from './
 export { destinoSeguro } from './rotas.ts';
 import { gerarTokenCsrf } from '../seguranca/csrf.ts';
 import {
-  NOME_COOKIE_CSRF,
+  nomeCookieCsrf,
   opcoesCookieCsrf,
   vinculoDe,
   type AreaProtegida,
@@ -63,11 +63,23 @@ export type LeituraDaArea =
   | { ok: true; sessao: Sessao; ctx: Contexto }
   | { ok: false; motivo: MotivoRecusa | 'sem_cookie'; sessao?: Sessao };
 
-/**
- * Sessão da área, conferida contra o banco. Renova a janela de inatividade
- * quando a leitura passa: navegar é usar.
- */
-export function sessaoDaArea(area: Area, agora: Date = new Date()): LeituraDaArea {
+export type OpcoesLeitura = {
+  /**
+   * Renovar a janela de inatividade quando a leitura passa. Verdadeiro em
+   * página autenticada — navegar é usar. **Falso na tela de login**: ela é
+   * pública, e renovar ali manteria viva para sempre uma sessão esquecida numa
+   * aba aberta, que é o contrário do que a janela de inatividade existe para
+   * fazer.
+   */
+  renovar?: boolean;
+};
+
+/** Sessão da área, conferida contra o banco. */
+export function sessaoDaArea(
+  area: Area,
+  agora: Date = new Date(),
+  opcoes: OpcoesLeitura = {},
+): LeituraDaArea {
   const escopo: EscopoSessao = ESCOPO_DA_AREA[area];
   const token = cookies().get(NOME_COOKIE[escopo])?.value;
   if (!token) return { ok: false, motivo: 'sem_cookie' };
@@ -76,7 +88,7 @@ export function sessaoDaArea(area: Area, agora: Date = new Date()): LeituraDaAre
   const leitura = lerSessao(db, token, escopo, agora);
   if (!leitura.ok) return { ok: false, motivo: leitura.motivo, sessao: leitura.sessao };
 
-  renovarSessao(db, leitura.sessao.id, agora);
+  if (opcoes.renovar !== false) renovarSessao(db, leitura.sessao.id, agora);
   return { ok: true, sessao: leitura.sessao, ctx: contextoDaSessao(db, leitura.sessao) };
 }
 
@@ -104,7 +116,9 @@ export function exigirSessaoDaPagina(
  * única página que um usuário com MFA pendente pode abrir.
  */
 export function sessaoAguardandoMfa(area: Area): Sessao {
-  const leitura = sessaoDaArea(area);
+  // Sem renovar: a sessão ainda não passou pelo segundo fator, então ficar
+  // nesta tela não deve manter a janela de inatividade aberta.
+  const leitura = sessaoDaArea(area, new Date(), { renovar: false });
   if (leitura.ok) redirect(RAIZ_DA_AREA[area]);
   if (leitura.motivo === 'mfa_pendente' && leitura.sessao) return leitura.sessao;
   redirect(ROTA_LOGIN[area]);
@@ -130,9 +144,14 @@ export function limparCookieSessao(area: Area): void {
   cookies().set({ name, value: '', ...opcoes });
 }
 
-/** Token de CSRF que a página deve repetir no campo oculto do formulário. */
-export function tokenCsrfDaPagina(area: AreaProtegida): string {
-  return cookies().get(NOME_COOKIE_CSRF[area])?.value ?? '';
+/**
+ * Token de CSRF que a página repete no campo oculto do formulário.
+ *
+ * `sessaoId` escolhe o cofre: página pública (login, recuperação) não passa
+ * nada e lê o cofre anônimo; página autenticada passa o id da sessão.
+ */
+export function tokenCsrfDaPagina(area: AreaProtegida, sessaoId?: string | null): string {
+  return cookies().get(nomeCookieCsrf(area, sessaoId))?.value ?? '';
 }
 
 /**
@@ -143,16 +162,16 @@ export function tokenCsrfDaPagina(area: AreaProtegida): string {
  * autenticada — que é exatamente o que o vínculo existe para impedir.
  */
 export function rotacionarCsrfParaSessao(area: Area, sessaoId: string): void {
-  const { name, ...opcoes } = opcoesCookieCsrf(area);
+  const { name, ...opcoes } = opcoesCookieCsrf(area, sessaoId);
   cookies().set({ name, value: gerarTokenCsrf(vinculoDe(area, sessaoId)), ...opcoes });
 }
 
 /**
- * Apaga o cookie de CSRF. No logout, porque o token estava amarrado à sessão
- * que acabou; e quando uma mutação anônima recusa por token incompatível, para
- * que o middleware semeie um novo e a tentativa seguinte funcione.
+ * Apaga o cookie de CSRF **da sessão**, no logout: o token estava amarrado à
+ * sessão que acabou. O cofre anônimo não é tocado — é dele que a tela de login
+ * para onde a pessoa está indo vai precisar.
  */
-export function limparCsrf(area: AreaProtegida): void {
-  const { name, ...opcoes } = opcoesCookieCsrf(area);
+export function limparCsrf(area: AreaProtegida, sessaoId: string = 'qualquer'): void {
+  const { name, ...opcoes } = opcoesCookieCsrf(area, sessaoId);
   cookies().set({ name, value: '', ...opcoes, maxAge: 0 });
 }

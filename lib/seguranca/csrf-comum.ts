@@ -15,11 +15,38 @@ import { emProducao } from '../config/ambiente.ts';
 
 export type AreaProtegida = 'PAINEL' | 'CENTRAL' | 'PUBLICO';
 
+/**
+ * Dois cofres por área, e não um.
+ *
+ * O token anônimo (formulário de login, de recuperação, de cadastro) e o token
+ * amarrado à sessão vivem em **cookies de nomes diferentes**. Num cofre só, o
+ * token da sessão sobreviveria à própria sessão — ele vale 12 horas, a janela
+ * de inatividade é de 1 hora — e ficaria ocupando o lugar do token anônimo na
+ * tela de login. Resultado: quem voltasse depois de uma hora parado veria o
+ * login recusar, com mensagem genérica, até recarregar a página.
+ *
+ * Separados, um não alcança o outro: o formulário de login lê sempre o cofre
+ * anônimo, que o middleware mantém semeado, e sobra de sessão morta não atrapalha.
+ */
+export const NOME_COOKIE_CSRF_ANONIMO: Record<AreaProtegida, string> = {
+  PAINEL: 'flex_csrf_anon_painel',
+  CENTRAL: 'flex_csrf_anon_central',
+  PUBLICO: 'flex_csrf_anon_publico',
+};
+
 export const NOME_COOKIE_CSRF: Record<AreaProtegida, string> = {
   PAINEL: 'flex_csrf_painel',
   CENTRAL: 'flex_csrf_central',
   PUBLICO: 'flex_csrf_publico',
 };
+
+/**
+ * Nome do cookie para o vínculo em questão. A regra é a mesma de `vinculoDe`:
+ * sem sessão, cofre anônimo; com sessão, cofre da sessão.
+ */
+export function nomeCookieCsrf(area: AreaProtegida, sessaoId?: string | null): string {
+  return sessaoId ? NOME_COOKIE_CSRF[area] : NOME_COOKIE_CSRF_ANONIMO[area];
+}
 
 export const CAMPO_CSRF = '_csrf';
 export const CABECALHO_CSRF = 'x-csrf-token';
@@ -64,9 +91,12 @@ export const VALIDADE_COOKIE_CSRF_SEGUNDOS = 12 * 60 * 60;
  * `path: '/'` porque a área pública (cadastro) e as duas áreas autenticadas
  * usam nomes de cookie diferentes, e cada nome já é exclusivo da sua área.
  */
-export function opcoesCookieCsrf(area: AreaProtegida): OpcoesCookieCsrf {
+export function opcoesCookieCsrf(
+  area: AreaProtegida,
+  sessaoId?: string | null,
+): OpcoesCookieCsrf {
   return {
-    name: NOME_COOKIE_CSRF[area],
+    name: nomeCookieCsrf(area, sessaoId),
     path: '/',
     httpOnly: true,
     sameSite: 'lax',

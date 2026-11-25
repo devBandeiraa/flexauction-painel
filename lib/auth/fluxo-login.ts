@@ -14,7 +14,6 @@
  */
 import { banco } from '../db/driver.ts';
 import { protegerMutacao, mensagemRecusa } from '../seguranca/requisicao.ts';
-import { CAMPO_CSRF } from '../seguranca/csrf-comum.ts';
 import {
   autenticar,
   mensagemFalhaLogin,
@@ -26,7 +25,6 @@ import {
   cabecalhosAtuais,
   definirCookieSessao,
   destinoSeguro,
-  limparCsrf,
   requisicaoAtual,
   rotacionarCsrfParaSessao,
 } from './servidor.ts';
@@ -73,12 +71,6 @@ export function processarLogin(
   );
 
   if (!protecao.ok) {
-    // Token incompatível com o vínculo anônimo da área (acontece quando sobra o
-    // cookie de uma sessão anterior): apaga, para o middleware semear um novo e
-    // a tentativa seguinte funcionar sem o usuário entender de CSRF.
-    if (protecao.motivo !== 'limite_excedido' && texto(dados, CAMPO_CSRF) !== '') {
-      limparCsrf(area);
-    }
     return {
       tipo: 'erro',
       estado: { erro: mensagemRecusa(protecao), email, tentativa },

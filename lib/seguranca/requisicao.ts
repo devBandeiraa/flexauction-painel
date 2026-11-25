@@ -16,7 +16,7 @@ import { log } from '../log.ts';
 import {
   CABECALHO_CSRF,
   CAMPO_CSRF,
-  NOME_COOKIE_CSRF,
+  nomeCookieCsrf,
   metodoMuta,
   validarTokenCsrf,
   verificarOrigem,
@@ -146,9 +146,14 @@ export function protegerMutacao(
   const origem = verificarOrigem(requisicao.headers);
   if (!origem.ok) return recusar(origem.motivo, 403);
 
+  // O cofre segue o vínculo: mutação anônima lê o cookie anônimo, mutação com
+  // sessão lê o da sessão. Nenhuma das duas enxerga a sobra da outra.
   const vinculo = vinculoDe(contexto.area, contexto.sessaoId);
   const csrf = validarTokenCsrf(
-    cookieDoCabecalho(requisicao.headers, NOME_COOKIE_CSRF[contexto.area]),
+    cookieDoCabecalho(
+      requisicao.headers,
+      nomeCookieCsrf(contexto.area, contexto.sessaoId),
+    ),
     tokenApresentado(requisicao.headers, corpo),
     vinculo,
   );

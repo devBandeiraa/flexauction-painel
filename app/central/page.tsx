@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { CartaoSessao } from '@/components/autenticacao/CartaoSessao';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
+import { repositorio } from '@/lib/db/repositorio';
+import { orgIdObrigatorio } from '@/lib/tenant/contexto';
 import { sairDaCentral } from './acoes';
 
 export const metadata: Metadata = { title: 'Central do Cliente' };
@@ -17,10 +19,13 @@ export default function CentralPage() {
     'SELECT nome, email FROM users WHERE id = ?',
     [ctx.userId],
   );
-  const organizacao = db.one<{ razao_social: string; nome_fantasia: string | null }>(
-    'SELECT razao_social, nome_fantasia FROM organizations WHERE id = ?',
-    [ctx.organizationId ?? ''],
-  );
+  // Pelo repositório, e não por `db.one` direto: é ele que recusa consulta a
+  // tabela multiempresa sem filtro de organização. A consulta direta daria o
+  // mesmo valor hoje e sairia do alcance da guarda — e da próxima edição.
+  const organizacao = repositorio(db, ctx).um<{
+    razao_social: string;
+    nome_fantasia: string | null;
+  }>('organizations', orgIdObrigatorio(ctx));
   const papel = db.one<{ nome: string }>('SELECT nome FROM roles WHERE chave = ?', [ctx.papel]);
 
   return (
@@ -33,7 +38,7 @@ export default function CentralPage() {
       abertaEm={sessao.criado_em}
       expiraEm={sessao.expira_em}
       acaoSair={sairDaCentral}
-      tokenCsrf={tokenCsrfDaPagina('CENTRAL')}
+      tokenCsrf={tokenCsrfDaPagina('CENTRAL', sessao.id)}
       pendente="O painel da Central — cadastro, documentos, contratos, faturas, infraestrutura e chamados — é construído nas fases 4 a 6. Nada aqui mostra dado de exemplo."
     />
   );

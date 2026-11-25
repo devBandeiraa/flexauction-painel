@@ -31,6 +31,8 @@ import { config } from '../config/ambiente.ts';
 export type { AreaProtegida, OpcoesCookieCsrf } from './csrf-comum.ts';
 export {
   NOME_COOKIE_CSRF,
+  NOME_COOKIE_CSRF_ANONIMO,
+  nomeCookieCsrf,
   CAMPO_CSRF,
   CABECALHO_CSRF,
   metodoMuta,

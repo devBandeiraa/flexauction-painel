@@ -8,6 +8,13 @@ import {
 } from '@/lib/auth/fluxo-recuperacao';
 import { encerrarSessao } from '@/lib/auth/login';
 import {
+  confirmarInscricao,
+  iniciarInscricao,
+  verificarSegundoFator,
+} from '@/lib/auth/fluxo-mfa';
+import type { EstadoMfa } from '@/lib/auth/estados';
+import { RAIZ_DA_AREA, ROTA_MFA } from '@/lib/auth/rotas';
+import {
   cabecalhosAtuais,
   limparCookieSessao,
   limparCsrf,
@@ -64,7 +71,7 @@ export async function sairDaCentral(dados: FormData): Promise<void> {
 
   if (leitura.sessao) encerrarSessao(db, leitura.sessao);
   limparCookieSessao(AREA);
-  limparCsrf(AREA);
+  limparCsrf(AREA, leitura.sessao?.id ?? 'qualquer');
   redirect('/central/login?saiu=1');
 }
 
@@ -74,4 +81,30 @@ export async function recuperarSenhaDaCentral(
   dados: FormData,
 ): Promise<EstadoRecuperacao> {
   return processarRecuperacao(AREA, dados);
+}
+
+// ---------------------------------------------------------------------------
+// Segundo fator. Na Central ele é oferecido, não imposto (seção 8): a tela só
+// aparece para quem tem a sessão marcada com segundo fator pendente.
+// ---------------------------------------------------------------------------
+
+export async function iniciarMfaDaCentral(dados: FormData): Promise<void> {
+  iniciarInscricao(AREA, dados);
+  redirect(ROTA_MFA[AREA]);
+}
+
+export async function confirmarMfaDaCentral(
+  _anterior: EstadoMfa,
+  dados: FormData,
+): Promise<EstadoMfa> {
+  return confirmarInscricao(AREA, dados);
+}
+
+export async function verificarMfaDaCentral(
+  _anterior: EstadoMfa,
+  dados: FormData,
+): Promise<EstadoMfa> {
+  const resultado = verificarSegundoFator(AREA, dados);
+  if (resultado.ok) redirect(RAIZ_DA_AREA[AREA]);
+  return resultado.estado;
 }
