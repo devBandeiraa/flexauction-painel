@@ -67,3 +67,56 @@ export function cenarioDuasEmpresas(): Cenario {
     ctxSemVinculo: ctx('usr_s', 'CLIENTE', 'org_a'),
   };
 }
+
+/**
+ * Contexto de um papel qualquer, para o teste por papel.
+ *
+ * Cria usuário e vínculo na hora, com o escopo que o papel pede: papel da Flex
+ * nasce sem organização, papel de cliente nasce vinculado à organização dada
+ * (Alfa, por padrão).
+ */
+export function ctxComPapel(
+  db: Banco,
+  chavePapel: string,
+  organizationId = 'org_a',
+): Contexto {
+  const agora = T0.toISOString();
+  const papel = db.one<{ id: string; escopo: 'FLEX' | 'CLIENTE' }>(
+    'SELECT id, escopo FROM roles WHERE chave = ?',
+    [chavePapel],
+  );
+  if (!papel) throw new Error(`Papel inexistente no banco: ${chavePapel}`);
+
+  const sufixo = chavePapel.toLowerCase();
+  const userId = `usr_${sufixo}`;
+  const orgDoVinculo = papel.escopo === 'FLEX' ? null : organizationId;
+
+  // Papel de cliente precisa de organização. Em banco recém-migrado ela não
+  // existe, então o apoio cria a mínima necessária em vez de falhar por isso.
+  if (orgDoVinculo) {
+    db.run(
+      `INSERT INTO organizations (id, razao_social, criado_em, atualizado_em)
+       SELECT ?, ?, ?, ?
+        WHERE NOT EXISTS (SELECT 1 FROM organizations WHERE id = ?)`,
+      [orgDoVinculo, `Organização ${orgDoVinculo}`, agora, agora, orgDoVinculo],
+    );
+  }
+
+  db.run(
+    `INSERT INTO users (id, escopo, nome, email, senha_hash, criado_em, atualizado_em)
+     VALUES (?, ?, ?, ?, 'h', ?, ?)`,
+    [userId, papel.escopo, chavePapel, `${sufixo}@teste.test`, agora, agora],
+  );
+  db.run(
+    `INSERT INTO memberships (id, user_id, organization_id, role_id, principal, criado_em, atualizado_em)
+     VALUES (?, ?, ?, ?, 1, ?, ?)`,
+    [`mem_${sufixo}`, userId, orgDoVinculo, papel.id, agora, agora],
+  );
+
+  const { sessao } = criarSessao(
+    db,
+    { userId, escopo: papel.escopo, organizationId: orgDoVinculo },
+    T0,
+  );
+  return contextoDaSessao(db, sessao);
+}

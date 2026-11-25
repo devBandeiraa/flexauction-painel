@@ -15,7 +15,8 @@
     "test": "node --disable-warning=ExperimentalWarning --test",
     "db:migrate": "node --disable-warning=ExperimentalWarning scripts/migrar.ts",
     "db:migrate:test": "node --disable-warning=ExperimentalWarning scripts/migrar.ts --teste",
-    "db:seed": "node --disable-warning=ExperimentalWarning scripts/semear.ts"
+    "db:seed": "node --disable-warning=ExperimentalWarning scripts/semear.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",

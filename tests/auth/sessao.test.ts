@@ -275,12 +275,12 @@ describe('cookie de sessão', () => {
   test('secure acompanha o ambiente: ligado em produção', () => {
     const anterior = process.env.NODE_ENV;
     try {
-      process.env.NODE_ENV = 'development';
+      definirNodeEnv('development');
       assert.equal(opcoesCookieSessao('CLIENTE', 60).secure, false);
-      process.env.NODE_ENV = 'production';
+      definirNodeEnv('production');
       assert.equal(opcoesCookieSessao('CLIENTE', 60).secure, true);
     } finally {
-      process.env.NODE_ENV = anterior;
+      definirNodeEnv(anterior);
     }
   });
 
@@ -288,3 +288,13 @@ describe('cookie de sessão', () => {
     assert.equal(opcoesCookieExpirado('CLIENTE').maxAge, 0);
   });
 });
+
+/**
+ * `NODE_ENV` é somente-leitura no tipo do Node, e com razão: ninguém troca o
+ * ambiente em tempo de execução. O teste troca de propósito, para provar que o
+ * cookie fica `secure` em produção, e restaura no `finally`.
+ */
+function definirNodeEnv(valor: string | undefined): void {
+  if (valor === undefined) Reflect.deleteProperty(process.env, 'NODE_ENV');
+  else Reflect.set(process.env, 'NODE_ENV', valor);
+}
