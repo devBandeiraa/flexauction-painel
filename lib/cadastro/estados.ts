@@ -67,3 +67,32 @@ export type EstadoDocumentos = {
 };
 
 export const ESTADO_DOCUMENTOS_INICIAL: EstadoDocumentos = {};
+
+/** Passo 4: questionário de dimensionamento (seção 4.5). Uma resposta por bloco salvo. */
+export type EstadoQuestionario = {
+  /** `true` quando as respostas do bloco foram gravadas. */
+  salvo?: boolean;
+  /** Quantas respostas mudaram nesta gravação. Serve à confirmação na tela. */
+  alteradas?: number;
+  /** `true` quando todas as perguntas obrigatórias já têm resposta. */
+  completo?: boolean;
+  /**
+   * Bloco que a tela deve abrir depois desta resposta. Vem do botão que a
+   * pessoa apertou: o servidor só o devolve quando a gravação passou, para o
+   * avanço nunca pular por cima de uma correção pendente.
+   */
+  destino?: string;
+  /** Mensagem geral: sessão, CSRF, limite, cadastro já enviado. */
+  erro?: string;
+  /** Mensagem por campo, na chave da pergunta (e `<chave>_texto` no complemento). */
+  campos?: Record<string, string>;
+  /**
+   * `true` quando o cadastro deixou de ser editável entre o render e o envio.
+   * A tela troca o formulário pelas respostas em leitura.
+   */
+  bloqueado?: boolean;
+  /** Muda a cada resposta: é o que faz o leitor de tela reanunciar o aviso. */
+  tentativa?: number;
+};
+
+export const ESTADO_QUESTIONARIO_INICIAL: EstadoQuestionario = {};

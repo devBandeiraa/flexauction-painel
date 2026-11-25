@@ -7,21 +7,22 @@
  * para o mesmo fato divergem no primeiro defeito.
  *
  * Passo que ainda não existe na aplicação entra aqui como `rota: null`: a tela
- * mostra o nome sem link. É o que mantém a trilha honesta enquanto as tarefas
- * 2.11, 2.13 e 2.14 não chegam.
+ * mostra o nome sem link. É o que mantém a trilha honesta enquanto a tela de
+ * revisão e envio (tarefa 2.14b) não chega.
  */
 import type { Passo } from '../../components/cadastro/PassosCadastro.tsx';
 import { empresaCompleta, type LeadDoCadastro } from './dados-empresa.ts';
 
 export const ROTA_EMPRESA = '/central/cadastro/empresa';
 export const ROTA_DOCUMENTOS = '/central/cadastro/documentos';
+export const ROTA_QUESTIONARIO = '/central/cadastro/questionario';
 
 export type ChavePasso = 'empresa' | 'documentos' | 'questionario' | 'envio';
 
 export const PASSOS: readonly { chave: ChavePasso; rotulo: string; rota: string | null }[] = [
   { chave: 'empresa', rotulo: 'Dados da empresa', rota: ROTA_EMPRESA },
   { chave: 'documentos', rotulo: 'Documentos', rota: ROTA_DOCUMENTOS },
-  { chave: 'questionario', rotulo: 'Questionário', rota: null },
+  { chave: 'questionario', rotulo: 'Questionário', rota: ROTA_QUESTIONARIO },
   { chave: 'envio', rotulo: 'Revisão e envio', rota: null },
 ];
 
@@ -72,10 +73,19 @@ export function trilha(atual: ChavePasso, conclusoes: Conclusoes): Passo[] {
   }));
 }
 
-/** Primeiro passo não concluído: é onde `/central/cadastro` deposita a pessoa. */
+/**
+ * Primeiro passo não concluído: é onde `/central/cadastro` deposita a pessoa.
+ *
+ * Com tudo o que tem tela já concluído, a porta leva ao **último** passo com
+ * tela, e não ao primeiro: quem acabou de responder o questionário e volta
+ * pela porta está a um passo do envio, e mandá-la de volta aos dados da
+ * empresa faria o cadastro parecer que recomeçou. Quando a tela de revisão
+ * entrar (tarefa 2.14b), ela passa a ser esse destino sozinha.
+ */
 export function passoAtual(conclusoes: Conclusoes): ChavePasso {
   for (const passo of PASSOS) {
     if (!conclusoes[passo.chave] && passo.rota) return passo.chave;
   }
-  return 'empresa';
+  const comTela = PASSOS.filter((passo) => passo.rota);
+  return comTela[comTela.length - 1]?.chave ?? 'empresa';
 }
