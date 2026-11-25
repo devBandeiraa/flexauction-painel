@@ -232,10 +232,13 @@ describe('sessão', () => {
       { userId: 'uf', escopo: 'FLEX', mfaExigido: true },
       T0,
     );
-    assert.deepEqual(lerSessao(db, token, 'FLEX', minutos(1)), {
-      ok: false,
-      motivo: 'mfa_pendente',
-    });
+    const pendente = lerSessao(db, token, 'FLEX', minutos(1));
+    assert.equal(pendente.ok, false);
+    if (pendente.ok) return;
+    assert.equal(pendente.motivo, 'mfa_pendente');
+    // Só esta recusa devolve a sessão: a tela de MFA precisa saber de quem é o
+    // fator que está pedindo. As outras recusas não devolvem nada.
+    assert.equal(pendente.sessao?.id, sessao.id);
 
     marcarMfaVerificado(db, sessao.id, minutos(1));
     assert.equal(lerSessao(db, token, 'FLEX', minutos(2)).ok, true);

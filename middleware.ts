@@ -1,23 +1,77 @@
 /**
- * Middleware de borda: cabeçalhos de segurança em toda resposta (seção 8).
+ * Middleware de borda. Faz três coisas, todas puramente textuais:
  *
- * Roda no runtime de borda do Next.js 14, onde não existe `node:*` nem acesso
- * ao banco. Por isso ele só faz o que é puramente textual: gerar o nonce da
- * requisição e escrever os cabeçalhos. Validação de sessão e de CSRF vive no
- * servidor (Node), onde o banco existe.
+ *  1. **cabeçalhos de segurança** em toda resposta (seção 8), com nonce de CSP
+ *     por requisição;
+ *  2. **semeia o cookie de CSRF** quando ele falta, para o primeiro envio de
+ *     formulário já ter par cookie/campo. No Next.js 14 um Server Component não
+ *     pode gravar cookie, e o middleware é o único ponto que roda antes da
+ *     renderização — por isso a semeadura vive aqui;
+ *  3. **barra rota de área sem cookie de sessão**, preservando o destino.
  *
- * O nonce vai também num cabeçalho de requisição (`x-nonce`), para o layout
- * poder marcar o `<script>` que ele mesmo injeta.
+ * Roda no runtime de borda, onde não existe `node:*` nem acesso ao banco. Então
+ * o item 3 é só um atalho: **a decisão de verdade é no servidor**, em
+ * `lib/auth/servidor.ts`, que confere a sessão contra o banco (validade,
+ * revogação, escopo e MFA). Cookie presente aqui não significa sessão válida;
+ * significa apenas "vale a pena renderizar e deixar o servidor decidir".
  */
 import { NextResponse, type NextRequest } from 'next/server';
 import { cabecalhosSeguranca } from './lib/seguranca/cabecalhos.ts';
+import {
+  areaDaRota,
+  NOME_COOKIE_CSRF,
+  opcoesCookieCsrf,
+  vinculoDe,
+} from './lib/seguranca/csrf-comum.ts';
+import { RAIZ_DA_AREA, rotaExigeSessao, type Area } from './lib/auth/rotas.ts';
+import { gerarTokenCsrfNaBorda } from './lib/seguranca/csrf-borda.ts';
+import { NOME_COOKIE } from './lib/auth/cookie.ts';
 
-export function middleware(requisicao: NextRequest): NextResponse {
+const COOKIE_SESSAO: Record<Area, string> = {
+  PAINEL: NOME_COOKIE.FLEX,
+  CENTRAL: NOME_COOKIE.CLIENTE,
+};
+
+export async function middleware(requisicao: NextRequest): Promise<NextResponse> {
   // `crypto` global: Web Crypto, disponível na borda — ao contrário de
   // `node:crypto`.
   const nonce = crypto.randomUUID().replaceAll('-', '');
   const producao = process.env.NODE_ENV === 'production';
+  const caminho = requisicao.nextUrl.pathname;
+  const area = areaDaRota(caminho);
 
+  // --- 3. porta da área ----------------------------------------------------
+  const areaProtegida = rotaExigeSessao(caminho);
+  if (areaProtegida && !requisicao.cookies.get(COOKIE_SESSAO[areaProtegida])) {
+    const raiz = RAIZ_DA_AREA[areaProtegida];
+    const destino = requisicao.nextUrl.pathname + requisicao.nextUrl.search;
+    const login = requisicao.nextUrl.clone();
+    login.pathname = `${raiz}/login`;
+    login.search = '';
+    // A raiz da área não vira parâmetro: ela já é o destino padrão do login.
+    if (destino !== raiz) login.searchParams.set('destino', destino);
+    const redirecionamento = NextResponse.redirect(login);
+    for (const [nome, valor] of Object.entries(cabecalhosSeguranca({ nonce, producao }))) {
+      redirecionamento.headers.set(nome, valor);
+    }
+    return redirecionamento;
+  }
+
+  // --- 2. cookie de CSRF ---------------------------------------------------
+  const nomeCookieCsrf = NOME_COOKIE_CSRF[area];
+  const tokenExistente = requisicao.cookies.get(nomeCookieCsrf)?.value;
+  let tokenNovo: string | null = null;
+  if (!tokenExistente) {
+    // Vínculo anônimo: o token da sessão é emitido pela ação de login, que já
+    // conhece o id da sessão. Trocar um token existente aqui quebraria o par
+    // cookie/campo de um formulário já renderizado, então só semeia o que falta.
+    tokenNovo = await gerarTokenCsrfNaBorda(vinculoDe(area));
+    requisicao.cookies.set(nomeCookieCsrf, tokenNovo);
+  }
+
+  // --- 1. cabeçalhos -------------------------------------------------------
+  // O nonce vai também num cabeçalho de requisição, para o layout poder marcar
+  // o `<script>` que ele mesmo injeta.
   const cabecalhosDaRequisicao = new Headers(requisicao.headers);
   cabecalhosDaRequisicao.set('x-nonce', nonce);
 
@@ -25,11 +79,15 @@ export function middleware(requisicao: NextRequest): NextResponse {
   for (const [nome, valor] of Object.entries(cabecalhosSeguranca({ nonce, producao }))) {
     resposta.headers.set(nome, valor);
   }
+  if (tokenNovo) {
+    const { name, ...opcoes } = opcoesCookieCsrf(area);
+    resposta.cookies.set({ name, value: tokenNovo, ...opcoes });
+  }
   return resposta;
 }
 
 export const config = {
-  // Fora: artefatos estáticos do próprio Next.js e o favicon. A CSP de um
+  // Fora: artefatos estáticos do próprio Next.js e os ícones. A CSP de um
   // arquivo de bundle não protege nada e só encarece cada requisição.
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|favicon.svg|favicon.png).*)'],
 };

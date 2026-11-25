@@ -23,24 +23,22 @@
  * servidor, então nenhum script precisa ler o token.
  */
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { config, emProducao } from '../config/ambiente.ts';
+import { config } from '../config/ambiente.ts';
 
-export type AreaProtegida = 'PAINEL' | 'CENTRAL' | 'PUBLICO';
-
-export const NOME_COOKIE_CSRF: Record<AreaProtegida, string> = {
-  PAINEL: 'flex_csrf_painel',
-  CENTRAL: 'flex_csrf_central',
-  PUBLICO: 'flex_csrf_publico',
-};
-
-export const CAMPO_CSRF = '_csrf';
-export const CABECALHO_CSRF = 'x-csrf-token';
-
-const METODOS_SEGUROS = new Set(['GET', 'HEAD', 'OPTIONS']);
-
-export function metodoMuta(metodo: string): boolean {
-  return !METODOS_SEGUROS.has(metodo.toUpperCase());
-}
+// Nomes, áreas, vínculo e opções do cookie moram em `csrf-comum.ts`, que não
+// importa `node:crypto` e por isso pode ser usado no middleware (runtime de
+// borda). Reexportados aqui para quem consome a proteção ter uma só porta.
+export type { AreaProtegida, OpcoesCookieCsrf } from './csrf-comum.ts';
+export {
+  NOME_COOKIE_CSRF,
+  CAMPO_CSRF,
+  CABECALHO_CSRF,
+  metodoMuta,
+  vinculoDe,
+  areaDaRota,
+  opcoesCookieCsrf,
+  VALIDADE_COOKIE_CSRF_SEGUNDOS,
+} from './csrf-comum.ts';
 
 function chave(): Buffer {
   // Chave derivada por rótulo: o mesmo APP_SECRET assina coisas diferentes, e
@@ -57,15 +55,6 @@ function iguais(a: string, b: string): boolean {
   const y = Buffer.from(b, 'utf8');
   if (x.length !== y.length) return false;
   return timingSafeEqual(x, y);
-}
-
-/**
- * Vínculo do token: sempre a área, e o id da sessão quando há uma. Assim o
- * token da tela de login não serve a uma mutação autenticada, e o token de uma
- * área não serve à outra nem por coincidência de id.
- */
-export function vinculoDe(area: AreaProtegida, sessaoId?: string | null): string {
-  return sessaoId ? `${area}|ses:${sessaoId}` : `${area}|anonimo`;
 }
 
 export function gerarTokenCsrf(vinculo: string): string {
@@ -151,33 +140,4 @@ export function verificarOrigem(
 
   if (site === 'same-origin' || site === 'none') return { ok: true };
   return { ok: false, motivo: 'origem_ausente' };
-}
-
-export type OpcoesCookieCsrf = {
-  name: string;
-  path: string;
-  httpOnly: true;
-  sameSite: 'lax';
-  secure: boolean;
-  maxAge: number;
-};
-
-export const VALIDADE_COOKIE_CSRF_SEGUNDOS = 12 * 60 * 60;
-
-/**
- * `sameSite: 'lax'` aqui, e não `strict` como no cookie de sessão: o token
- * precisa existir já na primeira navegação vinda da landing para a tela de
- * login, senão o primeiro envio do formulário falharia sempre.
- * `path: '/'` porque a área pública (cadastro) e as duas áreas autenticadas
- * usam nomes de cookie diferentes, e cada nome já é exclusivo da sua área.
- */
-export function opcoesCookieCsrf(area: AreaProtegida): OpcoesCookieCsrf {
-  return {
-    name: NOME_COOKIE_CSRF[area],
-    path: '/',
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: emProducao(),
-    maxAge: VALIDADE_COOKIE_CSRF_SEGUNDOS,
-  };
 }

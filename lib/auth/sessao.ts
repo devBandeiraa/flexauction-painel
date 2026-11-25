@@ -44,7 +44,13 @@ export type MotivoRecusa =
 
 export type LeituraSessao =
   | { ok: true; sessao: Sessao }
-  | { ok: false; motivo: MotivoRecusa };
+  /**
+   * `sessao` vem preenchida só quando a recusa é `mfa_pendente`: a sessão
+   * existe e é válida, falta o segundo fator. A tela de MFA precisa dela para
+   * saber de quem é o fator que está pedindo. Nenhuma outra recusa devolve
+   * sessão — recusada é recusada.
+   */
+  | { ok: false; motivo: MotivoRecusa; sessao?: Sessao };
 
 const TAMANHO_TOKEN = 32;
 
@@ -158,7 +164,7 @@ export function lerSessao(
   }
 
   if (sessao.mfa_exigido === 1 && !sessao.mfa_verificado_em) {
-    return { ok: false, motivo: 'mfa_pendente' };
+    return { ok: false, motivo: 'mfa_pendente', sessao };
   }
 
   return { ok: true, sessao };
