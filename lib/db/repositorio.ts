@@ -34,6 +34,12 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   cadastro_rascunhos: 'organization_id',
   lead_pendencias: 'organization_id',
   consentimentos: 'organization_id',
+  // Documentos (008_documentos.sql). `tipos_documento` fica de fora de
+  // propósito: é o catálogo de exigências da Flex, igual para todas as
+  // empresas, e não tem coluna de tenant.
+  documentos: 'organization_id',
+  documento_versoes: 'organization_id',
+  documento_acessos: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {
