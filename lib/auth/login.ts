@@ -22,6 +22,7 @@
  *     mesma área, e zera no primeiro acerto. É o que a seção 8 chama de
  *     bloqueio por tentativas, e protege a conta específica.
  */
+import { randomBytes } from 'node:crypto';
 import type { Banco } from '../db/driver.ts';
 import { config } from '../config/ambiente.ts';
 import { novoId } from '../dominio/id.ts';
@@ -31,8 +32,10 @@ import { criarSessao, revogarSessao, type EscopoSessao, type Sessao } from './se
 import { ACAO, registrarAutenticacao } from '../auditoria.ts';
 import { perdoarIdentidade } from '../seguranca/limite.ts';
 import { log } from '../log.ts';
+import { RAIZ_DA_AREA, ROTA_MFA, type Area } from './rotas.ts';
 
-export type Area = 'PAINEL' | 'CENTRAL';
+export type { Area } from './rotas.ts';
+export { RAIZ_DA_AREA, ROTA_LOGIN, ROTA_MFA, destinoSeguro } from './rotas.ts';
 
 export const ESCOPO_DA_AREA: Record<Area, EscopoSessao> = {
   PAINEL: 'FLEX',
@@ -42,22 +45,6 @@ export const ESCOPO_DA_AREA: Record<Area, EscopoSessao> = {
 export const AREA_DO_ESCOPO: Record<EscopoSessao, Area> = {
   FLEX: 'PAINEL',
   CLIENTE: 'CENTRAL',
-};
-
-/** Raiz de cada área. O destino pós-login sempre sai daqui. */
-export const RAIZ_DA_AREA: Record<Area, string> = {
-  PAINEL: '/admin',
-  CENTRAL: '/central',
-};
-
-export const ROTA_LOGIN: Record<Area, string> = {
-  PAINEL: '/admin/login',
-  CENTRAL: '/central/login',
-};
-
-export const ROTA_MFA: Record<Area, string> = {
-  PAINEL: '/admin/mfa',
-  CENTRAL: '/central/mfa',
 };
 
 export type MotivoFalhaLogin =
@@ -143,7 +130,7 @@ export function registrarTentativa(
        (id, email, escopo, user_id, sucesso, motivo, ip, user_agent, ocorrido_em)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      novoId('lga'),
+      novoId('tnt'),
       normalizarEmail(dados.email),
       dados.escopo,
       dados.userId ?? null,
@@ -211,7 +198,7 @@ export function estadoDoBloqueio(
 let hashDeDescarte: string | null = null;
 
 function pagarCustoDeSenha(senha: string): void {
-  hashDeDescarte ??= gerarHashSenha(`descarte-${novoId('dsc')}`);
+  hashDeDescarte ??= gerarHashSenha(randomBytes(24).toString('base64url'));
   try {
     verificarSenha(senha, hashDeDescarte);
   } catch {
