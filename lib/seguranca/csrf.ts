@@ -117,7 +117,8 @@ export function origemPropria(): string {
  *
  * `Origin` é o sinal preferido. Quando ele vem ausente — alguns navegadores
  * omitem em `POST` de formulário no mesmo site — cai para `Referer`. Se os dois
- * faltarem, só `Sec-Fetch-Site: same-origin` salva; sem nenhum dos três, a
+ * faltarem, só `Sec-Fetch-Site: same-origin` salva (`none` não: é navegação
+ * iniciada pela pessoa, não envio de formulário); sem nenhum dos três, a
  * requisição é recusada em vez de passar por omissão.
  */
 export function verificarOrigem(
@@ -140,6 +141,10 @@ export function verificarOrigem(
     return normalizada === propria ? { ok: true } : { ok: false, motivo: 'origem_externa' };
   }
 
-  if (site === 'same-origin' || site === 'none') return { ok: true };
+  // Só `same-origin`. `none` significa navegação iniciada pela pessoa — URL
+  // digitada, favorito — e não existe mutação legítima que chegue assim: um
+  // formulário da aplicação sempre produz `same-origin`. Aceitar `none` era
+  // folga sem contrapartida.
+  if (site === 'same-origin') return { ok: true };
   return { ok: false, motivo: 'origem_ausente' };
 }

@@ -16,7 +16,7 @@
  * significa apenas "vale a pena renderizar e deixar o servidor decidir".
  */
 import { NextResponse, type NextRequest } from 'next/server';
-import { cabecalhosSeguranca } from './lib/seguranca/cabecalhos.ts';
+import { cabecalhosSeguranca, CABECALHOS_SEM_CACHE } from './lib/seguranca/cabecalhos.ts';
 import {
   areaDaRota,
   NOME_COOKIE_CSRF_ANONIMO,
@@ -71,14 +71,23 @@ export async function middleware(requisicao: NextRequest): Promise<NextResponse>
   }
 
   // --- 1. cabeçalhos -------------------------------------------------------
-  // O nonce vai também num cabeçalho de requisição, para o layout poder marcar
-  // o `<script>` que ele mesmo injeta.
+  // O nonce segue adiante num cabeçalho de requisição: é de lá que o Next.js o
+  // lê para assinar as tags `<script>` que ele mesmo injeta. Sem isto, a CSP
+  // com `strict-dynamic` bloquearia o próprio bundle da aplicação — é por isso
+  // que o teste de borda confere que o nonce da resposta é o mesmo repassado.
   const cabecalhosDaRequisicao = new Headers(requisicao.headers);
   cabecalhosDaRequisicao.set('x-nonce', nonce);
 
   const resposta = NextResponse.next({ request: { headers: cabecalhosDaRequisicao } });
   for (const [nome, valor] of Object.entries(cabecalhosSeguranca({ nonce, producao }))) {
     resposta.headers.set(nome, valor);
+  }
+  // Rota de área é tela com dado de uma organização só: nunca em cache
+  // compartilhado, nem no histórico do navegador depois do logout.
+  if (areaProtegida) {
+    for (const [nome, valor] of Object.entries(CABECALHOS_SEM_CACHE)) {
+      resposta.headers.set(nome, valor);
+    }
   }
   if (tokenNovo) {
     const { name, ...opcoes } = opcoesCookieCsrf(area);

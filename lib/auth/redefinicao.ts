@@ -15,10 +15,12 @@
  *    link inválido — a separação das duas entradas vale também aqui;
  *  * **confirmação de senha.** A conferência é do servidor: campo que só o
  *    navegador valida é campo que não foi validado;
- *  * **o endereço aparece mascarado.** Quem abre o link já tem acesso à caixa
- *    de e-mail, mas o link pode ter sido encaminhado ou ficado no histórico —
- *    então a tela orienta ("é a conta an•••@alfa.com.br") sem publicar o
- *    endereço inteiro.
+ *  * **o endereço aparece mascarado na tela.** A pessoa confirma que é a conta
+ *    dela por "an•••@alfa.com.br", sem o endereço inteiro à vista de quem
+ *    olhasse a tela por cima do ombro ou de uma captura compartilhada. O
+ *    endereço completo continua indo para o HTML num campo fora da vista, que é
+ *    o que o gerenciador de senhas precisa para guardar a senha nova sob a
+ *    conta certa (ver `FormularioRedefinicao` e a decisão D-038).
  */
 import type { Banco } from '../db/driver.ts';
 import { SENHA_TAMANHO_MINIMO } from './password.ts';

@@ -3,12 +3,15 @@
  *
  * O SQLite não tem Row-Level Security, então o isolamento é imposto aqui: toda
  * leitura e escrita em tabela multi-tenant passa por este módulo, que monta o
- * filtro de organização ele mesmo. Esquecer o filtro não é possível — o que é
- * possível é não usar o repositório, e para isso existe o registro
- * `TABELAS_MULTI_TENANT`, que o teste de isolamento varre tabela por tabela.
+ * filtro de organização ele mesmo. Quem usa os métodos do repositório não tem
+ * como esquecer o filtro; o que é possível é não usar o repositório, e para
+ * isso existe o registro `TABELAS_MULTI_TENANT`, que o teste de isolamento
+ * varre tabela por tabela.
  *
- * `consultaCrua` existe para JOIN que o repositório não cobre, e também exige o
- * filtro: ela recusa SQL que não mencione a coluna de tenant.
+ * `consultaCrua` existe para JOIN que o repositório não cobre. A guarda dela é
+ * **heurística** — recusa SQL que não mencione a coluna de tenant e parâmetros
+ * sem a organização resolvida —, então pega o esquecimento, não a má-fé nem o
+ * engano sutil: consulta escrita ali continua exigindo revisão humana.
  */
 import type { Banco, Linha, Parametro } from './driver.ts';
 import { escopoDeDados, type Contexto } from '../tenant/contexto.ts';
@@ -178,6 +181,17 @@ export function repositorio(db: Banco, ctx: Contexto): Repositorio {
       return r.alteradas;
     },
 
+    /**
+     * Escape de emergência para JOIN que o repositório não cobre.
+     *
+     * **A checagem é heurística, e isso é para ser lido como limite, não como
+     * garantia.** Ela confere que o SQL menciona a coluna de tenant e que a
+     * organização resolvida está entre os parâmetros — o que pega o
+     * esquecimento mais comum, e **não** pega a menção fora do `WHERE` (na
+     * lista do `SELECT`, num comentário, num `JOIN` sem predicado). Consulta
+     * escrita aqui continua exigindo leitura humana, e o lugar certo para
+     * quase tudo é um método do repositório, que monta o filtro sozinho.
+     */
     consultaCrua<T extends Linha = Linha>(
       sql: string,
       parametros: Parametro[],

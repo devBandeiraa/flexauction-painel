@@ -290,28 +290,46 @@ describe('auditoria', () => {
 });
 
 describe('dados da requisição', () => {
-  test('o IP vem do primeiro endereço de x-forwarded-for', () => {
+  // Sem `CONFIAR_PROXY` ligado — que é o padrão —, cabeçalho de encaminhamento
+  // é texto escrito pelo cliente. A auditoria prefere IP nulo a IP plantado.
+  test('cabeçalho de proxy é ignorado quando não há proxy confiável na frente', () => {
     const d = dadosDaRequisicao(
       new Headers({
         'x-forwarded-for': '203.0.113.7, 70.41.3.18, 150.172.238.178',
         'user-agent': 'Mozilla/5.0',
       }),
     );
-    assert.equal(d.ip, '203.0.113.7');
+    assert.equal(d.ip, null);
     assert.equal(d.userAgent, 'Mozilla/5.0');
   });
 
-  test('sem cabeçalho de proxy o IP fica nulo, não inventado', () => {
+  test('x-real-ip forjado também é ignorado', () => {
+    const d = dadosDaRequisicao(new Headers({ 'x-real-ip': '198.51.100.4' }));
+    assert.equal(d.ip, null);
+  });
+
+  test('sem cabeçalho nenhum o IP fica nulo, não inventado', () => {
     const d = dadosDaRequisicao(new Headers());
     assert.equal(d.ip, null);
     assert.equal(d.userAgent, null);
   });
 
-  test('x-real-ip serve de alternativa e o user agent gigante é cortado', () => {
-    const d = dadosDaRequisicao(
-      new Headers({ 'x-real-ip': '198.51.100.4', 'user-agent': 'U'.repeat(1000) }),
-    );
-    assert.equal(d.ip, '198.51.100.4');
+  test('o user agent gigante é cortado', () => {
+    const d = dadosDaRequisicao(new Headers({ 'user-agent': 'U'.repeat(1000) }));
     assert.equal(d.userAgent?.length, 300);
+  });
+
+  test('com proxy confiável, vale o último salto — o que o proxy escreveu', () => {
+    const anterior = process.env.CONFIAR_PROXY;
+    process.env.CONFIAR_PROXY = '1';
+    try {
+      const d = dadosDaRequisicao(
+        new Headers({ 'x-forwarded-for': '203.0.113.7, 70.41.3.18, 150.172.238.178' }),
+      );
+      assert.equal(d.ip, '150.172.238.178');
+    } finally {
+      if (anterior === undefined) delete process.env.CONFIAR_PROXY;
+      else process.env.CONFIAR_PROXY = anterior;
+    }
   });
 });

@@ -190,6 +190,32 @@ describe('middleware', () => {
 
     assert.equal(cookiesDaResposta(segunda)['flex_csrf_anon_central'], undefined);
   });
+
+  test('o nonce da CSP é o mesmo repassado ao render, senão o bundle seria bloqueado', async () => {
+    const pedido = requisicao('/central/login');
+    const resposta = await middleware(pedido);
+
+    const politica = resposta.headers.get('content-security-policy') ?? '';
+    const naPolitica = /'nonce-([a-f0-9]+)'/.exec(politica)?.[1];
+    assert.ok(naPolitica, 'a CSP saiu sem nonce');
+
+    // `NextResponse.next({ request })` devolve os cabeçalhos repassados neste
+    // cabeçalho interno. É de lá que o Next lê o nonce para assinar as tags
+    // `<script>` que injeta; com `strict-dynamic`, script sem nonce não roda.
+    const repassados = resposta.headers.get('x-middleware-override-headers') ?? '';
+    assert.match(repassados, /x-nonce/);
+    assert.equal(resposta.headers.get('x-middleware-request-x-nonce'), naPolitica);
+  });
+
+  test('rota de área sai com no-store; rota pública, não', async () => {
+    const comSessao = await middleware(
+      requisicao('/central/documentos', { [NOME_COOKIE.CLIENTE]: 'qualquer' }),
+    );
+    assert.match(comSessao.headers.get('cache-control') ?? '', /no-store/);
+
+    const publica = await middleware(requisicao('/central/login'));
+    assert.doesNotMatch(publica.headers.get('cache-control') ?? '', /no-store/);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -18,7 +18,8 @@
  */
 import type { Banco } from './db/driver.ts';
 import { novoId } from './dominio/id.ts';
-import { log, campoSensivel, MARCA_REDIGIDO } from './log.ts';
+import { log, campoSensivel, redigir, MARCA_REDIGIDO } from './log.ts';
+import { ipDaRequisicao } from './seguranca/requisicao.ts';
 import type { Contexto } from './tenant/contexto.ts';
 
 export type AreaOrigem = 'PAINEL' | 'CENTRAL' | 'PUBLICO' | 'API' | 'SISTEMA';
@@ -113,7 +114,10 @@ export function registrarEvento(db: Banco, evento: Evento, agora = new Date()): 
       campo,
       valorGravavel(campo, evento.valorAnterior),
       valorGravavel(campo, evento.valorNovo),
-      evento.detalhe ? paraTexto(evento.detalhe) : null,
+      // O detalhe passa pela mesma redação do log: ele é um objeto livre, e
+      // quem escrever um `token` ou uma `senha` ali não deve conseguir gravar
+      // o valor na trilha só porque entrou por outro campo.
+      evento.detalhe ? paraTexto(redigir(evento.detalhe)) : null,
     ],
   );
 
@@ -199,14 +203,15 @@ export function origemDoContexto(
 /**
  * Lê IP e user agent dos cabeçalhos da requisição.
  *
- * `x-forwarded-for` só é confiável atrás de proxy conhecido; usa o primeiro
- * endereço da lista, que é o do cliente. Sem proxy, o campo não existe e o
- * valor fica nulo — nulo honesto é melhor que IP inventado.
+ * A origem sai de `ipDaRequisicao`, que é o único lugar com a política de
+ * proxy: cabeçalho de encaminhamento só é lido com `CONFIAR_PROXY` ligado, e
+ * mesmo aí vale o **último** salto, que é o escrito pelo proxy — os anteriores
+ * vêm do cliente. Esta função já teve regra própria, lendo `x-forwarded-for` e
+ * `x-real-ip` sem guarda nenhuma: qualquer cliente escrevia o IP que a
+ * auditoria registraria. Nulo honesto é melhor que IP inventado.
  */
 export function dadosDaRequisicao(cabecalhos: Headers): { ip: string | null; userAgent: string | null } {
-  const encaminhado = cabecalhos.get('x-forwarded-for');
-  const primeiro = encaminhado?.split(',')[0]?.trim();
-  const ip = primeiro || cabecalhos.get('x-real-ip') || null;
+  const ip = ipDaRequisicao(cabecalhos, null);
   const userAgent = cabecalhos.get('user-agent');
   return {
     ip: ip && ip.length <= 100 ? ip : null,

@@ -151,6 +151,12 @@ describe('CSRF — origem', () => {
       ok: false,
       motivo: 'origem_ausente',
     });
+    // `none` é navegação digitada ou favorito. Não existe mutação legítima
+    // assim, e aceitar seria abrir uma porta que nenhum formulário usa.
+    assert.deepEqual(verificarOrigem(cabecalhos({ 'sec-fetch-site': 'none' })), {
+      ok: false,
+      motivo: 'origem_ausente',
+    });
     assert.deepEqual(verificarOrigem(cabecalhos({})), { ok: false, motivo: 'origem_ausente' });
   });
 

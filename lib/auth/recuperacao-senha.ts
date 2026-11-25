@@ -155,6 +155,23 @@ export async function solicitarRedefinicao(
     [id, hashToken(token), usuario.id, entrada.ip ?? null, agora.toISOString(), expiraEm.toISOString()],
   );
 
+  // A auditoria vem **antes** do envio. O token já existe no banco neste
+  // ponto; se o processo morrer durante o `await` do provedor de e-mail — numa
+  // plataforma que recicla a função depois de responder, por exemplo —, ficaria
+  // um token válido sem nenhum registro de quem o pediu. O evento não depende
+  // do resultado do envio; a falha de envio, quando houver, vira evento próprio.
+  registrarAutenticacao(
+    db,
+    {
+      ...comum,
+      acao: ACAO.senhaResetSolicitado,
+      userId: usuario.id,
+      nome: usuario.nome,
+      detalhe: { resultado: 'enviado', tokenId: id, expiraEm: expiraEm.toISOString() },
+    },
+    agora,
+  );
+
   const url = `${config.appUrl}${caminhoDaArea(entrada.escopo)}/redefinir-senha?token=${encodeURIComponent(token)}`;
   await enviarEmail({
     para: { email: usuario.email, nome: usuario.nome },
@@ -172,18 +189,6 @@ export async function solicitarRedefinicao(
       'Se não foi você que pediu, ignore esta mensagem: sua senha atual continua valendo.',
     ].join('\n'),
   });
-
-  registrarAutenticacao(
-    db,
-    {
-      ...comum,
-      acao: ACAO.senhaResetSolicitado,
-      userId: usuario.id,
-      nome: usuario.nome,
-      detalhe: { resultado: 'enviado', tokenId: id, expiraEm: expiraEm.toISOString() },
-    },
-    agora,
-  );
 
   // O token sai daqui só dentro do e-mail. Nem a resposta nem o log o veem;
   // em desenvolvimento, a caixa de saída do adaptador dev mostra o link.

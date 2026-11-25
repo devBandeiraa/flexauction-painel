@@ -33,6 +33,7 @@ import { destinoSeguro, RAIZ_DA_AREA, ROTA_LOGIN, ROTA_MFA, type Area } from './
 
 export { destinoSeguro } from './rotas.ts';
 import { gerarTokenCsrf } from '../seguranca/csrf.ts';
+import { ipDaRequisicao } from '../seguranca/requisicao.ts';
 import {
   nomeCookieCsrf,
   opcoesCookieCsrf,
@@ -42,11 +43,20 @@ import {
 
 export type { Area };
 
-/** Dados da requisição que a auditoria registra. */
+/**
+ * Dados da requisição que a auditoria registra e que o limite de taxa usa como
+ * chave de IP.
+ *
+ * A leitura do endereço é delegada a `ipDaRequisicao`: ela é o único lugar com
+ * a política de proxy, e ter uma segunda cópia da regra aqui já custou caro —
+ * a cópia aplicava `CONFIAR_PROXY` ao `x-forwarded-for` e **esquecia** o
+ * `x-real-ip`. Com isso qualquer cliente escrevia `x-real-ip: <qualquer coisa>`
+ * e ganhava um balde de rate limiting novo a cada requisição, além de plantar o
+ * IP que a trilha de auditoria registraria.
+ */
 export function requisicaoAtual(): { ip: string | null; userAgent: string | null } {
   const cab = headers();
-  const encaminhado = config.confiarProxy ? cab.get('x-forwarded-for') : null;
-  const ip = encaminhado?.split(',').at(-1)?.trim() || cab.get('x-real-ip') || null;
+  const ip = ipDaRequisicao(new Headers(cab), null);
   const userAgent = cab.get('user-agent');
   return {
     ip: ip && ip.length <= 100 ? ip : null,
