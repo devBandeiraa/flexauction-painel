@@ -1,0 +1,412 @@
+/**
+ * Ponta a ponta do cadastro público (seções 4.2 e 4.3, tarefa 2.7): a borda
+ * semeando o cofre de CSRF da área pública, a Server Action que cria a conta e
+ * abre a sessão, e a ação autenticada que grava os dados da empresa.
+ *
+ * Por que não bastam os testes de função pura que já existem: o que liga as
+ * duas telas é o par cookie/campo de CSRF de **áreas diferentes** — a primeira
+ * é `PUBLICO`, a segunda é `CENTRAL` com token amarrado à sessão. Foi
+ * exatamente nesse tipo de costura que dois defeitos reais passaram por
+ * centenas de testes verdes na fase 1.
+ *
+ * O que é real: o middleware de produção, as ações de `app/cadastro/acoes.ts` e
+ * `app/central/cadastro/acoes.ts`, o CSRF, os limites, a sessão e o banco.
+ * Simulados, só `next/headers` e `next/navigation`.
+ */
+import { test, describe, before, beforeEach, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// O banco precisa ser escolhido antes de qualquer import que leia a
+// configuração, e `NODE_ENV=test` junto: fora de `test`, `config.arquivoBanco`
+// devolve o banco de **desenvolvimento**.
+Object.assign(process.env, { NODE_ENV: 'test' });
+const PASTA = mkdtempSync(join(tmpdir(), 'flex-e2e-cad-'));
+process.env.DATABASE_FILE_TEST = join(PASTA, 'e2e-cadastro.sqlite');
+
+import '../ajuda/next-falso.ts';
+import {
+  cookieGravado,
+  cookiesParaProximaRequisicao,
+  destinoDe,
+  prepararRequisicao,
+} from '../ajuda/contexto-next.ts';
+
+const { NextRequest } = await import('next/server.js');
+const { middleware } = await import('../../middleware.ts');
+const { banco, fecharBanco } = await import('../../lib/db/driver.ts');
+const { aplicarMigracoes } = await import('../../lib/db/migrador.ts');
+const { definirEscritor } = await import('../../lib/log.ts');
+const { NOME_COOKIE } = await import('../../lib/auth/cookie.ts');
+const { documentoLegal } = await import('../../lib/dominio/legal.ts');
+const { definirPortaEmail, criarPortaEmailDev } = await import(
+  '../../lib/integracoes/email/index.ts'
+);
+const cadastro = await import('../../app/cadastro/acoes.ts');
+const cadastroCentral = await import('../../app/central/cadastro/acoes.ts');
+
+definirEscritor(() => {});
+
+const SENHA = 'SenhaForteDeTeste!2026';
+const VERSAO_AVISO = documentoLegal('AVISO_CADASTRO').versao;
+
+before(() => {
+  aplicarMigracoes(banco(), 'migrations');
+  // Porta de e-mail de desenvolvimento, sem efeito externo: a ação dispara a
+  // confirmação de posse do endereço e não deve falhar por falta de adaptador.
+  definirPortaEmail(criarPortaEmailDev({ pasta: join(PASTA, 'emails') }));
+});
+
+beforeEach(() => {
+  const db = banco();
+  // Ordem importa: filha antes de mãe, por causa das chaves estrangeiras.
+  for (const tabela of [
+    'audit_log',
+    'email_confirmation_tokens',
+    'consentimentos',
+    'cadastro_rascunhos',
+    'lead_contatos',
+    'lead_pendencias',
+    'lead_respostas_questionario',
+    'leads',
+    'sessions',
+    'memberships',
+    'users',
+    'organizations',
+    'rate_limit_eventos',
+    'login_attempts',
+  ]) {
+    db.run(`DELETE FROM ${tabela}`);
+  }
+});
+
+after(() => {
+  fecharBanco();
+  definirPortaEmail(null);
+  rmSync(PASTA, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------------------
+// Apoio
+// ---------------------------------------------------------------------------
+
+function requisicao(caminho: string, cookies: Record<string, string> = {}) {
+  const cabecalho = Object.entries(cookies)
+    .map(([nome, valor]) => `${nome}=${encodeURIComponent(valor)}`)
+    .join('; ');
+  return new NextRequest(
+    new Request(`http://localhost:3001${caminho}`, {
+      headers: cabecalho ? { cookie: cabecalho } : undefined,
+    }),
+  );
+}
+
+function cookiesDaResposta(resposta: Response): Record<string, string> {
+  const guardados: Record<string, string> = {};
+  for (const bruto of resposta.headers.getSetCookie()) {
+    const [par] = bruto.split(';');
+    const corte = par?.indexOf('=') ?? -1;
+    if (!par || corte < 0) continue;
+    guardados[par.slice(0, corte).trim()] = decodeURIComponent(par.slice(corte + 1).trim());
+  }
+  return guardados;
+}
+
+/** Cofre que a borda semeia ao abrir a página pública do cadastro. */
+async function cofrePublico(): Promise<Record<string, string>> {
+  return cookiesDaResposta(await middleware(requisicao('/cadastro')));
+}
+
+function formulario(campos: Record<string, string>): FormData {
+  const dados = new FormData();
+  for (const [nome, valor] of Object.entries(campos)) dados.set(nome, valor);
+  return dados;
+}
+
+function camposDaConta(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    nome: 'Ana Pereira',
+    email: 'ana@alfaleiloes.test',
+    telefone: '(41) 99999-8888',
+    cargo: 'REPRESENTANTE_LEGAL',
+    senha: SENHA,
+    razaoSocial: 'Alfa Leilões Ltda',
+    cnpj: '11.222.333/0001-81',
+    aceitouAviso: '1',
+    versaoAviso: VERSAO_AVISO,
+    ...extra,
+  };
+}
+
+const EMPRESA = {
+  razaoSocial: 'Alfa Leilões Ltda',
+  nomeFantasia: 'Alfa Leilões',
+  inscricaoEstadual: '1234567890',
+  inscricaoMunicipal: '',
+  cep: '80010-010',
+  logradouro: 'Rua XV de Novembro',
+  numero: '1200',
+  complemento: 'Sala 42',
+  bairro: 'Centro',
+  cidade: 'Curitiba',
+  uf: 'PR',
+  site: 'alfaleiloes.com.br',
+  emailGeral: 'contato@alfaleiloes.test',
+  telefoneGeral: '(41) 3333-4444',
+  representanteNome: 'Ana Pereira',
+  representanteCpf: '',
+  representanteCargo: 'Sócia administradora',
+  representantePoderes: '',
+  financeiroNome: '',
+  financeiroEmail: '',
+  financeiroTelefone: '',
+  tecnicoNome: '',
+  tecnicoEmail: '',
+  tecnicoTelefone: '',
+};
+
+/**
+ * Faz o primeiro passo de verdade e devolve os cookies do "navegador" — cofre
+ * da sessão incluído, que é o que a segunda ação exige.
+ */
+async function abrirCadastro(
+  extra: Record<string, string> = {},
+): Promise<Record<string, string>> {
+  const cofre = await cofrePublico();
+  prepararRequisicao({ cookies: cofre });
+  const destino = await destinoDe(() =>
+    cadastro.criarConta(
+      {},
+      formulario({
+        ...camposDaConta(extra),
+        _csrf: cofre['flex_csrf_anon_publico'] as string,
+      }),
+    ),
+  );
+  assert.equal(destino, '/central/cadastro/empresa');
+  return cookiesParaProximaRequisicao();
+}
+
+// ---------------------------------------------------------------------------
+// 1. Primeiro passo: conta do representante
+// ---------------------------------------------------------------------------
+
+describe('criação da conta pela Server Action', () => {
+  test('sem o campo de CSRF, nada é criado', async () => {
+    const cofre = await cofrePublico();
+    prepararRequisicao({ cookies: cofre });
+
+    const estadoFinal = await cadastro.criarConta({}, formulario(camposDaConta()));
+
+    assert.ok(estadoFinal.erro, 'a recusa não apareceu na tela');
+    const db = banco();
+    assert.equal(db.one<{ t: number }>('SELECT COUNT(*) AS t FROM users')?.t, 0);
+    assert.equal(db.one<{ t: number }>('SELECT COUNT(*) AS t FROM organizations')?.t, 0);
+    assert.equal(db.one<{ t: number }>('SELECT COUNT(*) AS t FROM leads')?.t, 0);
+  });
+
+  test('com o cofre público e o campo correspondente, abre o cadastro e a sessão', async () => {
+    const cofre = await cofrePublico();
+    prepararRequisicao({ cookies: cofre });
+
+    const destino = await destinoDe(() =>
+      cadastro.criarConta(
+        {},
+        formulario({
+          ...camposDaConta(),
+          _csrf: cofre['flex_csrf_anon_publico'] as string,
+        }),
+      ),
+    );
+
+    assert.equal(destino, '/central/cadastro/empresa');
+    const sessao = cookieGravado(NOME_COOKIE.CLIENTE);
+    assert.ok(sessao?.value, 'o cookie de sessão da Central não foi gravado');
+    assert.equal(sessao?.httpOnly, true);
+    // Cofre da sessão emitido: a partir daqui o token anônimo não serve mais.
+    assert.ok(cookieGravado('flex_csrf_central')?.value);
+
+    const db = banco();
+    // A regra que não se negocia: cadastro não é contratação.
+    assert.equal(
+      db.one<{ status: string }>('SELECT status FROM organizations')?.status,
+      'PROSPECT',
+    );
+    assert.equal(db.one<{ status: string }>('SELECT status FROM leads')?.status, 'RASCUNHO');
+    // E a posse do e-mail ainda não foi provada.
+    assert.equal(
+      db.one<{ email_confirmado_em: string | null }>(
+        'SELECT email_confirmado_em FROM users',
+      )?.email_confirmado_em,
+      null,
+    );
+  });
+
+  test('aviso de privacidade não aceito barra o cadastro', async () => {
+    const cofre = await cofrePublico();
+    prepararRequisicao({ cookies: cofre });
+
+    const semCaixa = camposDaConta();
+    delete semCaixa.aceitouAviso;
+    const estadoFinal = await cadastro.criarConta(
+      {},
+      formulario({ ...semCaixa, _csrf: cofre['flex_csrf_anon_publico'] as string }),
+    );
+
+    assert.ok(estadoFinal.campos?.aceitouAviso);
+    assert.equal(banco().one<{ t: number }>('SELECT COUNT(*) AS t FROM users')?.t, 0);
+    // E a senha digitada não volta para a tela em nenhum campo do estado.
+    assert.equal(JSON.stringify(estadoFinal).includes(SENHA), false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2. Segundo passo: dados da empresa
+// ---------------------------------------------------------------------------
+
+describe('dados da empresa pela Server Action', () => {
+  test('com a sessão aberta no passo 1, grava os dados no cadastro da própria empresa', async () => {
+    const cookies = await abrirCadastro();
+    prepararRequisicao({ cookies });
+
+    const estadoFinal = await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({ ...EMPRESA, _csrf: cookies['flex_csrf_central'] as string }),
+    );
+
+    assert.equal(estadoFinal.salvo, true, estadoFinal.erro ?? JSON.stringify(estadoFinal.campos));
+    const lead = banco().one<{ cidade: string; status: string }>(
+      'SELECT cidade, status FROM leads',
+    );
+    assert.equal(lead?.cidade, 'Curitiba');
+    assert.equal(lead?.status, 'RASCUNHO', 'salvar dado não envia o cadastro');
+  });
+
+  test('o token do cofre anônimo não serve para a mutação autenticada', async () => {
+    const cofre = await cofrePublico();
+    const tokenAnonimo = cofre['flex_csrf_anon_publico'] as string;
+    prepararRequisicao({ cookies: cofre });
+    await destinoDe(() =>
+      cadastro.criarConta({}, formulario({ ...camposDaConta(), _csrf: tokenAnonimo })),
+    );
+
+    prepararRequisicao({ cookies: cookiesParaProximaRequisicao() });
+    const estadoFinal = await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({ ...EMPRESA, _csrf: tokenAnonimo }),
+    );
+
+    assert.ok(estadoFinal.erro, 'a recusa não apareceu na tela');
+    assert.equal(banco().one<{ cidade: string | null }>('SELECT cidade FROM leads')?.cidade, null);
+  });
+
+  test('campo inválido volta marcado e nada é gravado', async () => {
+    const cookies = await abrirCadastro();
+    prepararRequisicao({ cookies });
+
+    const estadoFinal = await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({
+        ...EMPRESA,
+        cep: '1',
+        emailGeral: 'não é e-mail',
+        _csrf: cookies['flex_csrf_central'] as string,
+      }),
+    );
+
+    assert.ok(estadoFinal.campos?.cep);
+    assert.ok(estadoFinal.campos?.emailGeral);
+    assert.equal(estadoFinal.salvo, undefined);
+    assert.equal(banco().one<{ cidade: string | null }>('SELECT cidade FROM leads')?.cidade, null);
+  });
+
+  test('sem sessão, a ação não grava e manda entrar de novo', async () => {
+    const cookies = await abrirCadastro();
+    // Mesma máquina, sessão perdida: só o cofre de CSRF sobrou.
+    const semSessao = { ...cookies };
+    delete semSessao[NOME_COOKIE.CLIENTE];
+    prepararRequisicao({ cookies: semSessao });
+
+    const estadoFinal = await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({ ...EMPRESA, _csrf: cookies['flex_csrf_central'] as string }),
+    );
+
+    assert.match(estadoFinal.erro ?? '', /sess/i);
+    assert.equal(banco().one<{ cidade: string | null }>('SELECT cidade FROM leads')?.cidade, null);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 3. Isolamento entre empresas
+// ---------------------------------------------------------------------------
+
+describe('isolamento entre empresas no cadastro', () => {
+  test('a sessão da empresa B grava no cadastro de B, nunca no de A', async () => {
+    const cookiesA = await abrirCadastro();
+    prepararRequisicao({ cookies: cookiesA });
+    await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({ ...EMPRESA, _csrf: cookiesA['flex_csrf_central'] as string }),
+    );
+
+    const cookiesB = await abrirCadastro({
+      nome: 'Bia Souza',
+      email: 'bia@betaleiloes.test',
+      razaoSocial: 'Beta Leilões Ltda',
+      cnpj: '45.723.174/0001-10',
+    });
+    prepararRequisicao({ cookies: cookiesB });
+    const estadoB = await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({
+        ...EMPRESA,
+        razaoSocial: 'Beta Leilões Ltda',
+        cidade: 'Londrina',
+        _csrf: cookiesB['flex_csrf_central'] as string,
+      }),
+    );
+    assert.equal(estadoB.salvo, true);
+
+    const db = banco();
+    const alfa = db.one<{ cidade: string }>('SELECT cidade FROM leads WHERE cnpj = ?', [
+      '11222333000181',
+    ]);
+    const beta = db.one<{ cidade: string }>('SELECT cidade FROM leads WHERE cnpj = ?', [
+      '45723174000110',
+    ]);
+    assert.equal(alfa?.cidade, 'Curitiba', 'o cadastro da empresa A foi alterado por B');
+    assert.equal(beta?.cidade, 'Londrina');
+
+    // E cada evento de auditoria ficou no tenant de quem o gerou.
+    const orgs = db.query<{ organization_id: string }>(
+      "SELECT DISTINCT organization_id FROM audit_log WHERE acao = 'cadastro.empresa.salvo'",
+    );
+    assert.equal(orgs.length, 2, 'as duas gravações caíram no mesmo tenant');
+  });
+
+  test('id de organização pedido por cookie ou cabeçalho é ignorado', async () => {
+    const cookiesA = await abrirCadastro();
+    const orgA = banco().one<{ id: string }>('SELECT id FROM organizations')?.id;
+
+    prepararRequisicao({
+      cookies: { ...cookiesA, organization_id: 'org_outra' },
+    });
+    const estadoFinal = await cadastroCentral.salvarEmpresa(
+      {},
+      formulario({
+        ...EMPRESA,
+        organizationId: 'org_outra',
+        organization_id: 'org_outra',
+        leadId: 'led_outro',
+        _csrf: cookiesA['flex_csrf_central'] as string,
+      }),
+    );
+
+    assert.equal(estadoFinal.salvo, true);
+    const lead = banco().one<{ organization_id: string }>('SELECT organization_id FROM leads');
+    assert.equal(lead?.organization_id, orgA);
+  });
+});

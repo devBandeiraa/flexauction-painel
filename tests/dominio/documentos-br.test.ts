@@ -16,6 +16,7 @@ import {
   cpfMascarado,
   cpfValido,
   formatarCep,
+  formatarTelefone,
   formatarCnpj,
   formatarCpf,
   normalizarTelefone,
@@ -171,6 +172,14 @@ describe('CEP, UF e telefone', () => {
     assert.ok(telefoneValido('4133334444'));
     assert.ok(telefoneValido('+55 41 99999-8888'));
     assert.equal(normalizarTelefone('+55 (41) 99999-8888'), '41999998888');
+  });
+
+  test('telefone volta formatado para leitura, e número estranho fica como está', () => {
+    assert.equal(formatarTelefone('41999998888'), '(41) 99999-8888');
+    assert.equal(formatarTelefone('4133334444'), '(41) 3333-4444');
+    assert.equal(formatarTelefone('+5541999998888'), '(41) 99999-8888');
+    assert.equal(formatarTelefone('123'), '123');
+    assert.equal(formatarTelefone(null), '');
   });
 
   test('telefone recusa DDD impossível, celular sem 9 e tamanho errado', () => {

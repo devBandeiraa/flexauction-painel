@@ -191,3 +191,19 @@ export function normalizarTelefone(valor: string | null | undefined): string {
   if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
   return d;
 }
+
+/**
+ * Telefone para leitura humana: `(41) 99999-8888` ou `(41) 3333-4444`.
+ *
+ * O banco guarda só dígitos, que é o que serve a busca e a comparação. Mas
+ * campo de formulário preenchido com `4133334444` obriga a pessoa a contar
+ * dígitos para conferir o próprio telefone — então a formatação acontece na
+ * borda, ao exibir. Fora dos dois tamanhos conhecidos, devolve o que recebeu:
+ * inventar máscara em número estrangeiro ou incompleto é pior que não formatar.
+ */
+export function formatarTelefone(valor: string | null | undefined): string {
+  const d = normalizarTelefone(valor);
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return (valor ?? '').trim();
+}
