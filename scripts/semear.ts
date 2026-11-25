@@ -8,7 +8,8 @@
  * sem a variável, uma é sorteada e impressa aqui — é a única vez que ela
  * aparece.
  */
-import { carregarEnvLocal, config } from '../lib/config/ambiente.ts';
+import { config } from '../lib/config/ambiente.ts';
+import { carregarEnvLocal } from '../lib/config/env-local.ts';
 import { abrirBanco } from '../lib/db/driver.ts';
 import { semear } from '../lib/dev/seed.ts';
 

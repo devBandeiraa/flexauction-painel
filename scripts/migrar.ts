@@ -8,7 +8,8 @@
  * Só toca banco local de desenvolvimento e de teste.
  */
 import { rmSync } from 'node:fs';
-import { carregarEnvLocal, config } from '../lib/config/ambiente.ts';
+import { config } from '../lib/config/ambiente.ts';
+import { carregarEnvLocal } from '../lib/config/env-local.ts';
 import { abrirBanco } from '../lib/db/driver.ts';
 import { aplicarMigracoes } from '../lib/db/migrador.ts';
 

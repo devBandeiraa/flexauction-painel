@@ -18,15 +18,6 @@ export function emProducao(): boolean {
   return ambiente() === 'production';
 }
 
-/** Carrega o `.env` da raiz quando o processo não é o Next.js (scripts, testes). */
-export function carregarEnvLocal(caminho = '.env'): void {
-  try {
-    process.loadEnvFile(caminho);
-  } catch {
-    // Ausência de `.env` é normal em CI e em teste: os padrões abaixo bastam.
-  }
-}
-
 function texto(nome: string, padrao: string): string {
   const valor = process.env[nome];
   return valor === undefined || valor === '' ? padrao : valor;
