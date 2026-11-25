@@ -24,6 +24,16 @@ import { join } from 'node:path';
 
 // O banco precisa ser escolhido antes de qualquer import que leia a
 // configuração: `banco()` abre uma conexão por processo.
+//
+// `NODE_ENV` entra junto, e não por descuido: `config.arquivoBanco` só olha
+// para `DATABASE_FILE_TEST` quando o ambiente é `test` — fora disso ele
+// devolve o banco de **desenvolvimento**. Sem esta linha, este arquivo
+// escrevia massa de teste no banco de dev e só quebrava na segunda execução,
+// com violação de chave única. Um teste que suja o banco da pessoa e falha
+// conforme o dia é pior que teste nenhum.
+// `process.env.NODE_ENV` é somente-leitura nos tipos do Next; a atribuição
+// é legítima aqui e `Object.assign` a expressa sem silenciar o compilador.
+Object.assign(process.env, { NODE_ENV: 'test' });
 const PASTA = mkdtempSync(join(tmpdir(), 'flex-e2e-'));
 process.env.DATABASE_FILE_TEST = join(PASTA, 'e2e.sqlite');
 
