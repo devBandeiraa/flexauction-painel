@@ -154,4 +154,7 @@ export const config = {
   get documentoTamanhoMaximoBytes() {
     return inteiro('DOCUMENTO_TAMANHO_MAXIMO_BYTES', 15728640);
   },
+  get antivirusAdaptador() {
+    return texto('ANTIVIRUS_ADAPTADOR', 'dev');
+  },
 };

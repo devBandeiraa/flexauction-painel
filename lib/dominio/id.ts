@@ -24,7 +24,11 @@ export type PrefixoId =
   | 'qst'
   | 'rsc'
   | 'pnd'
-  | 'cns';
+  | 'cns'
+  // Documentos (008_documentos.sql): versão de documento e registro de acesso.
+  // O dossiê usa `doc`, que já existia.
+  | 'dvs'
+  | 'dac';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;
