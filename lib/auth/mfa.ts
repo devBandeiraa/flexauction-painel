@@ -193,6 +193,27 @@ export function iniciarInscricaoMfa(db: Banco, userId: string, agora = new Date(
   };
 }
 
+/**
+ * Inscrição já começada e ainda não confirmada, ou `null`.
+ *
+ * Existe para a tela poder **reexibir** o mesmo segredo em vez de chamar
+ * `iniciarInscricaoMfa` de novo: gerar segredo novo a cada visita invalidaria o
+ * que a pessoa acabou de cadastrar no aplicativo.
+ */
+export function inscricaoPendente(db: Banco, userId: string): Inscricao | null {
+  const u = usuario(db, userId);
+  const registro = db.one<{ segredo_cifrado: string; confirmado_em: string | null }>(
+    'SELECT segredo_cifrado, confirmado_em FROM mfa_secrets WHERE user_id = ?',
+    [userId],
+  );
+  if (!registro || registro.confirmado_em) return null;
+  const segredo = decifrarSegredo(registro.segredo_cifrado);
+  return {
+    segredoBase32: segredo,
+    uri: uriOtpauth({ segredoBase32: segredo, conta: u.email, emissor: EMISSOR }),
+  };
+}
+
 export type ResultadoConfirmacao =
   | { ok: true; codigosRecuperacao: string[] }
   | { ok: false; motivo: 'sem_inscricao' | 'ja_confirmado' | 'codigo_invalido' };
