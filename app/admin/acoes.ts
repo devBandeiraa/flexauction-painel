@@ -6,6 +6,10 @@ import {
   processarRecuperacao,
   type EstadoRecuperacao,
 } from '@/lib/auth/fluxo-recuperacao';
+import {
+  processarRedefinicao,
+  type EstadoRedefinicao,
+} from '@/lib/auth/fluxo-redefinicao';
 import { encerrarSessao } from '@/lib/auth/login';
 import {
   confirmarInscricao,
@@ -92,4 +96,12 @@ export async function recuperarSenhaDoPainel(
   dados: FormData,
 ): Promise<EstadoRecuperacao> {
   return processarRecuperacao(AREA, dados);
+}
+
+/** Aplica a senha nova a partir do token do e-mail. */
+export async function redefinirSenhaDoPainel(
+  _anterior: EstadoRedefinicao,
+  dados: FormData,
+): Promise<EstadoRedefinicao> {
+  return processarRedefinicao(AREA, dados);
 }

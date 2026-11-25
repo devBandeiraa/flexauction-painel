@@ -39,3 +39,22 @@ export type EstadoMfa = {
 };
 
 export const ESTADO_MFA_INICIAL: EstadoMfa = {};
+
+export type EstadoRedefinicao = {
+  /** `true` quando a senha foi trocada: a tela passa a mostrar a conclusão. */
+  concluido?: boolean;
+  /** Mensagem geral do formulário. */
+  erro?: string;
+  /** Mensagem por campo. */
+  campos?: { senha?: string; confirmacao?: string };
+  /** Regras de senha que a tentativa não cumpriu. */
+  problemas?: string[];
+  /**
+   * `true` quando o token deixou de valer entre o render e o envio. A tela
+   * esconde o formulário: insistir nele não tem como dar certo.
+   */
+  linkInvalido?: boolean;
+  tentativa?: number;
+};
+
+export const ESTADO_REDEFINICAO_INICIAL: EstadoRedefinicao = {};

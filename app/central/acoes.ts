@@ -6,6 +6,10 @@ import {
   processarRecuperacao,
   type EstadoRecuperacao,
 } from '@/lib/auth/fluxo-recuperacao';
+import {
+  processarRedefinicao,
+  type EstadoRedefinicao,
+} from '@/lib/auth/fluxo-redefinicao';
 import { encerrarSessao } from '@/lib/auth/login';
 import {
   confirmarInscricao,
@@ -107,4 +111,12 @@ export async function verificarMfaDaCentral(
   const resultado = verificarSegundoFator(AREA, dados);
   if (resultado.ok) redirect(RAIZ_DA_AREA[AREA]);
   return resultado.estado;
+}
+
+/** Aplica a senha nova a partir do token do e-mail. */
+export async function redefinirSenhaDaCentral(
+  _anterior: EstadoRedefinicao,
+  dados: FormData,
+): Promise<EstadoRedefinicao> {
+  return processarRedefinicao(AREA, dados);
 }

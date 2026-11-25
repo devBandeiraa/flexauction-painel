@@ -44,6 +44,15 @@ const variantes = cva(
   },
 );
 
+/**
+ * Classes do botão para quando o controle **é** um link de verdade.
+ *
+ * "Entrar com a senha nova" navega: fazer disso um `<button>` tiraria o menu de
+ * contexto, o abrir em nova aba e o papel que o leitor de tela anuncia. Então o
+ * elemento continua `<a>` e só empresta a aparência.
+ */
+export const classesBotao = variantes;
+
 export type BotaoProps = React.ButtonHTMLAttributes<HTMLButtonElement> &
   VariantProps<typeof variantes> & {
     carregando?: boolean;

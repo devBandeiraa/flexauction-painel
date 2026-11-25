@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export type CampoProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'id'> & {
@@ -73,8 +73,13 @@ export function Campo({
             'transition-[border-color,box-shadow] duration-150 ease-out',
             'placeholder:text-muted/90',
             'hover:border-line-strong',
-            'focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15',
-            erro ? 'border-danger' : 'border-line-strong',
+            'focus:outline-none focus:ring-4',
+            // Campo em erro mantém o vermelho ao receber foco. Trocar para o
+            // coral do foco apagaria o estado justamente quando a pessoa volta
+            // para consertar o que errou.
+            erro
+              ? 'border-danger focus:border-danger focus:ring-danger/15'
+              : 'border-line-strong focus:border-coral focus:ring-coral/15',
             revelavel && 'pr-11',
             className,
           )}
@@ -100,8 +105,11 @@ export function Campo({
       </div>
 
       {erro ? (
-        <p id={idErro} className="text-xs font-medium text-danger">
-          {erro}
+        // O ícone é o que separa erro de foco sem depender da cor: o anel de
+        // foco e a borda de erro vivem na mesma família de vermelho.
+        <p id={idErro} className="flex items-start gap-1.5 text-xs font-medium text-danger">
+          <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{erro}</span>
         </p>
       ) : null}
     </div>
