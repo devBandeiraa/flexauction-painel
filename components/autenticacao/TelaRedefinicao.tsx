@@ -64,6 +64,7 @@ export function TelaRedefinicao({
           acao={acao}
           tokenCsrf={tokenCsrfDaPagina(area)}
           token={token}
+          email={leitura.email}
           emailMascarado={leitura.emailMascarado}
           regras={REGRAS_SENHA}
           rotaLogin={rotaLogin}

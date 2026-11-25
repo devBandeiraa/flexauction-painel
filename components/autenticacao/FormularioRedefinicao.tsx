@@ -17,6 +17,8 @@ export type FormularioRedefinicaoProps = {
   tokenCsrf: string;
   /** Token do link. Vai em campo oculto, nunca na URL do envio. */
   token: string;
+  /** Endereço da conta, para o gerenciador de senhas. Não aparece na tela. */
+  email: string;
   /** Endereço mascarado da conta, para a pessoa confirmar que é a dela. */
   emailMascarado: string;
   /** Regras de senha, na mesma redação que o servidor valida. */
@@ -43,6 +45,7 @@ export function FormularioRedefinicao({
   acao,
   tokenCsrf,
   token,
+  email,
   emailMascarado,
   regras,
   rotaLogin,
@@ -107,6 +110,25 @@ export function FormularioRedefinicao({
       <form action={enviar} className="space-y-5" noValidate>
         <input type="hidden" name="_csrf" value={tokenCsrf} />
         <input type="hidden" name="token" value={token} />
+
+        {/*
+          Campo de identificação fora da vista, e não decorativo: sem ele o
+          gerenciador de senhas não sabe sob qual conta guardar a senha nova e
+          o próprio navegador avisa no console. Fica como `sr-only` em vez de
+          `hidden` porque campo escondido de verdade é ignorado por parte dos
+          gerenciadores. O endereço aparece inteiro aqui e mascarado na tela:
+          quem abriu o link já tem acesso à caixa de e-mail da conta.
+        */}
+        <input
+          type="email"
+          name="conta"
+          autoComplete="username"
+          value={email}
+          readOnly
+          tabIndex={-1}
+          aria-hidden="true"
+          className="sr-only"
+        />
 
         {estado.erro ? (
           <Aviso key={estado.tentativa ?? 'erro'} tom="erro" urgente>

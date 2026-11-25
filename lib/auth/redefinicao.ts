@@ -33,7 +33,7 @@ import type { Area } from './rotas.ts';
 export type MotivoLinkInvalido = MotivoTokenInvalido | 'area_errada';
 
 export type LeituraLink =
-  | { ok: true; emailMascarado: string; nome: string }
+  | { ok: true; email: string; emailMascarado: string; nome: string }
   | { ok: false; motivo: MotivoLinkInvalido };
 
 /**
@@ -84,7 +84,12 @@ export function lerLink(
   const leitura = validarTokenReset(db, token, agora);
   if (!leitura.ok) return { ok: false, motivo: leitura.motivo };
   if (areaDoEscopo(leitura.escopo) !== area) return { ok: false, motivo: 'area_errada' };
-  return { ok: true, emailMascarado: mascararEmail(leitura.email), nome: leitura.nome };
+  return {
+    ok: true,
+    email: leitura.email,
+    emailMascarado: mascararEmail(leitura.email),
+    nome: leitura.nome,
+  };
 }
 
 /** Regras de senha mostradas na tela. Mesma fonte da validação do servidor. */
