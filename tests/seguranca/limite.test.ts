@@ -114,14 +114,22 @@ describe('rate limiting — por IP', () => {
     db.close();
   });
 
-  test('IP desconhecido recebe uma chave própria em vez de passe livre', () => {
+  test('IP desconhecido não vira chave compartilhada entre pessoas diferentes', () => {
+    // Este teste já afirmou o contrário — que o endereço desconhecido ganhava
+    // "uma chave própria em vez de passe livre". A chave própria era **uma só
+    // para toda a internet**, então estourá-la fechava a operação para todo
+    // mundo: deixou de ser limite e virou negação de serviço de plataforma.
+    // Sem endereço, a dimensão de IP não se aplica; quem limita é a identidade.
     const db = bancoMigrado();
     const tetoIp = limiteDa('api.mutacao').porIp;
-    for (let i = 0; i < tetoIp; i += 1) {
-      consumirLimite(db, { acao: 'api.mutacao', ip: null, identidade: null }, T0);
+    for (let i = 0; i < tetoIp + 5; i += 1) {
+      const r = consumirLimite(
+        db,
+        { acao: 'api.mutacao', ip: null, identidade: `usr_${i}` },
+        T0,
+      );
+      assert.equal(r.ok, true, `pessoa ${i} foi barrada por tentativa de outra`);
     }
-    const r = consumirLimite(db, { acao: 'api.mutacao', ip: null, identidade: null }, T0);
-    assert.equal(r.ok, false);
     db.close();
   });
 });
@@ -269,5 +277,43 @@ describe('rate limiting — apoio', () => {
       .map((l) => l.name);
     assert.deepEqual(colunas, ['id', 'acao', 'dimensao', 'chave', 'ocorrido_em']);
     db.close();
+  });
+});
+
+describe('endereço desconhecido', () => {
+  // Regressão: quando a origem passou a ser nula fora de proxy confiável, a
+  // chave de IP virou a constante `desconhecido` — um balde só para toda a
+  // internet. Vinte tentativas erradas de uma pessoa fechavam o login de
+  // todas as outras. Sem endereço, a dimensão de IP simplesmente não se
+  // aplica; sobra a de identidade.
+  test('sem IP, o limite por IP não se aplica e ninguém trava a plataforma', () => {
+    const db = bancoMigrado();
+    const limite = limiteDa('login');
+
+    for (let i = 0; i < limite.porIp + 10; i += 1) {
+      const r = consumirLimite(db, { acao: 'login', ip: null, identidade: `pessoa${i}@test` });
+      assert.equal(r.ok, true, `travou na tentativa ${i + 1} sem endereço nenhum`);
+    }
+
+    // E nenhum evento de IP foi gravado: não há chave compartilhada.
+    const eventos = db.one<{ total: number }>(
+      "SELECT COUNT(*) AS total FROM rate_limit_eventos WHERE dimensao = 'IP'",
+    );
+    assert.equal(eventos?.total, 0);
+  });
+
+  test('sem IP, a identidade continua limitada', () => {
+    const db = bancoMigrado();
+    const limite = limiteDa('login');
+
+    for (let i = 0; i < limite.porIdentidade; i += 1) {
+      assert.equal(
+        consumirLimite(db, { acao: 'login', ip: null, identidade: 'ana@test' }).ok,
+        true,
+      );
+    }
+    const estourou = consumirLimite(db, { acao: 'login', ip: null, identidade: 'ana@test' });
+    assert.equal(estourou.ok, false);
+    assert.equal(estourou.ok === false && estourou.dimensao, 'IDENTIDADE');
   });
 });

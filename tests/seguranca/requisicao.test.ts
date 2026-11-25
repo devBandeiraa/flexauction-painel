@@ -284,6 +284,14 @@ describe('leitura de cabeçalhos', () => {
     assert.equal(cookieDoCabecalho(new Headers(), 'flex_csrf_central'), null);
   });
 
+  test('cookie com codificação quebrada vale como ausente, não como erro', () => {
+    // `%zz` faz `decodeURIComponent` lançar. Sem tratamento, o `URIError`
+    // subia de dentro do porteiro de mutação e virava 500 em toda ação: um
+    // cookie estragado transformava recusa limpa em erro de servidor.
+    const cabecalhos = new Headers({ cookie: 'flex_csrf_central=%zz' });
+    assert.equal(cookieDoCabecalho(cabecalhos, 'flex_csrf_central'), null);
+  });
+
   test('o cabeçalho tem prioridade sobre o campo do formulário', () => {
     const corpo = new FormData();
     corpo.set(CAMPO_CSRF, 'do-formulario');

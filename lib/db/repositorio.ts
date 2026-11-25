@@ -57,12 +57,36 @@ function nomeSeguro(identificador: string): string {
   return identificador;
 }
 
+/**
+ * Lista de colunas do `SELECT`, cada nome validado.
+ *
+ * Interpolar texto livre aqui seria abrir no módulo de isolamento a porta que
+ * ele existe para fechar: a primeira tela com `?ordenar=` da requisição
+ * entregaria `ORDER BY` arbitrário, e no SQLite `ORDER BY` aceita subconsulta —
+ * ou seja, leitura capaz de atravessar organização.
+ */
+function listaDeColunas(colunas: readonly string[] | undefined): string {
+  if (!colunas || colunas.length === 0) return '*';
+  return colunas.map((c) => nomeSeguro(c)).join(', ');
+}
+
+function clausulaDeOrdem(ordem: { coluna: string; direcao?: 'asc' | 'desc' } | undefined): string {
+  if (!ordem) return '';
+  const direcao = ordem.direcao === 'desc' ? 'DESC' : 'ASC';
+  return ` ORDER BY ${nomeSeguro(ordem.coluna)} ${direcao}`;
+}
+
 export type OpcoesSelecao = {
-  /** Condição extra, com `?` para os parâmetros. */
+  /**
+   * Condição extra. Todo valor entra por `?`, nunca concatenado: o número de
+   * `?` precisa bater com `parametros`, e `montarFiltro` recusa se não bater.
+   */
   onde?: string;
   parametros?: Parametro[];
-  colunas?: string;
-  ordem?: string;
+  /** Nomes de coluna, validados um a um. Omitido, vira `*`. */
+  colunas?: readonly string[];
+  /** Ordenação por coluna conhecida, não por texto livre vindo da requisição. */
+  ordem?: { coluna: string; direcao?: 'asc' | 'desc' };
   limite?: number;
   deslocamento?: number;
   /** Organização pedida pela requisição — obrigatória para usuário da Flex. */
@@ -105,8 +129,19 @@ export function repositorio(db: Banco, ctx: Contexto): Repositorio {
       condicoes.push('excluido_em IS NULL');
     }
     if (opcoes?.onde) {
+      // O número de marcadores tem de bater com o de parâmetros. Sobrar `?`
+      // quebraria a consulta; faltar `?` significa valor concatenado dentro da
+      // condição, que é injeção esperando acontecer.
+      const marcadores = (opcoes.onde.match(/\?/g) ?? []).length;
+      const valores = opcoes.parametros ?? [];
+      if (marcadores !== valores.length) {
+        throw new Error(
+          `Condição com ${marcadores} marcador(es) e ${valores.length} parâmetro(s): ` +
+            'todo valor precisa entrar por "?".',
+        );
+      }
       condicoes.push(`(${opcoes.onde})`);
-      parametros.push(...(opcoes.parametros ?? []));
+      parametros.push(...valores);
     }
 
     return { where: condicoes.join(' AND '), parametros, coluna, orgId };
@@ -117,9 +152,8 @@ export function repositorio(db: Banco, ctx: Contexto): Repositorio {
 
     lista<T extends Linha = Linha>(tabela: string, opcoes?: OpcoesSelecao) {
       const { where, parametros } = montarFiltro(tabela, opcoes);
-      const colunas = opcoes?.colunas ?? '*';
-      let sql = `SELECT ${colunas} FROM ${nomeSeguro(tabela)} WHERE ${where}`;
-      if (opcoes?.ordem) sql += ` ORDER BY ${opcoes.ordem}`;
+      let sql = `SELECT ${listaDeColunas(opcoes?.colunas)} FROM ${nomeSeguro(tabela)} WHERE ${where}`;
+      sql += clausulaDeOrdem(opcoes?.ordem);
       if (opcoes?.limite !== undefined) {
         sql += ' LIMIT ?';
         parametros.push(opcoes.limite);
@@ -134,7 +168,7 @@ export function repositorio(db: Banco, ctx: Contexto): Repositorio {
     um<T extends Linha = Linha>(tabela: string, id: string, opcoes?: OpcoesSelecao) {
       const { where, parametros } = montarFiltro(tabela, opcoes);
       return db.one<T>(
-        `SELECT ${opcoes?.colunas ?? '*'} FROM ${nomeSeguro(tabela)} WHERE ${where} AND id = ?`,
+        `SELECT ${listaDeColunas(opcoes?.colunas)} FROM ${nomeSeguro(tabela)} WHERE ${where} AND id = ?`,
         [...parametros, id],
       );
     },

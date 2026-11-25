@@ -170,9 +170,23 @@ export function consumirLimite(
   const chaveIp = chaveDe('IP', entrada.ip);
   const chaveIdentidade = chaveDe('IDENTIDADE', entrada.identidade);
   const temIdentidade = chaveIdentidade !== '';
+  // Endereço desconhecido **não** vira uma chave compartilhada. Juntar todo
+  // mundo num balde `desconhecido` transformaria o limite por IP em negação de
+  // serviço de plataforma: vinte tentativas de uma pessoa fechariam o login
+  // para todas as outras. Sem endereço, sobra a dimensão de identidade, que
+  // continua correta — e o endereço some justamente onde não há proxy
+  // confiável configurado (ver `CONFIAR_PROXY`).
+  const temIp = (entrada.ip ?? '').trim() !== '';
 
-  const ip = eventosNaJanela(db, entrada.acao, 'IP', chaveIp, desde);
-  if (ip.total >= limite.porIp) {
+  if (!temIp && !temIdentidade) {
+    // Nada para contar: nem origem, nem quem. Acontece quando a aplicação roda
+    // sem proxy confiável numa ação sem identidade — e aí não há limite
+    // nenhum valendo, o que a operação precisa saber.
+    log.warn('limite.sem_origem_nem_identidade', { acao: entrada.acao });
+  }
+
+  const ip = temIp ? eventosNaJanela(db, entrada.acao, 'IP', chaveIp, desde) : null;
+  if (ip && ip.total >= limite.porIp) {
     return recusa(entrada, 'IP', limite.porIp, ip.maisAntigo, limite.janelaSegundos, agora);
   }
 
@@ -191,13 +205,13 @@ export function consumirLimite(
   }
 
   db.transacao(() => {
-    registrar(db, entrada.acao, 'IP', chaveIp, agora);
+    if (temIp) registrar(db, entrada.acao, 'IP', chaveIp, agora);
     if (temIdentidade) registrar(db, entrada.acao, 'IDENTIDADE', chaveIdentidade, agora);
   });
 
   return {
     ok: true,
-    restanteIp: limite.porIp - ip.total - 1,
+    restanteIp: ip ? limite.porIp - ip.total - 1 : limite.porIp,
     restanteIdentidade: identidade ? limite.porIdentidade - identidade.total - 1 : null,
   };
 }
@@ -210,14 +224,17 @@ export function restanteDoLimite(
 ): { restanteIp: number; restanteIdentidade: number | null } {
   const limite = limiteDa(entrada.acao);
   const desde = new Date(agora.getTime() - limite.janelaSegundos * 1000);
-  const ip = eventosNaJanela(db, entrada.acao, 'IP', chaveDe('IP', entrada.ip), desde);
+  const temIp = (entrada.ip ?? '').trim() !== '';
+  const ip = temIp
+    ? eventosNaJanela(db, entrada.acao, 'IP', chaveDe('IP', entrada.ip), desde)
+    : null;
   const chaveIdentidade = chaveDe('IDENTIDADE', entrada.identidade);
   const identidade =
     chaveIdentidade === ''
       ? null
       : eventosNaJanela(db, entrada.acao, 'IDENTIDADE', chaveIdentidade, desde);
   return {
-    restanteIp: Math.max(0, limite.porIp - ip.total),
+    restanteIp: ip ? Math.max(0, limite.porIp - ip.total) : limite.porIp,
     restanteIdentidade: identidade ? Math.max(0, limite.porIdentidade - identidade.total) : null,
   };
 }

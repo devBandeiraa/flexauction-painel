@@ -104,7 +104,15 @@ export function cookieDoCabecalho(cabecalhos: Headers, nome: string): string | n
     const corte = parte.indexOf('=');
     if (corte < 0) continue;
     if (parte.slice(0, corte).trim() !== nome) continue;
-    return decodeURIComponent(parte.slice(corte + 1).trim());
+    try {
+      return decodeURIComponent(parte.slice(corte + 1).trim());
+    } catch {
+      // Valor com percent-codificação quebrada (`%zz`). Sem o `try`, o
+      // `URIError` subia de dentro do porteiro e virava 500 em toda mutação —
+      // um cookie estragado transformava recusa limpa em erro de servidor.
+      // Cookie indecodificável é cookie que não serve: trata como ausente.
+      return null;
+    }
   }
   return null;
 }

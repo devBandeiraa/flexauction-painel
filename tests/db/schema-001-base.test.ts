@@ -196,3 +196,30 @@ describe('migração 001_base', () => {
     db.close();
   });
 });
+
+describe('unicidade de e-mail', () => {
+  // A unicidade era sobre a coluna crua, enquanto toda consulta de
+  // autenticação filtra por `lower(email)` e pega a primeira linha sem ordem
+  // definida: duas variantes de caixa deixariam indeterminado qual conta
+  // autentica e qual recebe o link de redefinição. A migração 005 fecha isso
+  // antes de existir autocadastro (fase 2).
+  test('variante de caixa do mesmo endereço é recusada', () => {
+    const db = bancoMigrado();
+    const agora = '2026-11-25T12:00:00.000Z';
+    db.run(
+      `INSERT INTO users (id, escopo, nome, email, senha_hash, criado_em, atualizado_em)
+       VALUES ('u1', 'FLEX', 'Ana', 'ana@flex.test', 'h', ?, ?)`,
+      [agora, agora],
+    );
+    assert.throws(
+      () =>
+        db.run(
+          `INSERT INTO users (id, escopo, nome, email, senha_hash, criado_em, atualizado_em)
+           VALUES ('u2', 'FLEX', 'Outra', 'Ana@Flex.TEST', 'h', ?, ?)`,
+          [agora, agora],
+        ),
+      /UNIQUE|constraint/i,
+    );
+    db.close();
+  });
+});

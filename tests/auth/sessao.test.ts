@@ -301,3 +301,47 @@ function definirNodeEnv(valor: string | undefined): void {
   if (valor === undefined) Reflect.deleteProperty(process.env, 'NODE_ENV');
   else Reflect.set(process.env, 'NODE_ENV', valor);
 }
+
+describe('sessão e o estado do dono', () => {
+  // O bloqueio e a desativação valiam só para login novo: quem já estava
+  // dentro seguia por até a validade absoluta da sessão, renovando a janela de
+  // inatividade a cada clique. Desligar alguém não pode levar 12 horas.
+  test('usuário desativado perde a sessão aberta na requisição seguinte', () => {
+    const { db } = cenario();
+    const { token } = criarSessao(db, { userId: 'uc', escopo: 'CLIENTE', organizationId: 'o1' }, T0);
+
+    assert.equal(lerSessao(db, token, 'CLIENTE', minutos(1)).ok, true);
+
+    db.run("UPDATE users SET ativo = 0 WHERE id = 'uc'");
+    const depois = lerSessao(db, token, 'CLIENTE', minutos(2));
+
+    assert.equal(depois.ok, false);
+    assert.equal(depois.ok === false && depois.motivo, 'usuario_inativo');
+    const linha = db.one<{ revogada_em: string | null; motivo_revogacao: string | null }>(
+      'SELECT revogada_em, motivo_revogacao FROM sessions',
+    );
+    assert.ok(linha?.revogada_em, 'a sessão deveria ter sido revogada, não só recusada');
+    assert.equal(linha?.motivo_revogacao, 'usuario_inativo');
+    db.close();
+  });
+
+  test('usuário bloqueado perde a sessão aberta', () => {
+    const { db } = cenario();
+    const { token } = criarSessao(db, { userId: 'uc', escopo: 'CLIENTE', organizationId: 'o1' }, T0);
+    db.run("UPDATE users SET bloqueado_em = ? WHERE id = 'uc'", [T0.toISOString()]);
+
+    const leitura = lerSessao(db, token, 'CLIENTE', minutos(1));
+    assert.equal(leitura.ok === false && leitura.motivo, 'usuario_inativo');
+    db.close();
+  });
+
+  test('usuário excluído logicamente perde a sessão aberta', () => {
+    const { db } = cenario();
+    const { token } = criarSessao(db, { userId: 'uc', escopo: 'CLIENTE', organizationId: 'o1' }, T0);
+    db.run("UPDATE users SET excluido_em = ? WHERE id = 'uc'", [T0.toISOString()]);
+
+    const leitura = lerSessao(db, token, 'CLIENTE', minutos(1));
+    assert.equal(leitura.ok === false && leitura.motivo, 'usuario_inativo');
+    db.close();
+  });
+});

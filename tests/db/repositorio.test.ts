@@ -196,3 +196,67 @@ describe('repositório com guarda de isolamento', () => {
     c.db.close();
   });
 });
+
+describe('repositório: o que entra no SQL', () => {
+  // `colunas`, `ordem` e `onde` eram texto livre concatenado. Nenhum chamador
+  // passava dado de requisição, mas a primeira tela com `?ordenar=` entregaria
+  // `ORDER BY` arbitrário — e no SQLite `ORDER BY` aceita subconsulta, o que
+  // vira leitura capaz de atravessar organização dentro do módulo que existe
+  // justamente para impedir isso.
+  test('coluna com qualquer coisa fora de um identificador é recusada', () => {
+    const c = cenarioDuasEmpresas();
+    const repo = repositorio(c.db, c.ctxClienteA);
+
+    assert.throws(
+      () => repo.lista('organizations', { colunas: ['id, (SELECT razao_social FROM organizations)'] }),
+      /Identificador inválido/,
+    );
+    assert.deepEqual(
+      repo.lista<{ id: string }>('organizations', { colunas: ['id'] }).map((l) => l.id),
+      ['org_a'],
+    );
+    c.db.close();
+  });
+
+  test('ordenação é por coluna e direção, não por texto livre', () => {
+    const c = cenarioDuasEmpresas();
+    const repo = repositorio(c.db, c.ctxClienteA);
+
+    assert.throws(
+      () =>
+        repo.lista('organizations', {
+          ordem: { coluna: '(SELECT 1 FROM users WHERE organization_id IS NULL)' },
+        }),
+      /Identificador inválido/,
+    );
+    assert.doesNotThrow(() =>
+      repo.lista('organizations', { ordem: { coluna: 'razao_social', direcao: 'desc' } }),
+    );
+    c.db.close();
+  });
+
+  test('condição com marcador a mais ou a menos é recusada', () => {
+    const c = cenarioDuasEmpresas();
+    const repo = repositorio(c.db, c.ctxClienteA);
+
+    // Marcador sem parâmetro: alguém concatenou o valor em algum ponto, ou
+    // esqueceu de passá-lo. Nos dois casos a consulta não é o que parece.
+    assert.throws(
+      () => repo.lista('organizations', { onde: 'razao_social = ?', parametros: [] }),
+      /todo valor precisa entrar por/,
+    );
+    // Parâmetro sobrando desloca a ligação dos demais: também é erro.
+    assert.throws(
+      () =>
+        repo.lista('organizations', {
+          onde: 'razao_social = ?',
+          parametros: ['Alfa Leilões Ltda', 'sobra'],
+        }),
+      /todo valor precisa entrar por/,
+    );
+    assert.doesNotThrow(() =>
+      repo.lista('organizations', { onde: 'razao_social = ?', parametros: ['Alfa Leilões Ltda'] }),
+    );
+    c.db.close();
+  });
+});

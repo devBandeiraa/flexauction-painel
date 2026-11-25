@@ -39,16 +39,40 @@ function booleano(nome: string, padrao: boolean): boolean {
   return ['1', 'true', 'sim', 'on'].includes(valor.trim().toLowerCase());
 }
 
-/** Segredo obrigatório: em produção, ausência é falha de inicialização. */
+/**
+ * Endereço local? Decide se o atalho do segredo de desenvolvimento pode valer.
+ * Qualquer outro host significa que a aplicação está servindo gente de fora.
+ */
+function servindoLocalmente(): boolean {
+  try {
+    const host = new URL(texto('APP_URL', 'http://localhost:3001')).hostname;
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Segredo obrigatório.
+ *
+ * O atalho de desenvolvimento **não** depende só de `NODE_ENV`. Depender dele
+ * era o buraco: um contêiner com `NODE_ENV=staging`, ou um servidor próprio que
+ * não define a variável, subiria com `dev-insecure-APP_SECRET` — uma chave que
+ * qualquer pessoa deriva deste repositório, com a qual se forja token de CSRF
+ * válido e se decifra todo segredo de segundo fator guardado no banco.
+ *
+ * Então o atalho exige as duas condições: fora de produção **e** servindo em
+ * localhost. Qualquer outro endereço obriga o segredo de verdade.
+ */
 export function segredoObrigatorio(nome: string): string {
   const valor = process.env[nome];
   if (valor !== undefined && valor !== '') return valor;
-  if (emProducao()) {
+  if (emProducao() || !servindoLocalmente()) {
     throw new Error(
-      `Variável de ambiente ${nome} é obrigatória em produção. Defina-a antes de iniciar.`,
+      `Variável de ambiente ${nome} é obrigatória fora de desenvolvimento local. ` +
+        'Defina-a antes de iniciar (ver .env.example).',
     );
   }
-  // Fora de produção, um valor derivado e estável permite rodar sem configurar.
   return `dev-insecure-${nome}`;
 }
 

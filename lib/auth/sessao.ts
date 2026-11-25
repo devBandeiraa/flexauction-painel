@@ -40,6 +40,7 @@ export type MotivoRecusa =
   | 'expirada'
   | 'inativa'
   | 'escopo_incorreto'
+  | 'usuario_inativo'
   | 'mfa_pendente';
 
 export type LeituraSessao =
@@ -161,6 +162,21 @@ export function lerSessao(
   if (limiteInatividade.getTime() <= agora.getTime()) {
     revogarSessao(db, sessao.id, 'inatividade', agora);
     return { ok: false, motivo: 'inativa' };
+  }
+
+  // O dono da sessão ainda vale? `ativo = 0` e `bloqueado_em` barravam só o
+  // login novo, então um desligamento ou um bloqueio por suspeita demoravam
+  // até a validade absoluta da sessão (12 h no padrão) para fazer efeito — com
+  // a janela de inatividade sendo renovada a cada clique. A conferência é uma
+  // leitura por requisição, e é ela que faz "bloquear o usuário" significar
+  // alguma coisa agora.
+  const dono = db.one<{ ativo: number; bloqueado_em: string | null; excluido_em: string | null }>(
+    'SELECT ativo, bloqueado_em, excluido_em FROM users WHERE id = ?',
+    [sessao.user_id],
+  );
+  if (!dono || dono.ativo !== 1 || dono.bloqueado_em !== null || dono.excluido_em !== null) {
+    revogarSessao(db, sessao.id, 'usuario_inativo', agora);
+    return { ok: false, motivo: 'usuario_inativo' };
   }
 
   if (sessao.mfa_exigido === 1 && !sessao.mfa_verificado_em) {
