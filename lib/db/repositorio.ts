@@ -1,0 +1,220 @@
+/**
+ * Camada de acesso a dado de cliente, com guarda de isolamento.
+ *
+ * O SQLite não tem Row-Level Security, então o isolamento é imposto aqui: toda
+ * leitura e escrita em tabela multi-tenant passa por este módulo, que monta o
+ * filtro de organização ele mesmo. Esquecer o filtro não é possível — o que é
+ * possível é não usar o repositório, e para isso existe o registro
+ * `TABELAS_MULTI_TENANT`, que o teste de isolamento varre tabela por tabela.
+ *
+ * `consultaCrua` existe para JOIN que o repositório não cobre, e também exige o
+ * filtro: ela recusa SQL que não mencione a coluna de tenant.
+ */
+import type { Banco, Linha, Parametro } from './driver.ts';
+import { escopoDeDados, type Contexto } from '../tenant/contexto.ts';
+
+/**
+ * Tabelas que guardam dado de cliente e a coluna que carrega o tenant.
+ * Toda migração que criar tabela de cliente precisa registrá-la aqui; o teste
+ * de isolamento falha se uma tabela com coluna `organization_id` ficar de fora.
+ */
+export const TABELAS_MULTI_TENANT: Record<string, string> = {
+  // A própria organização é identificada pela chave primária.
+  organizations: 'id',
+  memberships: 'organization_id',
+  sessions: 'organization_id',
+  audit_log: 'organization_id',
+};
+
+export class ConsultaSemFiltroError extends Error {
+  constructor(tabela: string) {
+    super(
+      `Consulta a "${tabela}" sem filtro de organização. Toda leitura ou escrita ` +
+        'em tabela multi-tenant precisa do filtro de organização no servidor.',
+    );
+    this.name = 'ConsultaSemFiltroError';
+  }
+}
+
+function colunaDeTenant(tabela: string): string {
+  const coluna = TABELAS_MULTI_TENANT[tabela];
+  if (!coluna) {
+    throw new Error(
+      `A tabela "${tabela}" não está registrada em TABELAS_MULTI_TENANT. ` +
+        'Registre-a (ou use o driver direto, para tabela que não é de cliente).',
+    );
+  }
+  return coluna;
+}
+
+function nomeSeguro(identificador: string): string {
+  if (!/^[a-z_][a-z0-9_]*$/.test(identificador)) {
+    throw new Error(`Identificador inválido: ${identificador}`);
+  }
+  return identificador;
+}
+
+export type OpcoesSelecao = {
+  /** Condição extra, com `?` para os parâmetros. */
+  onde?: string;
+  parametros?: Parametro[];
+  colunas?: string;
+  ordem?: string;
+  limite?: number;
+  deslocamento?: number;
+  /** Organização pedida pela requisição — obrigatória para usuário da Flex. */
+  organizacao?: string | null;
+  /** Inclui linha com exclusão lógica. */
+  incluirExcluidas?: boolean;
+};
+
+export type Repositorio = {
+  lista<T extends Linha = Linha>(tabela: string, opcoes?: OpcoesSelecao): T[];
+  um<T extends Linha = Linha>(tabela: string, id: string, opcoes?: OpcoesSelecao): T | null;
+  contar(tabela: string, opcoes?: OpcoesSelecao): number;
+  inserir(tabela: string, dados: Record<string, Parametro>, organizacao?: string | null): string;
+  atualizar(
+    tabela: string,
+    id: string,
+    dados: Record<string, Parametro>,
+    organizacao?: string | null,
+  ): number;
+  consultaCrua<T extends Linha = Linha>(
+    sql: string,
+    parametros: Parametro[],
+    opcoes: { tabela: string; organizacao?: string | null },
+  ): T[];
+  /** Organização resolvida para esta requisição. */
+  organizacaoDe(organizacao?: string | null): string;
+};
+
+export function repositorio(db: Banco, ctx: Contexto): Repositorio {
+  const resolver = (organizacao?: string | null) => escopoDeDados(ctx, organizacao);
+
+  function montarFiltro(tabela: string, opcoes: OpcoesSelecao | undefined) {
+    const coluna = colunaDeTenant(nomeSeguro(tabela));
+    const orgId = resolver(opcoes?.organizacao);
+
+    const condicoes = [`${coluna} = ?`];
+    const parametros: Parametro[] = [orgId];
+
+    if (!opcoes?.incluirExcluidas && temColuna(db, tabela, 'excluido_em')) {
+      condicoes.push('excluido_em IS NULL');
+    }
+    if (opcoes?.onde) {
+      condicoes.push(`(${opcoes.onde})`);
+      parametros.push(...(opcoes.parametros ?? []));
+    }
+
+    return { where: condicoes.join(' AND '), parametros, coluna, orgId };
+  }
+
+  return {
+    organizacaoDe: resolver,
+
+    lista<T extends Linha = Linha>(tabela: string, opcoes?: OpcoesSelecao) {
+      const { where, parametros } = montarFiltro(tabela, opcoes);
+      const colunas = opcoes?.colunas ?? '*';
+      let sql = `SELECT ${colunas} FROM ${nomeSeguro(tabela)} WHERE ${where}`;
+      if (opcoes?.ordem) sql += ` ORDER BY ${opcoes.ordem}`;
+      if (opcoes?.limite !== undefined) {
+        sql += ' LIMIT ?';
+        parametros.push(opcoes.limite);
+        if (opcoes.deslocamento !== undefined) {
+          sql += ' OFFSET ?';
+          parametros.push(opcoes.deslocamento);
+        }
+      }
+      return db.query<T>(sql, parametros);
+    },
+
+    um<T extends Linha = Linha>(tabela: string, id: string, opcoes?: OpcoesSelecao) {
+      const { where, parametros } = montarFiltro(tabela, opcoes);
+      return db.one<T>(
+        `SELECT ${opcoes?.colunas ?? '*'} FROM ${nomeSeguro(tabela)} WHERE ${where} AND id = ?`,
+        [...parametros, id],
+      );
+    },
+
+    contar(tabela, opcoes) {
+      const { where, parametros } = montarFiltro(tabela, opcoes);
+      const linha = db.one<{ total: number }>(
+        `SELECT COUNT(*) AS total FROM ${nomeSeguro(tabela)} WHERE ${where}`,
+        parametros,
+      );
+      return linha?.total ?? 0;
+    },
+
+    inserir(tabela, dados, organizacao) {
+      const coluna = colunaDeTenant(nomeSeguro(tabela));
+      const orgId = resolver(organizacao);
+      // A organização do registro é a do escopo resolvido, mesmo que o corpo da
+      // requisição tenha mandado outra: o cliente não escolhe o próprio tenant.
+      const completo: Record<string, Parametro> =
+        coluna === 'id' ? { ...dados } : { ...dados, [coluna]: orgId };
+
+      const nomes = Object.keys(completo).map((n) => nomeSeguro(n));
+      const marcas = nomes.map(() => '?').join(', ');
+      db.run(
+        `INSERT INTO ${nomeSeguro(tabela)} (${nomes.join(', ')}) VALUES (${marcas})`,
+        nomes.map((n) => completo[n] as Parametro),
+      );
+      return String(completo.id ?? '');
+    },
+
+    atualizar(tabela, id, dados, organizacao) {
+      const coluna = colunaDeTenant(nomeSeguro(tabela));
+      const orgId = resolver(organizacao);
+      const nomes = Object.keys(dados).map((n) => nomeSeguro(n));
+      if (nomes.length === 0) return 0;
+      if (nomes.includes(coluna)) {
+        throw new Error(`A coluna de tenant "${coluna}" não pode ser alterada por atualização.`);
+      }
+      const atribuicoes = nomes.map((n) => `${n} = ?`).join(', ');
+      const r = db.run(
+        `UPDATE ${nomeSeguro(tabela)} SET ${atribuicoes} WHERE id = ? AND ${coluna} = ?`,
+        [...nomes.map((n) => dados[n] as Parametro), id, orgId],
+      );
+      return r.alteradas;
+    },
+
+    consultaCrua<T extends Linha = Linha>(
+      sql: string,
+      parametros: Parametro[],
+      opcoes: { tabela: string; organizacao?: string | null },
+    ) {
+      const coluna = colunaDeTenant(nomeSeguro(opcoes.tabela));
+      const orgId = resolver(opcoes.organizacao);
+      const alvo = coluna === 'id' ? `${opcoes.tabela}.id` : coluna;
+      if (!sql.includes(alvo) && !sql.includes(`${opcoes.tabela}.${coluna}`)) {
+        throw new ConsultaSemFiltroError(opcoes.tabela);
+      }
+      if (!parametros.includes(orgId)) {
+        throw new ConsultaSemFiltroError(opcoes.tabela);
+      }
+      return db.query<T>(sql, parametros);
+    },
+  };
+}
+
+// Cache por conexão (WeakMap, não por caminho: em teste todas as conexões se
+// chamam ":memory:" e um cache compartilhado misturaria schemas).
+const cacheColunas = new WeakMap<Banco, Map<string, Set<string>>>();
+
+function temColuna(db: Banco, tabela: string, coluna: string): boolean {
+  let porTabela = cacheColunas.get(db);
+  if (!porTabela) {
+    porTabela = new Map();
+    cacheColunas.set(db, porTabela);
+  }
+  let colunas = porTabela.get(tabela);
+  if (!colunas) {
+    colunas = new Set(
+      db
+        .query<{ name: string }>('SELECT name FROM pragma_table_info(?)', [tabela])
+        .map((l) => l.name),
+    );
+    porTabela.set(tabela, colunas);
+  }
+  return colunas.has(coluna);
+}

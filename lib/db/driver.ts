@@ -68,10 +68,10 @@ export function abrirBanco(caminho: string): Banco {
 
   const banco: Banco = {
     caminho: destino,
-    query<T extends Linha = Linha>(sql, parametros) {
+    query<T extends Linha = Linha>(sql: string, parametros?: Parametros) {
       return aplicar(db.prepare(sql), normalizar(parametros)) as T[];
     },
-    one<T extends Linha = Linha>(sql, parametros) {
+    one<T extends Linha = Linha>(sql: string, parametros?: Parametros) {
       const linhas = aplicar(db.prepare(sql), normalizar(parametros));
       return (linhas[0] ?? null) as T | null;
     },
