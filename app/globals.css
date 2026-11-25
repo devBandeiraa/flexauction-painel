@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Paleta da marca — espelha landing-page/app/globals.css (fonte da identidade) */
+    --coral: 352 78% 56%;
+    --coral-deep: 352 78% 50%;
+    --coral-text: 351 70% 43%;
+    --coral-light: 352 100% 76%;
+    --accent: 190 73% 49%;
+
+    --navy: 217 46% 16%;
+    --navy-deep: 218 45% 11%;
+
+    --ink: 215 28% 17%;
+    --ink-soft: 217 19% 27%;
+    --muted-text: 220 9% 40%;
+    --line: 218 17% 91%;
+    --line-strong: 216 18% 83%;
+    --surface: 0 0% 100%;
+    --surface-sunken: 217 30% 96%;
+    --brand-50: 352 30% 96%;
+    --bg: 60 17% 98%;
+
+    /* Feedback — pares texto/fundo validados WCAG AA na landing */
+    --success: #27714f;
+    --success-bg: #e8f5ee;
+    --warning: #96590a;
+    --warning-bg: #fdf3e2;
+    --danger: #c0392b;
+    --danger-bg: #fcedeb;
+    --info: #2563a8;
+    --info-bg: #e9f1fb;
+
+    /* Gestao e densa em dados: raio menor que o da landing (1.25rem) */
+    --radius: 0.75rem;
+
+    --font-sans: Inter, "Segoe UI", system-ui, sans-serif;
+    --font-display: Poppins, var(--font-sans);
+    --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  }
+
+  * {
+    border-color: hsl(var(--line));
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: hsl(var(--bg));
+    color: hsl(var(--ink));
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
+  ::selection {
+    background-color: hsl(var(--coral) / 0.2);
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid hsl(var(--coral));
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+
+  /* A especificacao exige movimento discreto; quem pede menos movimento, recebe nenhum. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
