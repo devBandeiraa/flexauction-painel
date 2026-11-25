@@ -15,7 +15,7 @@ describe('catálogo de documentos legais', () => {
     assert.deepEqual([...DOCUMENTOS_LEGAIS], [
       'POLITICA_PRIVACIDADE',
       'TERMOS_USO',
-      'AVISO_PRIVACIDADE_CADASTRO',
+      'AVISO_CADASTRO',
     ]);
   });
 

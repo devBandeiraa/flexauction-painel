@@ -15,7 +15,7 @@
 export const DOCUMENTOS_LEGAIS = [
   'POLITICA_PRIVACIDADE',
   'TERMOS_USO',
-  'AVISO_PRIVACIDADE_CADASTRO',
+  'AVISO_CADASTRO',
 ] as const;
 
 export type DocumentoLegal = (typeof DOCUMENTOS_LEGAIS)[number];
@@ -63,8 +63,8 @@ const CATALOGO: Record<DocumentoLegal, MetadadosDocumentoLegal> = {
     vigenteDesde: '2026-11-25',
     rascunho: true,
   },
-  AVISO_PRIVACIDADE_CADASTRO: {
-    id: 'AVISO_PRIVACIDADE_CADASTRO',
+  AVISO_CADASTRO: {
+    id: 'AVISO_CADASTRO',
     titulo: 'Aviso de Privacidade do Cadastro',
     resumo:
       'O resumo específico do que acontece com os dados enviados no cadastro de solicitação de avaliação.',

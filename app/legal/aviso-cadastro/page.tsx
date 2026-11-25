@@ -10,7 +10,7 @@ import {
 } from '@/components/legal/DocumentoLegal';
 import { documentoLegal } from '@/lib/dominio/legal.ts';
 
-const doc = documentoLegal('AVISO_PRIVACIDADE_CADASTRO');
+const doc = documentoLegal('AVISO_CADASTRO');
 
 export const metadata: Metadata = {
   title: doc.titulo,
