@@ -42,6 +42,12 @@ function inteiro(nome: string, padrao: number): number {
   return n;
 }
 
+function booleano(nome: string, padrao: boolean): boolean {
+  const valor = process.env[nome];
+  if (valor === undefined || valor === '') return padrao;
+  return ['1', 'true', 'sim', 'on'].includes(valor.trim().toLowerCase());
+}
+
 /** Segredo obrigatório: em produção, ausência é falha de inicialização. */
 export function segredoObrigatorio(nome: string): string {
   const valor = process.env[nome];
@@ -90,6 +96,14 @@ export const config = {
   },
   get resetSenhaMaxPorHora() {
     return inteiro('RESET_SENHA_MAX_POR_HORA', 3);
+  },
+  /**
+   * Há proxy reverso confiável na frente? Só com isto ligado o cabeçalho
+   * `x-forwarded-for` é lido; sem proxy na frente ele é forjável por qualquer
+   * cliente, e o limite por IP viraria teatro.
+   */
+  get confiarProxy() {
+    return booleano('CONFIAR_PROXY', false);
   },
   get logNivel() {
     return texto('LOG_NIVEL', 'info');

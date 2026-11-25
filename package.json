@@ -8,9 +8,9 @@
     "node": ">=24.0.0 <25"
   },
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -p 3001",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -p 3001",
     "lint": "next lint",
     "test": "node --disable-warning=ExperimentalWarning --test",
     "db:migrate": "node --disable-warning=ExperimentalWarning scripts/migrar.ts",

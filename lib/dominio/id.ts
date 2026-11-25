@@ -15,6 +15,7 @@ export type PrefixoId =
   | 'rec'
   | 'tnt'
   | 'aud'
+  | 'lim'
   | 'led'
   | 'doc'
   | 'eml';
