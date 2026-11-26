@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { AlertTriangle, ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { dataBR } from '@/lib/dominio/formato';
-import { eFechado, type EtapaCrm } from '@/lib/dominio/lead-status';
+import { STATUS_LEAD, eFechado, etapaCrm, type EtapaCrm } from '@/lib/dominio/lead-status';
 import type { ColunaDoFunil, FunilDoCrm } from '@/lib/crm/funil';
 
 /**
@@ -42,11 +42,20 @@ function urlDaEtapa(fila: string, etapa: EtapaCrm): string {
   return `${fila}?recorte=todos&etapa=${etapa}`;
 }
 
-/** Etapas de desfecho: o negócio não está mais andando. */
+/**
+ * Etapas de desfecho: o negócio não está mais andando.
+ *
+ * Derivada do mapa, inclusive na etapa vazia — e etapa vazia é o caso comum
+ * numa base nova. A lista escrita à mão que estava aqui poria um status de
+ * desfecho novo, enquanto sem nenhum cadastro, no grupo "Em aberto", e o
+ * contaria no resumo de fila sem dono. É a divergência que D-006 evita.
+ */
 function etapaFechada(coluna: ColunaDoFunil): boolean {
-  return coluna.status.length > 0
-    ? coluna.status.every((s) => eFechado(s.status))
-    : coluna.etapa === 'GANHO' || coluna.etapa === 'PERDIDO' || coluna.etapa === 'ARQUIVADO';
+  const statusDaEtapa =
+    coluna.status.length > 0
+      ? coluna.status.map((s) => s.status)
+      : STATUS_LEAD.filter((s) => etapaCrm(s) === coluna.etapa);
+  return statusDaEtapa.length > 0 && statusDaEtapa.every((s) => eFechado(s));
 }
 
 function LinhaDaEtapa({

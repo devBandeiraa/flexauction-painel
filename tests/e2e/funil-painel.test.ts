@@ -283,6 +283,38 @@ describe('proteção das ações do funil', () => {
     assert.equal(leadNoBanco(leadId).status, 'EM_ANALISE');
   });
 
+  test('papel que lê o CRM mas não edita não move etapa nem grava previsão', async () => {
+    const { leadId } = empresaComLead('alfa');
+    const db = banco();
+    // Papel com `lead.ler` e **sem** `lead.editar`. O teste acima, com
+    // Suporte, não tem nenhuma das duas: ele passaria mesmo que a borda
+    // conferisse só `lead.ler` — conferido apagando a segunda metade da
+    // condição em `borda-painel.ts`, e os 22 testes seguiam verdes.
+    db.run(
+      `INSERT INTO roles (id, chave, nome, escopo, descricao)
+       VALUES ('rol_leitura', 'LEITURA_CRM', 'Leitura do CRM', 'FLEX', 'Lê a fila, não decide.')`,
+    );
+    db.run(
+      `INSERT INTO role_permissions (role_id, permission_id)
+       VALUES ('rol_leitura', 'per_lead_ler')`,
+    );
+    const leitor = operador('lara', 'rol_leitura');
+
+    const moveu = await acionar(acoes.moverEtapaDoInteressado, leitor, {
+      [CAMPO_FUNIL.lead]: leadId,
+      [CAMPO_FUNIL.destino]: 'QUALIFICADO',
+    });
+    assert.match(String(moveu.erro), /permiss[ãa]o/i);
+    assert.equal(leadNoBanco(leadId).status, 'EM_ANALISE');
+
+    const previu = await acionar(acoes.definirPrevisaoDoInteressado, leitor, {
+      [CAMPO_FUNIL.lead]: leadId,
+      [CAMPO_FUNIL.previsao]: emDias(30),
+    });
+    assert.match(String(previu.erro), /permiss[ãa]o/i);
+    assert.equal(leadNoBanco(leadId).previsao_fechamento_em, null);
+  });
+
   test('id de lead inventado no corpo não vira cadastro novo nem erro cru', async () => {
     const op = operador('ana');
 

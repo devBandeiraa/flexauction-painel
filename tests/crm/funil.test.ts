@@ -930,6 +930,23 @@ describe('funilDoCrm', () => {
     assert.equal(funil.colunas.find((c) => c.etapa === 'GANHO')?.previsaoVencida, 0);
   });
 
+  test('etapa fechada também não anuncia próxima previsão', () => {
+    const { db } = cenarioDuasEmpresas();
+    const ctx = comercial(db);
+    // Mover de etapa preserva a previsão de propósito, então lead ganho ou
+    // perdido continua com data gravada. Anunciar "próxima previsão" num
+    // negócio já decidido é afirmar um fechamento que não vai acontecer.
+    inserirLead(db, 'lead_c15', undefined, 'GANHO', { previsao: '2027-03-01' });
+    inserirLead(db, 'lead_c16', undefined, 'PERDIDO', {
+      previsao: '2027-04-01',
+      motivoPerdaId: 'mpd_preco',
+    });
+
+    const funil = funilDoCrm(db, ctx, T0);
+    assert.equal(funil.colunas.find((c) => c.etapa === 'GANHO')?.proximaPrevisao, null);
+    assert.equal(funil.colunas.find((c) => c.etapa === 'PERDIDO')?.proximaPrevisao, null);
+  });
+
   test('semResponsavel conta o que ninguém pegou, e para de contar quando pega', () => {
     const { db } = cenarioDuasEmpresas();
     const ctx = comercial(db);

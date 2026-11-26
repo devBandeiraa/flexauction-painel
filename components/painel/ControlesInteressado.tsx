@@ -26,6 +26,7 @@ import {
 import {
   eFechado,
   entraNoFunil,
+  exigeMotivoDePerda,
   rotuloInterno,
   rotuloPublico,
   transicoesValidas,
@@ -103,7 +104,13 @@ function useControle(acao: AcaoControle, tokenCsrf: string, leadId: string) {
       const resposta = await acao(estado, dados);
       setEstado(resposta ?? { salvo: true, tentativa: Date.now() });
       setEnviando(false);
-      if (!resposta || resposta.salvo) roteador.refresh();
+      // Relê também quando o servidor **recusa**, e não só quando grava.
+      // Recusa costuma ser sinal de que a tela está velha: a etapa mudou em
+      // outra aba, o cadastro saiu do alcance, ou a página atravessou a
+      // meia-noite e o piso do campo de previsão ficou no dia anterior — e aí
+      // o campo deixa escolher uma data que o servidor recusa como passada. A
+      // releitura devolve o estado do servidor; o aviso de erro fica.
+      roteador.refresh();
     } catch {
       setEstado({
         erro:
@@ -188,8 +195,17 @@ function Fechado({ children }: { children: React.ReactNode }) {
  * recusa no servidor a última data que o campo deixou escolher.
  */
 function somarAnos(iso: string, anos: number): string {
-  const [ano, resto] = [iso.slice(0, 4), iso.slice(4)];
-  return `${String(Number(ano) + anos).padStart(4, '0')}${resto}`;
+  const ano = Number(iso.slice(0, 4)) + anos;
+  const mes = iso.slice(5, 7);
+  const dia = iso.slice(8, 10);
+  // 29 de fevereiro + 3 anos não existe. Sem recuar para o dia 28, o atributo
+  // `max` fica com uma data inválida, que o navegador **descarta** — e naquele
+  // dia o teto some do campo. Recuar é o mesmo que o servidor faz com
+  // `setUTCFullYear`, que rola para 1º de março; um dia a menos no campo é o
+  // lado seguro, porque o servidor ainda aceita.
+  const bissexto = (ano % 4 === 0 && ano % 100 !== 0) || ano % 400 === 0;
+  const diaFinal = mes === '02' && dia === '29' && !bissexto ? '28' : dia;
+  return `${String(ano).padStart(4, '0')}-${mes}-${diaFinal}`;
 }
 
 /**
@@ -241,7 +257,17 @@ function ControleEtapa({
 
   const noFunil = entraNoFunil(ficha.status);
   const destinos = transicoesValidas(ficha.status).filter((s) => entraNoFunil(s));
-  const pedeMotivo = destino === 'PERDIDO';
+  // Do mapa, e não de uma comparação escrita à mão: é o segundo lugar onde a
+  // regra moraria, e é exatamente isso que D-006 existe para impedir. Com a
+  // comparação literal, um status novo que exigisse motivo não montaria o
+  // bloco, o servidor recusaria por `motivo_perda_ausente` e a mensagem cairia
+  // num campo que não está na tela — botão que falha sem erro visível.
+  const pedeMotivo = exigeMotivoDePerda(destino);
+  // Sair de `PERDIDO` apaga motivo e detalhe (D-117), e isso precisa estar
+  // dito antes do clique: o bloco some da ficha e, sem aviso, parece perda de
+  // dado.
+  const vaiApagarMotivo =
+    ficha.motivoPerda !== null && exigeMotivoDePerda(ficha.status) && !pedeMotivo;
   const motivoEscolhido = motivosDePerda.find((m) => m.id === motivoId) ?? null;
 
   function corpo() {
@@ -348,6 +374,16 @@ function ControleEtapa({
               erro={estado.campos?.[CAMPO_FUNIL.motivoPerdaDetalhe] ?? null}
             />
           </div>
+        ) : null}
+
+        {/* Consequência dita antes do clique, e não depois: o motivo some do
+            cadastro quando ele sai de Perdido, e sem este aviso o bloco
+            "Perdido por…" simplesmente desaparece da ficha. */}
+        {vaiApagarMotivo ? (
+          <p className="text-xs leading-relaxed text-ink-soft">
+            Reabrir apaga o motivo de perda registrado neste cadastro. Ele continua legível na
+            trilha de auditoria.
+          </p>
         ) : null}
 
         {estado.campos?.[CAMPO_FUNIL.destino] ? (

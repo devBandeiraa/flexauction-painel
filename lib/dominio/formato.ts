@@ -36,8 +36,35 @@ const DATA_CIVIL = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export function dataBR(iso: string): string {
   const civil = DATA_CIVIL.exec(iso);
-  if (civil) return `${civil[3]}/${civil[2]}/${civil[1]}`;
-  return DATA.format(new Date(iso));
+  // O formato casar não basta: `2026-13-45` casa, e trocar a ordem imprimiria
+  // "45/13/2026" com cara de dado legítimo. Antes deste atalho, `Intl` devolvia
+  // "Invalid Date", que pelo menos é visivelmente errado. Dia e mês
+  // impossíveis caem no caminho de instante, que continua recusando.
+  if (civil) {
+    // Data civil malformada **não** cai no caminho de instante: lá
+    // `new Date('2026-02-31')` rola para 3 de março e a tela imprimiria uma
+    // data plausível no lugar de uma impossível.
+    return dataExiste(civil[1]!, civil[2]!, civil[3]!)
+      ? `${civil[3]}/${civil[2]}/${civil[1]}`
+      : '—';
+  }
+  const momento = new Date(iso);
+  // Valor que não é data nenhuma vira travessão, e não exceção: `Intl.format`
+  // levanta `RangeError` em data inválida, e uma linha estranha no banco
+  // derrubaria a tela inteira. Mesma divisão de `funilDoCrm` — a leitura não é
+  // lugar de descobrir dado corrompido; quem recusa é a escrita.
+  if (Number.isNaN(momento.getTime())) return '—';
+  return DATA.format(momento);
+}
+
+/** O dia existe neste mês deste ano? Pega 31 de fevereiro e mês 13. */
+function dataExiste(ano: string, mes: string, dia: string): boolean {
+  const momento = new Date(`${ano}-${mes}-${dia}T12:00:00.000Z`);
+  if (Number.isNaN(momento.getTime())) return false;
+  // `new Date('2026-02-31')` não levanta: ele rola para 3 de março. A
+  // conferência é comparar a data de volta com o que foi escrito — a mesma de
+  // `aferirPrevisao`, em `lib/crm/funil.ts`.
+  return momento.toISOString().slice(0, 10) === `${ano}-${mes}-${dia}`;
 }
 
 /** `25/11/2026 às 17:45` */

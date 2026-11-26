@@ -27,6 +27,19 @@ describe('data e hora', () => {
     assert.equal(dataBR('2026-11-26'), '26/11/2026');
     assert.equal(dataBR('2027-01-01'), '01/01/2027');
     assert.equal(dataBR('2026-03-01'), '01/03/2026');
+    assert.equal(dataBR('2028-02-29'), '29/02/2028');
+  });
+
+  test('data civil impossível não vira texto de aparência legítima', () => {
+    // O formato casar não basta: trocar a ordem imprimiria "45/13/2026" com
+    // cara de dado. O caminho de instante recusa, e "Invalid Date" pelo menos
+    // é visivelmente errado.
+    // Dia que não existe vira travessão — e não exceção, que derrubaria a
+    // tela inteira por causa de uma linha estranha.
+    assert.equal(dataBR('2026-13-45'), '—');
+    assert.equal(dataBR('2026-02-31'), '—');
+    assert.equal(dataBR('2027-02-29'), '—');
+    assert.equal(dataBR('isto não é data'), '—');
   });
 });
 

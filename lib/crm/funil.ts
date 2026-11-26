@@ -571,12 +571,18 @@ export function funilDoCrm(db: Banco, ctx: Contexto, agora = new Date()): FunilD
       // Etapa fechada não tem previsão vencida: a data ficou para trás porque o
       // negócio acabou, e marcá-la em vermelho mandaria a equipe cobrar o que
       // já foi decidido.
-      if (!eFechado(status)) coluna.previsaoVencida += bruto.previsao_vencida;
-      if (
-        bruto.proxima_previsao &&
-        (coluna.proximaPrevisao === null || bruto.proxima_previsao < coluna.proximaPrevisao)
-      ) {
-        coluna.proximaPrevisao = bruto.proxima_previsao;
+      // Pela mesma razão, etapa fechada também não tem *próxima* previsão: a
+      // data continua gravada (sair de uma etapa não apaga previsão), mas
+      // anunciar "próxima previsão" num negócio já ganho ou perdido é afirmar
+      // um fechamento que não vai acontecer.
+      if (!eFechado(status)) {
+        coluna.previsaoVencida += bruto.previsao_vencida;
+        if (
+          bruto.proxima_previsao &&
+          (coluna.proximaPrevisao === null || bruto.proxima_previsao < coluna.proximaPrevisao)
+        ) {
+          coluna.proximaPrevisao = bruto.proxima_previsao;
+        }
       }
       coluna.status.push({ status, rotulo: rotuloInterno(status), total: bruto.total });
     }
