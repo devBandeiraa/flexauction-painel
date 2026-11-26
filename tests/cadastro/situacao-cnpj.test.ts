@@ -108,7 +108,7 @@ function trilha() {
     valor_novo: string | null;
     ator_tipo: string;
     detalhe: string | null;
-  }>('SELECT * FROM audit_log WHERE acao = ? ORDER BY campo', [ACAO_SITUACAO]);
+  }>('SELECT * FROM audit_log WHERE acao = ? ORDER BY ocorrido_em, campo', [ACAO_SITUACAO]);
 }
 
 beforeEach(() => {
@@ -164,9 +164,25 @@ describe('o caminho que faltava', () => {
 });
 
 describe('o adaptador dev não finge consulta', () => {
-  test('situação continua NAO_CONSULTADA e sem data', async () => {
+  test('situação continua NAO_CONSULTADA e sem data, e nada é gravado', async () => {
+    const antes = db.one<{ atualizado_em: string }>(
+      'SELECT atualizado_em FROM leads WHERE id = ?',
+      [lead.leadId],
+    )!.atualizado_em;
+
     const r = await atualizarSituacaoCadastral(db, { ...lead, origem: ORIGEM, agora: T0 });
     assert.equal(r.consulta?.consultaReal, false);
+    // `gravou: false` e nenhum UPDATE: antes havia um UPDATE inócuo que mexia
+    // em `atualizado_em` sem mudar nada e devolvia `true` ao chamador,
+    // contradizendo o "nada visível muda" do próprio módulo.
+    assert.equal(r.gravou, false);
+    assert.equal(
+      db.one<{ atualizado_em: string }>('SELECT atualizado_em FROM leads WHERE id = ?', [
+        lead.leadId,
+      ])!.atualizado_em,
+      antes,
+    );
+    assert.equal(trilha().length, 0);
     const situacao = situacaoDoLead(lead.leadId);
     assert.equal(situacao.situacao_cadastral, 'NAO_CONSULTADA');
     assert.equal(
@@ -186,7 +202,43 @@ describe('o adaptador dev não finge consulta', () => {
     assert.equal(situacaoDoLead(lead.leadId).situacao_cadastral, 'ATIVA');
   });
 
-  test('repetir a mesma consulta real não gera trilha nova', async () => {
+  test('reconsulta que confirma a mesma situação atualiza a data', async () => {
+    // A ficha do interessado mostra "Ativa · em <data>". Congelar a data na
+    // primeira consulta faria a equipe comercial ler uma verificação antiga
+    // como se fosse a última.
+    definirPortaCadastroEmpresa(portaReal('ATIVA'));
+    await atualizarSituacaoCadastral(db, { ...lead, origem: ORIGEM, agora: T0 });
+    const primeira = situacaoDoLead(lead.leadId).situacao_consultada_em;
+    assert.ok(primeira);
+    const linhasAntes = trilha().length;
+
+    const depois = new Date('2026-12-01T09:00:00.000Z');
+    definirPortaCadastroEmpresa({
+      adaptador: 'fornecedor-de-teste',
+      realizaOperacaoReal: true,
+      consultar: () =>
+        Promise.resolve({
+          situacao: 'ATIVA',
+          consultadoEm: depois.toISOString(),
+          adaptador: 'fornecedor-de-teste',
+          consultaReal: true,
+        }),
+    });
+    const r = await atualizarSituacaoCadastral(db, { ...lead, origem: ORIGEM, agora: depois });
+
+    assert.equal(r.gravou, true);
+    const situacao = situacaoDoLead(lead.leadId);
+    assert.equal(situacao.situacao_cadastral, 'ATIVA');
+    assert.equal(situacao.situacao_consultada_em, depois.toISOString());
+    // E a trilha registra só o que mudou: uma linha a mais, da data.
+    const novas = trilha().slice(linhasAntes);
+    assert.deepEqual(
+      novas.map((l) => l.campo),
+      ['situacao_consultada_em'],
+    );
+  });
+
+  test('repetir a consulta com a mesma resposta não gera trilha nova', async () => {
     definirPortaCadastroEmpresa(portaReal('ATIVA'));
     await atualizarSituacaoCadastral(db, { ...lead, origem: ORIGEM, agora: T0 });
     const antes = trilha().length;

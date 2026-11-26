@@ -52,8 +52,9 @@ import { exigirPermissao } from '../auth/rbac.ts';
 import { pode } from '../auth/rbac.ts';
 import { registrarAlteracao, registrarEvento, type Ator, type Origem } from '../auditoria.ts';
 import {
-  DECISOES_DOCUMENTO,
+  eDecisaoDocumento,
   arquivoLiberavel,
+  satisfazExigencia,
   statusDoDocumento,
   type DecisaoDocumento,
   type StatusAntivirus,
@@ -63,10 +64,11 @@ import { LIMITE_DESCRICAO, LIMITE_NOTA_INTERNA } from '../dominio/pendencias.ts'
 import type { StatusLead } from '../dominio/lead-status.ts';
 import {
   pendenciasVivas,
+  reabrirComplementacao,
   resolverComplementacao,
   solicitarComplementacao,
 } from '../cadastro/complementacao.ts';
-import type { VersaoDocumento } from './upload.ts';
+import { documentosDaOrganizacao, type VersaoDocumento } from './upload.ts';
 
 /** Verbos da trilha, no padrão `entidade.acao` da auditoria. */
 export const ACAO_ANALISE = {
@@ -105,6 +107,7 @@ export type EntradaAnalise = {
 
 export type MotivoRecusaAnalise =
   | 'versao_inexistente'
+  | 'documento_excluido'
   | 'versao_superada'
   | 'decisao_invalida'
   | 'motivo_ausente'
@@ -113,12 +116,17 @@ export type MotivoRecusaAnalise =
   | 'nota_longa'
   | 'arquivo_nao_liberavel';
 
-/** Por que o efeito no lead não aconteceu. `null` quando aconteceu. */
+/**
+ * Por que o efeito no lead não aconteceu. `null` quando aconteceu.
+ *
+ * Não há variante para "documento sem lead": ali não há efeito a dispensar, e
+ * anunciar um motivo faria a tela escrever um ramo que nunca renderiza.
+ */
 export type MotivoPendenciaDispensada =
-  | 'sem_lead'
   | 'sem_permissao'
   | 'pendencia_ja_aberta'
-  | 'lead_nao_aceita';
+  | 'lead_nao_aceita'
+  | 'outro_dossie_do_tipo_pendente';
 
 export type ResultadoAnalise =
   | {
@@ -144,6 +152,9 @@ export type ResultadoAnalise =
 
 export const MENSAGEM_RECUSA_ANALISE: Record<MotivoRecusaAnalise, string> = {
   versao_inexistente: 'Não encontramos este arquivo.',
+  documento_excluido:
+    'Este documento foi excluído do cadastro, então não há mais o que decidir sobre ele. ' +
+    'O arquivo e a decisão que ele teve continuam na trilha de auditoria.',
   versao_superada:
     'Este arquivo foi substituído por uma versão mais nova. Analise a versão atual: ' +
     'a decisão sobre uma versão antiga é o histórico dela.',
@@ -161,10 +172,6 @@ function limpar(valor: string | null | undefined): string | null {
   if (typeof valor !== 'string') return null;
   const texto = valor.trim();
   return texto === '' ? null : texto;
-}
-
-function eDecisao(valor: unknown): valor is DecisaoDocumento {
-  return typeof valor === 'string' && (DECISOES_DOCUMENTO as readonly string[]).includes(valor);
 }
 
 type LinhaDossie = {
@@ -194,10 +201,15 @@ export async function analisarDocumento(
   const iso = agora.toISOString();
   const repo = repositorio(db, ctx);
 
-  if (!eDecisao(entrada.decisao)) {
+  if (!eDecisaoDocumento(entrada.decisao)) {
     return { ok: false, motivo: 'decisao_invalida', campo: 'decisao' };
   }
 
+  // `undefined` é campo ausente e preserva a nota; `null` ou vazio é campo
+  // enviado em branco e **apaga**. Sem essa distinção uma nota com dado
+  // pessoal não teria remoção pela aplicação, e esta é a única função que
+  // escreve a coluna — colidiria com a retenção e o descarte da seção 8.
+  const notaEnviada = entrada.notaInterna !== undefined;
   const notaInterna = limpar(entrada.notaInterna);
   if (notaInterna && notaInterna.length > LIMITE_NOTA_INTERNA) {
     return { ok: false, motivo: 'nota_longa', campo: 'nota' };
@@ -229,13 +241,15 @@ export async function analisarDocumento(
     motivo = texto;
   }
 
+  // `repo.um` acrescenta `excluido_em IS NULL`, então dossiê excluído
+  // logicamente cai aqui — e é um caso rotineiro, não impossível: a versão
+  // continua existindo e o dossiê não. Motivo próprio, porque "não
+  // encontramos este arquivo" mandaria a equipe procurar o que não se perdeu.
   const dossie = repo.um<LinhaDossie>('documentos', versao.documento_id, {
     colunas: ['id', 'lead_id', 'tipo_documento_id', 'titulo'],
     organizacao,
   });
-  // Dossiê sem linha não acontece (a chave estrangeira é obrigatória), mas se
-  // acontecesse a decisão não teria a que se referir.
-  if (!dossie) return { ok: false, motivo: 'versao_inexistente' };
+  if (!dossie) return { ok: false, motivo: 'documento_excluido' };
 
   const tipo = db.one<{ chave: string; nome: string }>(
     'SELECT chave, nome FROM tipos_documento WHERE id = ?',
@@ -250,7 +264,7 @@ export async function analisarDocumento(
   const depois = {
     decisao: entrada.decisao,
     motivo,
-    nota_interna: notaInterna ?? versao.nota_interna,
+    nota_interna: notaEnviada ? notaInterna : versao.nota_interna,
   };
   const alterou = Object.keys(depois).some(
     (k) =>
@@ -342,6 +356,23 @@ type EntradaEfeito = {
   versaoId: string;
 };
 
+/**
+ * Existe outro dossiê do mesmo tipo, no mesmo cadastro, que ainda não cumpre a
+ * exigência?
+ *
+ * Só `APROVADO` cumpre (`satisfazExigencia`). O dossiê que acabou de ser
+ * aprovado já está gravado quando esta função roda, então ele próprio sai da
+ * conta naturalmente.
+ */
+function outroDossieDoTipoPendente(db: Banco, ctx: Contexto, entrada: EntradaEfeito): boolean {
+  return documentosDaOrganizacao(db, ctx, { organizacao: entrada.organizacao }).some(
+    ({ documento, status }) =>
+      documento.tipo_documento_id === entrada.dossie.tipo_documento_id &&
+      documento.lead_id === entrada.dossie.lead_id &&
+      !satisfazExigencia(status),
+  );
+}
+
 type Efeito = {
   pendenciaId: string | null;
   pendenciasResolvidas: number;
@@ -420,6 +451,18 @@ async function refletirNoLead(
 
   if (entrada.decisao === 'APROVADO') {
     if (doDocumento.length === 0) return SEM_EFEITO;
+
+    // A pendência referencia o **tipo**, não o dossiê (`lead_pendencias` não
+    // tem `documento_id`), e dois tipos do catálogo admitem vários dossiês
+    // (`PROCURACAO` e `OUTROS`). Aprovar "Procuração — João" não pode encerrar
+    // o pedido que "Procuração — Maria" continua devendo: o lead voltaria para
+    // análise com documentação recusada e ninguém saberia.
+    if (outroDossieDoTipoPendente(db, ctx, entrada)) {
+      return dispensar(db, entrada, contexto, agora, 'outro_dossie_do_tipo_pendente', {
+        pendenciaId: doDocumento[0]!.id,
+      });
+    }
+
     let statusLead: StatusLead | null = null;
     let resolvidas = 0;
     for (const pendencia of doDocumento) {
@@ -429,7 +472,10 @@ async function refletirNoLead(
         {
           pendenciaId: pendencia.id,
           organizacao: entrada.organizacao,
-          notaInterna: entrada.notaInterna,
+          // A nota da análise **não** vira nota da pendência: `encerrar`
+          // substituiria a nota escrita na abertura e a trilha da pendência não
+          // guarda valor anterior de nota. A observação do analista já mora em
+          // `documento_versoes.nota_interna`, com valor anterior e novo.
         },
         { ator: contexto.ator, origem: contexto.origem, agora },
       );
@@ -442,16 +488,36 @@ async function refletirNoLead(
   }
 
   // Recusa e pedido de reenvio: uma pendência por documento, não uma por
-  // decisão. Recusar duas vezes o mesmo documento não empilha dois pedidos na
-  // Central — o motivo novo já aparece no próprio documento, que é onde o
-  // interessado olha para saber o que corrigir.
-  if (doDocumento.length > 0) {
+  // decisão (D-130). Recusar duas vezes o mesmo documento não empilha dois
+  // pedidos na Central — o motivo novo já aparece no próprio documento, que é
+  // onde o interessado olha para saber o que corrigir.
+  const aberta = doDocumento[0];
+  if (aberta) {
+    // Exceção: pendência que o interessado já respondeu volta a `ABERTA` com o
+    // texto novo. Deixá-la em `RESPONDIDA` diria a ele "recebemos a sua
+    // resposta e vamos conferir" depois de a conferência ter acontecido e
+    // recusado — e o motivo novo nunca chegaria ao texto que ele lê.
+    if (aberta.status === 'RESPONDIDA') {
+      const reaberta = reabrirComplementacao(
+        db,
+        ctx,
+        {
+          pendenciaId: aberta.id,
+          organizacao: entrada.organizacao,
+          descricao: entrada.motivo ?? '',
+          notaInterna: entrada.notaInterna,
+        },
+        { ator: contexto.ator, origem: contexto.origem, agora },
+      );
+      if (reaberta.ok) {
+        return { ...SEM_EFEITO, pendenciaId: aberta.id, statusLead: reaberta.statusLead };
+      }
+    }
     return dispensar(db, entrada, contexto, agora, 'pendencia_ja_aberta', {
-      pendenciaId: doDocumento[0]!.id,
+      pendenciaId: aberta.id,
     });
   }
 
-  const nome = entrada.nomeTipo ?? 'documento';
   const r = await solicitarComplementacao(
     db,
     ctx,
@@ -460,10 +526,11 @@ async function refletirNoLead(
       organizacao: entrada.organizacao,
       tipo: 'DOCUMENTO',
       referencia: entrada.chaveTipo,
-      // O texto que o interessado lê é o motivo escrito pela equipe, com o
-      // nome do documento na frente para que o pedido faça sentido sozinho no
-      // e-mail, longe da tela onde ele foi escrito.
-      descricao: `${nome}: ${entrada.motivo ?? ''}`.slice(0, LIMITE_DESCRICAO.maximo),
+      // O texto que o interessado lê é o motivo escrito pela equipe, sem
+      // prefixo com o nome do documento: `complementacoesVisiveis` já devolve
+      // `documentoPedido` a partir da referência, e o prefixo só servia para
+      // empurrar o fim de um motivo longo fora do limite da descrição.
+      descricao: entrada.motivo ?? '',
       notaInterna: entrada.notaInterna,
       prazoEm: entrada.prazoEm,
     },

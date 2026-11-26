@@ -44,6 +44,7 @@ const { documentoLegal } = await import('../../lib/dominio/legal.ts');
 const { rotacionarCsrfParaSessao } = await import('../../lib/auth/servidor.ts');
 const { ROTA_ARQUIVO } = await import('../../lib/documentos/acesso.ts');
 const acoes = await import('../../app/central/cadastro/documentos/acoes.ts');
+const { analisarDocumento } = await import('../../lib/documentos/analise.ts');
 const rota = await import('../../app/central/arquivo/route.ts');
 
 definirEscritor(() => {});
@@ -265,6 +266,80 @@ describe('envio do documento pela Server Action', () => {
       db.one<{ t: number }>("SELECT COUNT(*) AS t FROM audit_log WHERE acao = 'documento.enviado'")
         ?.t,
       1,
+    );
+  });
+
+  test('reenvio de documento recusado responde ao pedido que a recusa abriu', async () => {
+    // Antes, o reenvio deixava o documento em "Em análise" e a pendência em
+    // ABERTA: a Central pedia ao interessado que anexasse o arquivo que ele
+    // acabara de anexar, e o prazo podia vencer sobre pedido já atendido.
+    const conta = abrirConta('alfa', '11.222.333/0001-81');
+    await enviarArquivo(conta, 'CARTAO_CNPJ', { nome: 'v1.pdf' });
+
+    const db = banco();
+    // Analista da Flex: papel comercial, que é quem a seção 6.6 dá
+    // `documento.analisar` e `lead.editar`.
+    db.run(
+      `INSERT INTO users (id, escopo, nome, email, senha_hash, criado_em, atualizado_em)
+       VALUES ('usr_flex_analise', 'FLEX', 'Analista', 'flex@flex.test', 'h', ?, ?)`,
+      [T0.toISOString(), T0.toISOString()],
+    );
+    db.run(
+      `INSERT INTO memberships (id, user_id, organization_id, role_id, principal, criado_em, atualizado_em)
+       VALUES ('mem_flex_analise', 'usr_flex_analise', NULL, 'rol_comercial', 1, ?, ?)`,
+      [T0.toISOString(), T0.toISOString()],
+    );
+    const { sessao } = criarSessao(
+      db,
+      { userId: 'usr_flex_analise', escopo: 'FLEX', organizationId: null },
+      T0,
+    );
+    const ctxFlex = contextoDaSessao(db, sessao);
+    // Cadastro enviado: antes do envio não há análise, e o que falta aparece
+    // como pendência do próprio cadastro, não como pedido da equipe.
+    db.run(
+      `UPDATE leads SET status = 'ENVIADO', status_em = ?, enviado_em = ?, protocolo = 'FX-E2E'
+        WHERE id = ?`,
+      [T0.toISOString(), T0.toISOString(), conta.leadId],
+    );
+    const versao = db.one<{ id: string }>(
+      'SELECT id FROM documento_versoes WHERE atual = 1',
+    )!;
+    const decisao = await analisarDocumento(
+      db,
+      ctxFlex,
+      {
+        versaoId: versao.id,
+        organizacao: conta.orgId,
+        decisao: 'RECUSADO',
+        motivo: 'A imagem está ilegível na linha do CNPJ. Envie outra cópia.',
+      },
+      {
+        ator: { tipo: 'USUARIO', userId: 'usr_flex_analise', email: 'flex@flex.test', nome: 'Flex' },
+        origem: { area: 'PAINEL', ip: '198.51.100.9', userAgent: 'teste' },
+        agora: T0,
+      },
+    );
+    assert.equal(decisao.ok && decisao.pendenciaId !== null, true);
+    assert.equal(
+      db.one<{ status: string }>('SELECT status FROM lead_pendencias')!.status,
+      'ABERTA',
+    );
+
+    // O interessado reenvia pela Central, pela ação de verdade.
+    comoConta(conta);
+    const estado = await enviarArquivo(conta, 'CARTAO_CNPJ', { nome: 'v2.pdf' });
+    assert.equal(estado.erro, undefined);
+
+    assert.equal(
+      db.one<{ status: string }>('SELECT status FROM lead_pendencias')!.status,
+      'RESPONDIDA',
+      'a bola passou a ser da Flex',
+    );
+    assert.equal(
+      db.one<{ t: number }>('SELECT COUNT(*) AS t FROM lead_pendencias')!.t,
+      1,
+      'e nenhuma pendência nova foi criada',
     );
   });
 

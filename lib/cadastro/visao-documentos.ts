@@ -30,6 +30,7 @@ import {
   obrigatoriedadeConhecida,
   rotuloPublicoDocumento,
   satisfazExigencia,
+  decisaoDoBanco,
   statusDoDocumento,
   varreduraInconclusiva,
   EXTENSOES_POR_MIME,
@@ -154,7 +155,7 @@ export function formatosLegiveis(mimes: readonly string[]): string {
 }
 
 function versaoNaTela(versao: VersaoDocumento): VersaoNaTela {
-  const status = statusDoDocumento({ decisao: versao.decisao as never });
+  const status = statusDoDocumento({ decisao: decisaoDoBanco(versao.decisao) });
   const antivirus = versao.antivirus_status as StatusAntivirus;
   return {
     id: versao.id,

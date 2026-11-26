@@ -67,6 +67,14 @@ type LinhaSituacao = {
  * registra o ator `SISTEMA`, porque ninguém pediu esta consulta — ela é
  * consequência automática de o cadastro ter nascido, e atribuí-la à pessoa que
  * criou a conta diria que ela consultou a Receita.
+ *
+ * **Só para rotina interna.** Esta função não tem guarda de permissão, porque
+ * não há usuário pedindo nada: `contextoDoSistema` existe exatamente para isso.
+ * Por isso `leadId` e `organizationId` precisam vir de valor resolvido no
+ * servidor — como `criarContaRepresentante` os devolve. Chamador que os
+ * repassasse direto da requisição transformaria isto em travessia de tenant sem
+ * autorização; o filtro do repositório ainda casaria os dois, mas a conferência
+ * de quem pode pedir não existiria.
  */
 export async function atualizarSituacaoCadastral(
   db: Banco,
@@ -107,17 +115,24 @@ export async function atualizarSituacaoCadastral(
   if (!consulta.consultaReal && atual.situacao_cadastral !== 'NAO_CONSULTADA') {
     return { gravou: false, consulta };
   }
-  if (
-    atual.situacao_cadastral === consulta.situacao &&
-    atual.situacao_consultada_em !== null
-  ) {
-    return { gravou: false, consulta };
-  }
 
   const iso = agora.toISOString();
   // `consultadoEm` só é gravado quando houve consulta de verdade: data de
   // consulta num `NAO_CONSULTADA` afirmaria que alguém olhou e não achou nada.
   const consultadoEm = consulta.consultaReal ? consulta.consultadoEm : null;
+
+  // A comparação é do estado-alvo **inteiro**, e não só da situação. Com isso
+  // duas coisas ficam certas de uma vez: reconsulta que confirma a mesma
+  // situação atualiza a data (a ficha mostra "Ativa · em <data>", e congelar a
+  // data faria a equipe ler uma verificação antiga como se fosse a última); e
+  // lead novo com o adaptador `dev` não leva UPDATE inócuo, que mexia em
+  // `atualizado_em` sem gravar nada e devolvia `gravou: true` ao chamador.
+  if (
+    atual.situacao_cadastral === consulta.situacao &&
+    atual.situacao_consultada_em === consultadoEm
+  ) {
+    return { gravou: false, consulta };
+  }
 
   repo.atualizar(
     'leads',

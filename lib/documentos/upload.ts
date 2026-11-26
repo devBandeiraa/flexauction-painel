@@ -38,7 +38,7 @@ import {
   type PortaArmazenamento,
 } from '../integracoes/armazenamento/index.ts';
 import { portaAntivirus, type PortaAntivirus } from '../integracoes/antivirus/index.ts';
-import { statusDoDocumento, type StatusDocumento } from '../dominio/documentos.ts';
+import { decisaoDoBanco, statusDoDocumento, type StatusDocumento } from '../dominio/documentos.ts';
 import {
   validarArquivo,
   mensagemRecusaArquivo,
@@ -183,7 +183,7 @@ export function documentosDaOrganizacao(
       documento,
       versaoAtual,
       status: statusDoDocumento(
-        versaoAtual ? { decisao: versaoAtual.decisao as never } : null,
+        versaoAtual ? { decisao: decisaoDoBanco(versaoAtual.decisao) } : null,
       ),
     };
   });

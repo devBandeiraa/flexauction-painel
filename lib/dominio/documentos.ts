@@ -228,3 +228,29 @@ export function arquivoLiberavel(status: StatusAntivirus): boolean {
 export function varreduraInconclusiva(status: StatusAntivirus): boolean {
   return status === 'ERRO' || status === 'NAO_VERIFICADO';
 }
+
+/**
+ * Guardas de valor vindo do banco ou da requisição.
+ *
+ * Existem aqui, e não em cada módulo que precisa, pelo mesmo motivo que
+ * `eStatusLead` e `eStatusPendencia` existem nos seus domínios: a lista de
+ * valores válidos é uma só. Sem elas, cada chamador escrevia o predicado de
+ * novo — ou pior, contornava a falta com `as never`, que é o que
+ * `visao-documentos.ts` fazia ao derivar o estado de uma coluna de texto.
+ */
+export function eDecisaoDocumento(valor: unknown): valor is DecisaoDocumento {
+  return typeof valor === 'string' && (DECISOES_DOCUMENTO as readonly string[]).includes(valor);
+}
+
+export function eStatusDocumento(valor: unknown): valor is StatusDocumento {
+  return typeof valor === 'string' && (STATUS_DOCUMENTO as readonly string[]).includes(valor);
+}
+
+/**
+ * Decisão como o estado do documento a enxerga, a partir de texto do banco.
+ * Valor desconhecido vira `null`, que `statusDoDocumento` lê como `PENDENTE`:
+ * documento com decisão ilegível não pode contar como aprovado.
+ */
+export function decisaoDoBanco(valor: unknown): DecisaoDocumento | null {
+  return eDecisaoDocumento(valor) ? valor : null;
+}

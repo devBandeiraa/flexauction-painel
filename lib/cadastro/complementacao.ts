@@ -32,9 +32,9 @@
  */
 import type { Banco } from '../db/driver.ts';
 import { repositorio } from '../db/repositorio.ts';
-import { escopoDeDados, type Contexto } from '../tenant/contexto.ts';
+import { escopoDeDados, temPermissao, type Contexto } from '../tenant/contexto.ts';
 import { exigirPermissao } from '../auth/rbac.ts';
-import { registrarEvento, type Ator, type Origem } from '../auditoria.ts';
+import { registrarAlteracao, registrarEvento, type Ator, type Origem } from '../auditoria.ts';
 import { log } from '../log.ts';
 import { config } from '../config/ambiente.ts';
 import { novoId } from '../dominio/id.ts';
@@ -903,4 +903,155 @@ export function cancelarComplementacao(
 /** Catálogo de documentos para o seletor de referência do pedido. */
 export function referenciasDeDocumento(db: Banco): Array<{ chave: string; nome: string }> {
   return tiposDeDocumento(db).map((tipo) => ({ chave: tipo.chave, nome: tipo.nome }));
+}
+
+// ---------------------------------------------------------------------------
+// Reabertura
+// ---------------------------------------------------------------------------
+
+/**
+ * A equipe conferiu a resposta e ela não resolveu: o pedido volta a `ABERTA`
+ * com o texto do que ainda falta.
+ *
+ * `lib/dominio/pendencias.ts` já descreve `RESPONDIDA → ABERTA` como "o caso
+ * real de a resposta não resolver", e até a análise documental entrar (tarefa
+ * 3.6) ninguém usava a transição. Sem ela, recusar de novo um documento já
+ * respondido deixava a Central dizendo "recebemos a sua resposta e vamos
+ * conferir" **depois** de a conferência ter recusado — e o motivo novo nunca
+ * chegava ao texto que o interessado lê.
+ *
+ * A descrição é substituída, e a antiga vai para a trilha como valor anterior:
+ * o que a equipe pedia antes é histórico, não o pedido de agora.
+ */
+export function reabrirComplementacao(
+  db: Banco,
+  ctx: Contexto,
+  entrada: {
+    pendenciaId: string;
+    organizacao: string;
+    descricao: string;
+    notaInterna?: string | null;
+  },
+  contexto: ContextoComplementacao,
+): ResultadoEncerramento {
+  exigirPermissao(ctx, PERMISSAO_EQUIPE);
+  const organizacao = escopoDeDados(ctx, entrada.organizacao);
+  const agora = contexto.agora ?? new Date();
+  const iso = agora.toISOString();
+  const repo = repositorio(db, ctx);
+
+  const descricao = limpar(entrada.descricao) ?? '';
+  if (descricao.length < LIMITE_DESCRICAO.minimo) {
+    return { ok: false, motivo: 'descricao_curta' };
+  }
+  if (descricao.length > LIMITE_DESCRICAO.maximo) {
+    return { ok: false, motivo: 'descricao_longa' };
+  }
+  const notaInterna = limpar(entrada.notaInterna);
+  if (notaInterna && notaInterna.length > LIMITE_NOTA_INTERNA) {
+    return { ok: false, motivo: 'nota_longa' };
+  }
+
+  const linha = repo.um<LinhaPendencia>('lead_pendencias', entrada.pendenciaId, { organizacao });
+  if (!linha) return { ok: false, motivo: 'pendencia_inexistente' };
+
+  const status = statusDaLinha(linha);
+  if (!pendenciaViva(status)) return { ok: false, motivo: 'pendencia_encerrada' };
+  // Pedido que nunca foi respondido já está `ABERTA`: reabrir não é o verbo.
+  if (status !== 'RESPONDIDA') return { ok: false, motivo: 'pendencia_encerrada' };
+  exigirTransicaoPendenciaValida(status, 'ABERTA');
+
+  repo.atualizar(
+    'lead_pendencias',
+    linha.id,
+    {
+      status: 'ABERTA',
+      descricao,
+      // A data da resposta é apagada: ela descrevia uma resposta que não
+      // serviu, e mantê-la faria a Central contar os dias do pedido novo a
+      // partir de um fato antigo. Quem respondeu, quando e o quê fica na
+      // trilha, que é onde histórico mora (D-083).
+      respondida_em: null,
+      respondida_por_user_id: null,
+      ...(notaInterna ? { nota_interna: notaInterna } : {}),
+      atualizado_em: iso,
+    },
+    organizacao,
+  );
+
+  const base: Trilha = {
+    ator: contexto.ator,
+    origem: contexto.origem,
+    organizationId: organizacao,
+    entidade: 'lead_pendencias',
+    entidadeId: linha.id,
+  };
+
+  registrarAlteracao(
+    db,
+    {
+      ...base,
+      acao: ACAO_COMPLEMENTACAO.solicitada,
+      antes: { status, descricao: linha.descricao },
+      depois: { status: 'ABERTA', descricao },
+      detalhe: { leadId: linha.lead_id, reaberta: true, notaInterna },
+    },
+    agora,
+  );
+
+  const statusLead = moverStatus(
+    db,
+    ctx,
+    linha.lead_id,
+    STATUS_COM_PENDENCIA,
+    organizacao,
+    base,
+    agora,
+  );
+
+  return { ok: true, pendenciaId: linha.id, status: 'ABERTA', statusLead };
+}
+
+/**
+ * O interessado enviou versão nova de um documento que a equipe havia recusado:
+ * a pendência daquele documento passa a esperar conferência.
+ *
+ * Chamada pela borda do envio (`fluxo-documentos.ts`), e não de dentro de
+ * `enviarDocumento`, por dois motivos: `complementacao.ts` já depende de
+ * `upload.ts` (o catálogo de tipos vem de lá), e a dependência inversa fecharia
+ * um ciclo entre os dois módulos. É o mesmo arranjo de `fluxo-conta.ts`
+ * disparando a consulta de CNPJ.
+ *
+ * Sem isto, o reenvio deixava o documento em "Em análise" e a pendência em
+ * `ABERTA`: a Central pedia ao interessado que anexasse o arquivo que ele
+ * acabara de anexar, e o prazo podia vencer sobre pedido já atendido. A
+ * pendência tinha virado a segunda fonte de verdade de "este documento espera
+ * o cliente", sincronizada em dois dos três eventos — o erro que D-006 evita.
+ *
+ * Nunca lança e nunca desfaz o envio: sem permissão de editar o cadastro, ou
+ * sem pendência daquele documento, devolve `0` e o arquivo continua gravado.
+ */
+export function marcarEnvioComoResposta(
+  db: Banco,
+  ctx: Contexto,
+  entrada: { leadId: string; chaveTipo: string; mensagem?: string | null },
+  contexto: ContextoComplementacao,
+): number {
+  if (!temPermissao(ctx, PERMISSAO_CLIENTE)) return 0;
+
+  const alvo = pendenciasVivas(db, ctx, entrada.leadId).filter(
+    (p) => p.tipo === 'DOCUMENTO' && p.referencia === entrada.chaveTipo && p.status === 'ABERTA',
+  );
+
+  let respondidas = 0;
+  for (const pendencia of alvo) {
+    const r = responderComplementacao(
+      db,
+      ctx,
+      { pendenciaId: pendencia.id, mensagem: entrada.mensagem ?? null },
+      contexto,
+    );
+    if (r.ok) respondidas += 1;
+  }
+  return respondidas;
 }

@@ -28,8 +28,7 @@ import { cenarioDuasEmpresas, ctxComPapel, T0, type Cenario } from '../ajuda/cen
 import type { Banco } from '../../lib/db/driver.ts';
 import type { Contexto } from '../../lib/tenant/contexto.ts';
 import { PermissaoNegadaError } from '../../lib/auth/rbac.ts';
-import { AcessoCruzadoError, SemOrganizacaoError } from '../../lib/tenant/contexto.ts';
-import { ATOR_SISTEMA, ORIGEM_SISTEMA } from '../../lib/auditoria.ts';
+import { SemOrganizacaoError } from '../../lib/tenant/contexto.ts';
 import { definirEscritor } from '../../lib/log.ts';
 import {
   ACAO_ANALISE,
@@ -43,13 +42,29 @@ import { statusDoDocumento } from '../../lib/dominio/documentos.ts';
 import { LIMITE_DESCRICAO, LIMITE_NOTA_INTERNA } from '../../lib/dominio/pendencias.ts';
 import {
   complementacoesVisiveis,
+  pendenciasDoLead,
   pendenciasVivas,
+  responderComplementacao,
 } from '../../lib/cadastro/complementacao.ts';
+import { visaoDosDocumentos } from '../../lib/cadastro/visao-documentos.ts';
 
 definirEscritor(() => {});
 
 const AGORA = T0.toISOString();
-const CTX: ContextoAnalise = { ator: ATOR_SISTEMA, origem: ORIGEM_SISTEMA, agora: T0 };
+/**
+ * Contexto de trilha com ator **humano**, e não `ATOR_SISTEMA`.
+ *
+ * A seção 8 exige autor em toda alteração relevante, e com ator do sistema a
+ * suíte passava mesmo se o código trocasse `contexto.ator` por `ATOR_SISTEMA`
+ * — toda decisão documental viraria anônima na trilha sem nenhum teste
+ * reclamar. É o mesmo ator que `atorDoContexto` monta para `usr_f` em
+ * `lib/crm/borda-painel.ts`.
+ */
+const CTX: ContextoAnalise = {
+  ator: { tipo: 'USUARIO', userId: 'usr_f', email: 'caio@flex.test', nome: 'Caio (Flex)' },
+  origem: { area: 'PAINEL', ip: '198.51.100.9', userAgent: 'teste' },
+  agora: T0,
+};
 /** Motivo de recusa longo o bastante para a pendência aceitar. */
 const MOTIVO = 'O arquivo está ilegível na página do CNPJ. Envie outra cópia.';
 
@@ -168,6 +183,10 @@ function trilha(db: Banco, acao: string) {
     valor_novo: string | null;
     detalhe: string | null;
     entidade_id: string | null;
+    ator_tipo: string;
+    ator_user_id: string | null;
+    origem_area: string;
+    origem_ip: string | null;
   }>('SELECT * FROM audit_log WHERE acao = ? ORDER BY ocorrido_em, id', [acao]);
 }
 
@@ -403,6 +422,61 @@ describe('motivo da recusa', () => {
     const texto = JSON.stringify(visiveis);
     assert.ok(texto.includes('ilegível'), 'o motivo escrito pela equipe aparece');
     assert.ok(!texto.includes('insistente'), 'a nota interna não sai do Painel');
+
+    // A segunda superfície, que é a que a tela de documentos da Central lê.
+    // Sem este assert, acrescentar `notaInterna` a `versaoNaTela` entregaria o
+    // recado interno ao próprio interessado e a suíte continuaria verde.
+    const visao = visaoDosDocumentos(db, ctxClienteA);
+    const comoACentralVe = JSON.stringify(visao);
+    assert.ok(!comoACentralVe.includes('insistente'), 'nem pela visão de documentos');
+    const naTela = visao.grupos.flatMap((g) => g.dossies).find((d) => d.id === f.documentoId);
+    assert.ok(naTela, 'o dossiê aparece na visão da Central');
+    assert.ok(
+      !Object.keys(naTela!.atual ?? {}).some((k) => /nota/i.test(k)),
+      'a versão na tela não carrega campo de nota',
+    );
+  });
+
+  test('a nota interna pode ser apagada: campo enviado em branco grava nulo', async () => {
+    const { db, ctxFlex, orgA } = cenario;
+    const f = dossie(db, orgA);
+    await analisarDocumento(
+      db,
+      ctxFlex,
+      {
+        versaoId: f.versaoId,
+        organizacao: orgA,
+        decisao: 'APROVADO',
+        notaInterna: 'dado pessoal que não devia estar aqui',
+      },
+      CTX,
+    );
+    assert.match(
+      String(versoesDoDocumento(db, ctxFlex, f.documentoId, { organizacao: orgA })[0]!.nota_interna),
+      /dado pessoal/,
+    );
+
+    // Campo enviado vazio apaga (retenção e descarte, seção 8). Campo ausente
+    // preserva — são coisas diferentes.
+    const apagou = await analisarDocumento(
+      db,
+      ctxFlex,
+      { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO', notaInterna: '' },
+      CTX,
+    );
+    assert.equal(apagou.ok && apagou.alterou, true);
+    assert.equal(
+      versoesDoDocumento(db, ctxFlex, f.documentoId, { organizacao: orgA })[0]!.nota_interna,
+      null,
+    );
+
+    const preservou = await analisarDocumento(
+      db,
+      ctxFlex,
+      { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+      CTX,
+    );
+    assert.equal(preservou.ok && preservou.alterou, false);
   });
 
   test('toda mensagem de recusa tem texto', () => {
@@ -546,6 +620,184 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     assert.equal(complementacoesVisiveis(db, ctxClienteA, f.leadId).length, 1);
     // A decisão nova valeu de qualquer jeito.
     assert.equal(segunda.ok && segunda.status, 'REENVIAR');
+  });
+
+  test('aprovar um dossiê não encerra o pedido de outro dossiê do mesmo tipo', async () => {
+    // `lead_pendencias.referencia` guarda a **chave do tipo**, e dois tipos do
+    // catálogo admitem vários dossiês. Sem a conferência, aprovar a procuração
+    // de João encerrava o pedido da procuração de Maria e devolvia o lead à
+    // análise com documentação recusada pendurada.
+    const { db, ctxFlex, orgA } = cenario;
+    const maria = dossie(db, orgA, { chaveTipo: 'PROCURACAO' });
+    db.run('UPDATE documentos SET titulo = ? WHERE id = ?', ['Maria', maria.documentoId]);
+    const joao = dossie(db, orgA, {
+      leadId: maria.leadId,
+      chaveTipo: 'PROCURACAO',
+    });
+    db.run('UPDATE documentos SET titulo = ? WHERE id = ?', ['João', joao.documentoId]);
+
+    await analisarDocumento(
+      db,
+      ctxFlex,
+      { versaoId: maria.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      CTX,
+    );
+    const r = await analisarDocumento(
+      db,
+      ctxFlex,
+      { versaoId: joao.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+      CTX,
+    );
+
+    assert.equal(r.ok && r.status, 'APROVADO', 'a decisão sobre o dossiê de João vale');
+    assert.equal(r.ok && r.pendenciasResolvidas, 0);
+    assert.equal(r.ok && r.pendenciaDispensada, 'outro_dossie_do_tipo_pendente');
+    assert.equal(
+      pendenciasVivas(db, ctxFlex, maria.leadId, { organizacao: orgA }).length,
+      1,
+      'o pedido da procuração de Maria continua vivo',
+    );
+    assert.equal(
+      db.one<{ status: string }>('SELECT status FROM leads WHERE id = ?', [maria.leadId])!.status,
+      'AGUARDANDO_DOCUMENTOS',
+    );
+  });
+
+  test('aprovar o último dossiê pendente do tipo encerra o pedido', async () => {
+    const { db, ctxFlex, orgA } = cenario;
+    const maria = dossie(db, orgA, { chaveTipo: 'PROCURACAO' });
+    db.run('UPDATE documentos SET titulo = ? WHERE id = ?', ['Maria', maria.documentoId]);
+    const joao = dossie(db, orgA, { leadId: maria.leadId, chaveTipo: 'PROCURACAO' });
+    db.run('UPDATE documentos SET titulo = ? WHERE id = ?', ['João', joao.documentoId]);
+
+    await analisarDocumento(
+      db,
+      ctxFlex,
+      { versaoId: maria.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      CTX,
+    );
+    await analisarDocumento(
+      db,
+      ctxFlex,
+      { versaoId: joao.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+      CTX,
+    );
+    // Agora Maria manda outra cópia e ela é aprovada: nada mais devendo.
+    db.run('UPDATE documento_versoes SET atual = 0 WHERE id = ?', [maria.versaoId]);
+    const nova = inserirVersao(db, orgA, maria.documentoId, 2);
+    const r = await analisarDocumento(
+      db,
+      ctxFlex,
+      { versaoId: nova, organizacao: orgA, decisao: 'APROVADO' },
+      CTX,
+    );
+
+    assert.equal(r.ok && r.pendenciasResolvidas, 1);
+    assert.equal(r.ok && r.statusLead, 'EM_ANALISE');
+  });
+
+  test('recusar de novo pedido já respondido reabre em vez de dispensar', async () => {
+    const { db, ctxFlex, ctxClienteA, orgA } = cenario;
+    const f = dossie(db, orgA);
+    await analisarDocumento(
+      db,
+      ctxFlex,
+      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      CTX,
+    );
+    const pendencia = pendenciasVivas(db, ctxFlex, f.leadId, { organizacao: orgA })[0]!;
+    // O interessado responde: a bola passa a ser da Flex.
+    responderComplementacao(
+      db,
+      ctxClienteA,
+      { pendenciaId: pendencia.id, mensagem: 'Enviei a cópia nova.' },
+      { ator: CTX.ator, origem: CTX.origem, agora: T0 },
+    );
+    assert.equal(
+      pendenciasVivas(db, ctxFlex, f.leadId, { organizacao: orgA })[0]!.status,
+      'RESPONDIDA',
+    );
+
+    const MOTIVO_NOVO = 'A cópia nova continua sem a página das assinaturas.';
+    const r = await analisarDocumento(
+      db,
+      ctxFlex,
+      { versaoId: f.versaoId, organizacao: orgA, decisao: 'REENVIAR', motivo: MOTIVO_NOVO },
+      CTX,
+    );
+
+    assert.equal(r.ok && r.pendenciaDispensada, null, 'não é dispensa: o pedido reabre');
+    assert.equal(r.ok && r.pendenciaId, pendencia.id);
+    const reaberta = pendenciasVivas(db, ctxFlex, f.leadId, { organizacao: orgA })[0]!;
+    assert.equal(reaberta.status, 'ABERTA');
+    assert.equal(reaberta.descricao, MOTIVO_NOVO, 'o motivo novo é o que o cliente passa a ler');
+    assert.equal(reaberta.respondidaEm, null, 'a data da resposta que não serviu sai do caminho');
+    // E a Central volta a dizer que a bola é do interessado.
+    const visivel = complementacoesVisiveis(db, ctxClienteA, f.leadId)[0]!;
+    assert.match(JSON.stringify(visivel), /assinaturas/);
+  });
+
+  test('o motivo no teto do campo chega inteiro ao texto que o cliente lê', async () => {
+    // O prefixo com o nome do documento foi removido justamente por isto: com
+    // ele, um motivo no limite era cortado no meio, e o fim desaparecia do
+    // cartão da Central e do e-mail.
+    const { db, ctxFlex, ctxClienteA, orgA } = cenario;
+    const f = dossie(db, orgA);
+    const noTeto = `${'A'.repeat(LIMITE_DESCRICAO.maximo - 1)}Z`;
+
+    const r = await analisarDocumento(
+      db,
+      ctxFlex,
+      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: noTeto },
+      CTX,
+    );
+    assert.equal(r.ok, true);
+    const visivel = complementacoesVisiveis(db, ctxClienteA, f.leadId)[0]!;
+    assert.equal(visivel.descricao, noTeto);
+    assert.ok(visivel.descricao.endsWith('Z'), 'o fim do motivo não foi truncado');
+  });
+
+  test('a nota da análise não sobrescreve a nota escrita na abertura do pedido', async () => {
+    const { db, ctxFlex, orgA } = cenario;
+    const f = dossie(db, orgA);
+    await analisarDocumento(
+      db,
+      ctxFlex,
+      {
+        versaoId: f.versaoId,
+        organizacao: orgA,
+        decisao: 'RECUSADO',
+        motivo: MOTIVO,
+        notaInterna: 'NOTA-DA-RECUSA',
+      },
+      CTX,
+    );
+    const pendencia = pendenciasVivas(db, ctxFlex, f.leadId, { organizacao: orgA })[0]!;
+    assert.equal(pendencia.notaInterna, 'NOTA-DA-RECUSA');
+
+    db.run('UPDATE documento_versoes SET atual = 0 WHERE id = ?', [f.versaoId]);
+    const nova = inserirVersao(db, orgA, f.documentoId, 2);
+    await analisarDocumento(
+      db,
+      ctxFlex,
+      {
+        versaoId: nova,
+        organizacao: orgA,
+        decisao: 'APROVADO',
+        notaInterna: 'NOTA-DA-APROVACAO',
+      },
+      CTX,
+    );
+
+    // A nota da pendência é histórico do pedido. Substituí-la aqui apagaria o
+    // que foi escrito na abertura sem valor anterior em lugar nenhum.
+    const encerrada = pendenciasDoLead(db, ctxFlex, f.leadId, { organizacao: orgA })[0]!;
+    assert.equal(encerrada.notaInterna, 'NOTA-DA-RECUSA');
+    // A observação do analista mora na versão, com valor anterior e novo.
+    assert.equal(
+      versoesDoDocumento(db, ctxFlex, f.documentoId, { organizacao: orgA })[0]!.nota_interna,
+      'NOTA-DA-APROVACAO',
+    );
   });
 
   test('lead já decidido não recebe pendência, e a decisão vale', async () => {
@@ -795,18 +1047,34 @@ describe('isolamento entre empresas e permissão', () => {
     assert.equal(versoesDoDocumento(db, ctxFlex, f.documentoId, { organizacao: orgA })[0]!.decisao, null);
   });
 
-  test('cliente pedindo a organização de outra empresa é barrado pelo escopo', async () => {
-    const { db, ctxClienteB, orgA } = cenario;
+  test('a guarda de tenant é da própria função, não só do repositório', async () => {
+    // `escopoDeDados` é o que recusa travessia dentro de `analisarDocumento`.
+    // O teste precisa de um contexto que **alcance** a função — sessão de
+    // cliente para em `exigirPermissao` antes disso, então o papel aqui é da
+    // Flex e o pedido é de uma organização que não é a dona do documento.
+    const { db, orgA, orgB } = cenario;
     const f = dossie(db, orgA);
+    const ctx = ctxComPapel(db, 'COMERCIAL');
+
+    const r = await analisarDocumento(
+      db,
+      ctx,
+      { versaoId: f.versaoId, organizacao: orgB, decisao: 'APROVADO' },
+      CTX,
+    );
+    assert.equal(r.ok === false && r.motivo, 'versao_inexistente');
+
+    // E cliente com papel de cliente não chega nem perto: a permissão
+    // `documento.analisar` é de Painel no catálogo.
     await assert.rejects(
       () =>
         analisarDocumento(
           db,
-          ctxClienteB,
+          cenario.ctxClienteB,
           { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO' },
           CTX,
         ),
-      (erro) => erro instanceof PermissaoNegadaError || erro instanceof AcessoCruzadoError,
+      PermissaoNegadaError,
     );
   });
 
@@ -844,6 +1112,20 @@ describe('trilha', () => {
     assert.equal(linha.entidade_id, f.versaoId);
     assert.ok(linha.valor_novo !== null);
     assert.match(String(linha.valor_novo), /RECUSADO/);
+
+    // O autor (seção 8). Sem estes asserts, trocar `contexto.ator` por
+    // `ATOR_SISTEMA` deixaria toda decisão documental anônima na trilha e a
+    // suíte inteira continuaria verde.
+    assert.equal(linha.ator_tipo, 'USUARIO');
+    assert.equal(linha.ator_user_id, 'usr_f');
+    assert.equal(linha.origem_area, 'PAINEL');
+    assert.equal(linha.origem_ip, '198.51.100.9');
+    // E a trilha concorda com a coluna da própria versão.
+    assert.equal(
+      versoesDoDocumento(db, ctxFlex, f.documentoId, { organizacao: orgA })[0]!
+        .decidido_por_user_id,
+      linha.ator_user_id,
+    );
     const detalhe = JSON.parse(String(linha.detalhe)) as Record<string, unknown>;
     assert.equal(detalhe.tipoDocumento, 'CARTAO_CNPJ');
     assert.equal(detalhe.statusDocumento, 'RECUSADO');

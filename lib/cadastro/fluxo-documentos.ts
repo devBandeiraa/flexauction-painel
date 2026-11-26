@@ -27,6 +27,8 @@ import { atorDoContexto, origemDoContexto } from '../auditoria.ts';
 import { enviarDocumento, mensagemRecusaEnvio } from '../documentos/upload.ts';
 import { nomeExibivel } from '../documentos/arquivo.ts';
 import { tamanhoLegivel } from '../dominio/formato.ts';
+import { marcarEnvioComoResposta } from './complementacao.ts';
+import { cadastroMaisRecente } from './dados-empresa.ts';
 import type { EstadoDocumentos } from './estados.ts';
 
 export type { EstadoDocumentos } from './estados.ts';
@@ -129,6 +131,19 @@ export async function processarDocumento(
       return { ...base, erroTitulo: mensagem };
     }
     return { ...base, erro: mensagem };
+  }
+
+  // Versão nova de documento que a equipe recusou responde ao pedido que a
+  // recusa abriu: a bola passa a ser da Flex. Sem isto, a Central continuaria
+  // pedindo o arquivo que acabou de ser anexado.
+  const cadastro = cadastroMaisRecente(db, leitura.ctx);
+  if (cadastro) {
+    marcarEnvioComoResposta(
+      db,
+      leitura.ctx,
+      { leadId: cadastro.id, chaveTipo, mensagem: `Documento reenviado: ${nomeExibivel(arquivo.name)}` },
+      contexto,
+    );
   }
 
   return {
