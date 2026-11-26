@@ -6,6 +6,11 @@ import {
   processarOrigem,
   type EstadoControleLead,
 } from '@/lib/crm/fluxo-ficha-lead';
+import {
+  processarExclusaoDeInteracao,
+  processarRegistroDeInteracao,
+  processarStatusDeTarefa,
+} from '@/lib/crm/fluxo-interacoes';
 
 /**
  * Os três controles da ficha do interessado (seção 6.2, item 3).
@@ -37,4 +42,33 @@ export async function registrarOrigemDoInteressado(
   dados: FormData,
 ): Promise<EstadoControleLead> {
   return processarOrigem(dados);
+}
+
+/**
+ * As três ações do histórico de interações (tarefa 3.4b, seção 6.2, item 4).
+ *
+ * Mesmo padrão das de cima: só repassam para o fluxo, que é onde moram a
+ * sessão, o CSRF, a permissão, a regra e a trilha. Sem `revalidatePath` pelo
+ * mesmo motivo — a ficha é `force-dynamic` e o componente pede
+ * `router.refresh()` quando a gravação passa.
+ */
+export async function registrarInteracaoDoInteressado(
+  _anterior: EstadoControleLead,
+  dados: FormData,
+): Promise<EstadoControleLead> {
+  return processarRegistroDeInteracao(dados);
+}
+
+export async function mudarStatusDaTarefa(
+  _anterior: EstadoControleLead,
+  dados: FormData,
+): Promise<EstadoControleLead> {
+  return processarStatusDeTarefa(dados);
+}
+
+export async function excluirInteracaoDoInteressado(
+  _anterior: EstadoControleLead,
+  dados: FormData,
+): Promise<EstadoControleLead> {
+  return processarExclusaoDeInteracao(dados);
 }

@@ -437,9 +437,8 @@ export function PainelCadastro({ ficha }: { ficha: Ficha }) {
 export function AvisoDoQueFalta() {
   return (
     <Aviso tom="informacao" titulo="O que ainda não existe nesta ficha">
-      Mudar a etapa do funil, registrar contato e reunião, abrir os documentos para análise, ler o
-      questionário e montar proposta são as tarefas seguintes da fase. Nada aqui mostra dado de
-      exemplo.
+      Mudar a etapa do funil, abrir os documentos para análise, ler o questionário e montar
+      proposta são as tarefas seguintes da fase. Nada aqui mostra dado de exemplo.
     </Aviso>
   );
 }

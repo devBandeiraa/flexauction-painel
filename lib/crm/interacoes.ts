@@ -53,6 +53,7 @@ import {
   eStatusTarefa,
   eTipoInteracao,
   LIMITE_ASSUNTO,
+  LIMITE_HISTORICO,
   LIMITE_DESCRICAO,
   LIMITE_MOTIVO,
   type CanalInteracao,
@@ -530,8 +531,11 @@ function paraLinha(b: LinhaInteracaoBruta): LinhaInteracao {
   };
 }
 
-/** Teto de linhas por consulta. Lead de verdade não tem mil interações. */
-export const LIMITE_HISTORICO = 200;
+// O teto mora em `lib/dominio/crm.ts` e é reexportado aqui para quem já o
+// importava deste módulo. A tela precisa do valor e não pode importar daqui:
+// este módulo puxa o banco, e com ele `node:crypto`, que o pacote do navegador
+// não resolve. Medido — ver a nota na declaração.
+export { LIMITE_HISTORICO } from '../dominio/crm.ts';
 
 export type OpcoesHistorico = {
   tipos?: readonly TipoInteracao[];

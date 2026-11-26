@@ -175,3 +175,15 @@ export const MOTIVOS_PERDA_INICIAIS = [
  */
 export const LIMITE_ASSUNTO = 200;
 export const LIMITE_DESCRICAO = 4000;
+
+/**
+ * Teto de linhas que uma leitura de histórico devolve.
+ *
+ * Mora aqui, e não em `lib/crm/interacoes.ts`, pelo mesmo motivo dos limites
+ * acima (D-105) — e, neste caso, por um motivo medido: a tela do histórico é
+ * `'use client'`, e importar **o valor** do módulo de regras arrastou
+ * `lib/db/driver.ts` e `node:crypto` para o pacote do navegador. O servidor
+ * respondeu 500 com `UnhandledSchemeError`. Tipo pode vir de lá (ele some na
+ * compilação); valor, não.
+ */
+export const LIMITE_HISTORICO = 200;

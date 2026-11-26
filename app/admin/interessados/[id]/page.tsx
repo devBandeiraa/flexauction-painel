@@ -19,10 +19,15 @@ import { pode } from '@/lib/auth/rbac';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { fichaDoInteressado } from '@/lib/crm/ficha-interessado';
 import { filtroDaUrl, responsaveisPossiveis, urlDoFiltro } from '@/lib/crm/interessados';
+import { historicoDoLead, resumoDeInteracoes } from '@/lib/crm/interacoes';
+import { HistoricoInteressado } from '@/components/painel/HistoricoInteressado';
 import { sairDoPainel } from '../../acoes';
 import {
   atribuirInteressado,
   classificarInteressado,
+  excluirInteracaoDoInteressado,
+  mudarStatusDaTarefa,
+  registrarInteracaoDoInteressado,
   registrarOrigemDoInteressado,
 } from '../acoes';
 
@@ -95,6 +100,15 @@ export default function FichaInteressadoPage({
   // o seletor vai existir. Sem a permissão, o controle fecha e a lista de
   // nomes e ids da equipe iria no payload sem ninguém usar.
   const responsaveis = permissoes.atribuir ? responsaveisPossiveis(db, ctx) : [];
+  // Duas listas, porque são duas perguntas: quem pode responder pelo cadastro
+  // (`lead.atribuir`) e quem pode receber uma tarefa dele (`lead.editar`). Com
+  // uma só, o seletor da tarefa ofereceria nome que o servidor recusa.
+  const candidatosDeTarefa = permissoes.editar
+    ? responsaveisPossiveis(db, ctx, 'lead.editar')
+    : [];
+
+  const historico = historicoDoLead(db, ctx, ficha.id, ficha.organizationId);
+  const resumo = resumoDeInteracoes(db, ctx, ficha.id, ficha.organizationId);
 
   return (
     <MolduraPainel {...moldura}>
@@ -132,6 +146,23 @@ export default function FichaInteressadoPage({
             <PainelHistoricoResponsaveis ficha={ficha} />
           </div>
         </div>
+
+        {/* Largura inteira e fora da grade de duas colunas: a descrição de uma
+            reunião tem até 4000 caracteres, e numa coluna de 23rem isso viraria
+            uma tira de texto. */}
+        <HistoricoInteressado
+          leadId={ficha.id}
+          historico={historico}
+          resumo={resumo}
+          responsaveis={candidatosDeTarefa}
+          tokenCsrf={tokenCsrf}
+          acoes={{
+            registrar: registrarInteracaoDoInteressado,
+            mudarStatus: mudarStatusDaTarefa,
+            excluir: excluirInteracaoDoInteressado,
+          }}
+          podeEditar={permissoes.editar}
+        />
       </div>
     </MolduraPainel>
   );

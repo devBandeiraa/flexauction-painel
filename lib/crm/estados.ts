@@ -62,3 +62,28 @@ export const SEM_CLASSIFICACAO = '';
 
 /** Valor do seletor de responsável que significa "devolver para a fila". */
 export const SEM_RESPONSAVEL_NO_FORM = '';
+
+/**
+ * Nomes dos campos do histórico de interações (tarefa 3.4b).
+ *
+ * Separados de `CAMPO` porque são outro formulário, com outro conjunto de
+ * campos — e porque o formulário do histórico envia `interacao` onde os
+ * controles enviam `lead`. Mesma razão de existir: as duas pontas e o teste
+ * leem a mesma constante.
+ */
+export const CAMPO_INTERACAO = {
+  lead: 'leadId',
+  interacao: 'interacaoId',
+  tipo: 'tipo',
+  canal: 'canalInteracao',
+  assunto: 'assunto',
+  descricao: 'descricao',
+  ocorridaEm: 'ocorridaEm',
+  agendadaEm: 'agendadaEm',
+  tarefaResponsavel: 'tarefaResponsavel',
+  status: 'status',
+  motivo: 'motivoExclusao',
+} as const;
+
+/** Valor do seletor de responsável da tarefa que significa "ninguém ainda". */
+export const SEM_RESPONSAVEL_DE_TAREFA = '';

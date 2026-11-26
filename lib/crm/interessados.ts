@@ -484,12 +484,23 @@ function converter(l: LinhaBruta): LinhaInteressado {
 }
 
 /**
- * Quem pode receber um interessado: equipe da Flex com permissão de atribuir.
- * Serve ao filtro "responsável" e, na tarefa 3.3, à própria atribuição.
+ * Quem pode receber um interessado: equipe da Flex com a permissão pedida.
+ *
+ * Serve ao filtro "responsável", à atribuição do cadastro (tarefa 3.3) e ao
+ * seletor de responsável da tarefa do histórico (tarefa 3.4b).
  */
 export function responsaveisPossiveis(
   db: Banco,
   ctx: Contexto,
+  /**
+   * Permissão que a pessoa precisa ter para aparecer na lista.
+   *
+   * O padrão é `lead.atribuir`, que é quem pode responder pelo cadastro. A
+   * tarefa de um histórico é outra coisa: quem a recebe precisa de
+   * `lead.editar`, e é por isso que o parâmetro existe — seletor e servidor
+   * conferindo chaves diferentes ofereceriam nomes que a gravação recusa.
+   */
+  permissao: 'lead.atribuir' | 'lead.editar' = 'lead.atribuir',
 ): Array<{ id: string; nome: string }> {
   exigirAcessoDeBackoffice(ctx);
   // `.map` para objeto novo não é enfeite: linha de `node:sqlite` tem protótipo
@@ -502,9 +513,10 @@ export function responsaveisPossiveis(
        JOIN memberships m ON m.user_id = u.id AND m.revogado_em IS NULL
        JOIN roles r ON r.id = m.role_id AND r.escopo = 'FLEX'
        JOIN role_permissions rp ON rp.role_id = r.id
-       JOIN permissions p ON p.id = rp.permission_id AND p.chave = 'lead.atribuir'
+       JOIN permissions p ON p.id = rp.permission_id AND p.chave = ?
       WHERE u.escopo = 'FLEX' AND u.excluido_em IS NULL AND u.ativo = 1
       ORDER BY u.nome COLLATE NOCASE ASC`,
+      [permissao],
     )
     .map((u) => ({ id: u.id, nome: u.nome }));
 }
