@@ -1,0 +1,160 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { MolduraPainel } from '@/components/painel/MolduraPainel';
+import {
+  CabecalhoProposta,
+  CondicoesEmLeitura,
+  ItensEmLeitura,
+  PendenciasDaProposta,
+  SomenteLeitura,
+  TotaisDaProposta,
+  VersoesAnteriores,
+} from '@/components/painel/FichaProposta';
+import { ConstrutorProposta } from '@/components/painel/ConstrutorProposta';
+import { Aviso } from '@/components/ui/Aviso';
+import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
+import { banco } from '@/lib/db/driver';
+import { pode } from '@/lib/auth/rbac';
+import { navegacaoDoPainel } from '@/components/painel/navegacao';
+import { visaoDaProposta } from '@/lib/propostas/visao-proposta';
+import { responsaveisPossiveis } from '@/lib/crm/interessados';
+import { sairDoPainel } from '../../acoes';
+import {
+  gravarCondicoesDaProposta,
+  gravarIdentidadeDaProposta,
+  gravarItemDaProposta,
+  removerItemDaProposta,
+} from '../acoes';
+
+export const metadata: Metadata = {
+  title: 'Proposta · Painel',
+  // Valores, escopo e nota interna: não entra em índice de busca.
+  robots: { index: false, follow: false },
+};
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * O construtor de proposta (tarefa 3.11b, seção 6.4).
+ *
+ * Duas colunas no desktop: a montagem à esquerda — identidade, as sete
+ * condições e os itens —, e à direita o que a montagem produz: os dois totais
+ * e o que ainda falta para apresentar.
+ *
+ * **No celular o resumo vem antes da montagem.** Quem abre a tela vindo da
+ * ficha já sabe de que proposta se trata; o que falta saber é quanto ela está
+ * valendo e o que ainda impede apresentá-la. Mesma inversão da ficha do
+ * cliente, e pelo mesmo motivo.
+ *
+ * A tela abre em leitura para quem tem `proposta.ler` sem `proposta.editar` ou
+ * sem `preco.ler`, e diz qual das duas falta — toda linha desta superfície
+ * carrega valor, e `preco.ler` é exigida em cada função de `montagem.ts`
+ * (D-209). Quem não tem nem `proposta.ler` não chega ao conteúdo.
+ */
+export default function PropostaPage({ params }: { params: { id: string } }) {
+  const caminho = `/admin/propostas/${params.id}`;
+  const { sessao, ctx } = exigirSessaoDaPagina('PAINEL', caminho);
+  const db = banco();
+
+  const usuario = db.one<{ nome: string }>('SELECT nome FROM users WHERE id = ?', [ctx.userId]);
+  const papel = db.one<{ nome: string }>('SELECT nome FROM roles WHERE chave = ?', [ctx.papel]);
+  const tokenCsrf = tokenCsrfDaPagina('PAINEL', sessao.id);
+  const moldura = {
+    usuario: { nome: usuario?.nome ?? '—', papel: papel?.nome ?? ctx.papel },
+    navegacao: navegacaoDoPainel(ctx, caminho),
+    acaoSair: sairDoPainel,
+    tokenCsrf,
+  };
+
+  // Duas conferências e duas frases: quem não vê proposta e quem vê proposta
+  // sem ver preço precisam pedir permissões diferentes. Mensagem genérica
+  // manda a pessoa pedir a errada — defeito já corrigido em `borda-painel.ts`
+  // e em `fluxo-cpf.ts`.
+  if (!pode(ctx, 'proposta.ler')) {
+    return (
+      <MolduraPainel {...moldura}>
+        <Aviso tom="informacao" titulo="Você não tem acesso a propostas">
+          O seu perfil ({moldura.usuario.papel}) não inclui a permissão de ver propostas. Para pedir
+          acesso, fale com um administrador master.
+        </Aviso>
+      </MolduraPainel>
+    );
+  }
+  if (!pode(ctx, 'preco.ler')) {
+    return (
+      <MolduraPainel {...moldura}>
+        <Aviso tom="informacao" titulo="Esta tela mostra preços">
+          O seu perfil ({moldura.usuario.papel}) vê propostas, mas não vê preços — e toda linha
+          desta tela carrega valor. Para abri-la, peça a um administrador master a permissão de ver
+          preços.
+        </Aviso>
+      </MolduraPainel>
+    );
+  }
+
+  const visao = visaoDaProposta(db, ctx, params.id);
+  // 404 e não mensagem própria: id inexistente, proposta excluída e id
+  // inventado recebem a mesma resposta, que é o que impede descobrir quais
+  // ids existem (D-104).
+  if (!visao) notFound();
+
+  const podeEditar = pode(ctx, 'proposta.editar');
+  // A volta é para o cadastro de origem quando há um, e para a ficha da
+  // empresa quando a proposta é de renovação: os dois são o lugar de onde se
+  // chega aqui. Nunca para uma lista de propostas, que não existe até a 3.12.
+  const voltarPara = visao.lead
+    ? `/admin/interessados/${visao.lead.id}`
+    : `/admin/clientes/${visao.empresa.id}`;
+
+  return (
+    <MolduraPainel {...moldura}>
+      <div className="space-y-6">
+        <CabecalhoProposta visao={visao} voltarPara={voltarPara} />
+
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-6">
+          {/* `min-w-0` nas duas colunas não é enfeite: item de grid nasce com
+              `min-width: auto`, e `break-words` não reduz a largura de conteúdo
+              mínimo de uma palavra longa. Sem isto, uma descrição de item de 70
+              caracteres sem espaço empurra a coluna e a página inteira rola na
+              horizontal. Mesma medição das duas fichas. */}
+          <div className="order-2 min-w-0 space-y-4 lg:order-1">
+            {podeEditar ? null : <SomenteLeitura papel={moldura.usuario.papel} />}
+            <ConstrutorProposta
+              visao={visao}
+              tokenCsrf={tokenCsrf}
+              podeEditar={podeEditar}
+              responsaveis={podeEditar ? responsaveisPossiveis(db, ctx, 'proposta.editar') : []}
+              acoes={{
+                identidade: gravarIdentidadeDaProposta,
+                condicoes: gravarCondicoesDaProposta,
+                item: gravarItemDaProposta,
+                remover: removerItemDaProposta,
+              }}
+            />
+            {/* A leitura das condições só aparece quando o formulário que as
+                edita não está na tela: dois lugares com os mesmos números
+                viraria a dúvida de qual dos dois é o atual. */}
+            {podeEditar && !visao.versao?.congelada_em ? null : (
+              <>
+                <CondicoesEmLeitura visao={visao} />
+                <ItensEmLeitura visao={visao} />
+              </>
+            )}
+          </div>
+
+          {/* Pegajosa no desktop, e é o ajuste que mais muda o uso da tela:
+              a coluna da montagem passa de três mil pixels, e os dois totais
+              — que são justamente o que a pessoa está tentando acertar
+              enquanto lança item — saíam da tela no segundo item. No celular
+              ela não gruda: ali a coluna vem antes do conteúdo, e uma barra
+              fixa comeria metade da primeira dobra. */}
+          <div className="order-1 min-w-0 space-y-4 lg:sticky lg:top-6 lg:order-2">
+            <TotaisDaProposta visao={visao} />
+            <PendenciasDaProposta visao={visao} />
+            <VersoesAnteriores visao={visao} />
+          </div>
+        </div>
+      </div>
+    </MolduraPainel>
+  );
+}

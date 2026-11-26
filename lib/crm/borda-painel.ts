@@ -56,14 +56,22 @@ export const MENSAGEM_LEAD_FORA_DE_ALCANCE =
  * continue — quem promove está decidindo sobre um cadastro que precisa poder
  * ler. A borda cabe aqui, e não num porteiro próprio, porque o alvo da
  * conferência é um lead: a organização sai dele, nunca do formulário.
+ *
+ * `propor` entrou com a tarefa 3.11b e tem a mesma forma de `promover`: o
+ * gesto nasce na ficha do interessado e o que ele cria é uma **proposta**. A
+ * permissão é `proposta.editar`; `preco.ler`, que `montagem.ts` também exige
+ * (D-209), é conferida no fluxo logo depois — esta borda confere uma por vez,
+ * e separar as duas frases é o que faz a pessoa pedir ao administrador a
+ * permissão certa.
  */
-export type PermissaoDaFicha = 'editar' | 'atribuir' | 'analisar' | 'promover';
+export type PermissaoDaFicha = 'editar' | 'atribuir' | 'analisar' | 'promover' | 'propor';
 
 const CHAVE_DA_PERMISSAO: Record<PermissaoDaFicha, ChavePermissao> = {
   editar: 'lead.editar',
   atribuir: 'lead.atribuir',
   analisar: 'documento.analisar',
   promover: 'cliente.editar',
+  propor: 'proposta.editar',
 };
 
 const MENSAGEM_SEM_PERMISSAO: Record<PermissaoDaFicha, string> = {
@@ -75,6 +83,8 @@ const MENSAGEM_SEM_PERMISSAO: Record<PermissaoDaFicha, string> = {
     'Seu perfil não inclui a permissão de analisar documentos. Fale com um administrador master.',
   promover:
     'Seu perfil não inclui a permissão de editar clientes, que é a que promove um cadastro ganho a cliente. Fale com um administrador master.',
+  propor:
+    'Seu perfil não inclui a permissão de editar propostas, que é a que monta uma proposta a partir do cadastro. Fale com um administrador master.',
 };
 
 export const MENSAGEM_SEM_LEITURA =

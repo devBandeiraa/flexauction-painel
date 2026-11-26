@@ -209,3 +209,57 @@ export const LIMITE_NOTA_INTERNA_PROPOSTA = 2000;
  * que vira cláusula contratual.
  */
 export const PRAZO_MESES_MAXIMO = 600;
+
+// ---------------------------------------------------------------------------
+// Rótulos
+// ---------------------------------------------------------------------------
+
+/**
+ * O nome de cada valor do catálogo em português, para a tela.
+ *
+ * Moram aqui, e não no componente, por dois motivos. O primeiro é que este
+ * módulo não tem import nenhum, então o componente de cliente o alcança (D-111).
+ * O segundo é que o nome de um estado é parte do catálogo: `RASCUNHO` escrito
+ * de duas formas em duas telas é a mesma proposta parecendo estar em dois
+ * lugares.
+ *
+ * Mapas fechados e `Record` tipado: acrescentar valor ao catálogo sem dar nome
+ * a ele passa a ser erro de tipo, em vez de uma tela mostrando `SERVICO` cru.
+ */
+export const ROTULO_STATUS_PROPOSTA: Record<StatusProposta, string> = {
+  RASCUNHO: 'Rascunho',
+  ENVIADA: 'Enviada',
+  ACEITA: 'Aceita',
+  RECUSADA: 'Recusada',
+  EXPIRADA: 'Expirada',
+};
+
+export const ROTULO_CATEGORIA_ITEM: Record<CategoriaItemProposta, string> = {
+  IMPLANTACAO: 'Implantação',
+  MENSALIDADE: 'Mensalidade',
+  MODULO: 'Módulo',
+  INTEGRACAO: 'Integração',
+  INFRAESTRUTURA: 'Infraestrutura',
+  SERVICO: 'Serviço adicional',
+  DESCONTO: 'Desconto',
+};
+
+export const ROTULO_RECORRENCIA_ITEM: Record<RecorrenciaItemProposta, string> = {
+  UNICA: 'Cobrança única',
+  MENSAL: 'Cobrança mensal',
+};
+
+export const ROTULO_PERIODICIDADE: Record<PeriodicidadePagamento, string> = {
+  MENSAL: 'Mensal',
+  TRIMESTRAL: 'Trimestral',
+  SEMESTRAL: 'Semestral',
+  ANUAL: 'Anual',
+};
+
+export const ROTULO_INDICE_REAJUSTE: Record<IndiceReajuste, string> = {
+  NENHUM: 'Sem reajuste',
+  IPCA: 'IPCA',
+  IGPM: 'IGP-M',
+  INPC: 'INPC',
+  OUTRO: 'Outro índice',
+};

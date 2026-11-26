@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Building2 } from 'lucide-react';
+import { ArrowRight, Building2, FileText } from 'lucide-react';
 import { Botao } from '@/components/ui/Botao';
 import { Aviso } from '@/components/ui/Aviso';
 import { Campo } from '@/components/ui/Campo';
@@ -40,12 +40,30 @@ import {
   ESTADO_CONTROLE_INICIAL,
   type EstadoControleLead,
 } from '@/lib/crm/estados';
+import {
+  CAMPO_NOVA_PROPOSTA,
+  ESTADO_PROPOSTA_INICIAL,
+  type EstadoProposta,
+} from '@/lib/propostas/estados-proposta';
+import { formatarReais } from '@/lib/dominio/dinheiro';
+import { LIMITE_TITULO_PROPOSTA } from '@/lib/dominio/proposta';
+import type { PropostaDoLead } from '@/lib/propostas/visao-proposta';
 import type { FichaInteressado } from '@/lib/crm/ficha-interessado';
 
 export type AcaoControle = (
   anterior: EstadoControleLead,
   dados: FormData,
 ) => Promise<EstadoControleLead>;
+
+/**
+ * A criação de proposta tem estado próprio, e não `EstadoControleLead`: ela é a
+ * única ação desta ficha que devolve um id — o da proposta criada, que a tela
+ * usa para levar a pessoa ao construtor.
+ */
+export type AcaoProposta = (
+  anterior: EstadoProposta,
+  dados: FormData,
+) => Promise<EstadoProposta>;
 
 /** Motivo de perda do catálogo, do jeito que o seletor precisa. */
 export type MotivoDePerdaNaTela = { id: string; nome: string; exigeDetalhe: boolean };
@@ -79,7 +97,11 @@ export type ControlesInteressadoProps = {
      * existe aqui e não precisa de uma segunda.
      */
     promover: AcaoControle;
+    /** Criar a proposta (tarefa 3.11b). Devolve o id, e por isso tem tipo próprio. */
+    criarProposta: AcaoProposta;
   };
+  /** As propostas deste cadastro. Vazia quando o perfil não vê preço. */
+  propostas: readonly PropostaDoLead[];
   /** O que o papel desta sessão pode fazer. Controle fechado diz por quê. */
   permissoes: {
     editar: boolean;
@@ -88,6 +110,10 @@ export type ControlesInteressadoProps = {
     promover: boolean;
     /** `cliente.ler`: sem ela não há link para a ficha do cliente. */
     verClientes: boolean;
+    /** `proposta.editar`: é o que cria proposta a partir do cadastro. */
+    propor: boolean;
+    /** `proposta.ler` **e** `preco.ler`: sem as duas a lista não mostra valor. */
+    verPrecos: boolean;
   };
 };
 
@@ -1027,6 +1053,7 @@ export function ControlesInteressado({
   tokenCsrf,
   acoes,
   permissoes,
+  propostas,
 }: ControlesInteressadoProps) {
   return (
     <div className="space-y-4">
@@ -1071,6 +1098,17 @@ export function ControlesInteressado({
         tokenCsrf={tokenCsrf}
         pode={permissoes.atribuir}
       />
+      {/* Proposta vem depois de etapa e antes de classificação e origem: ela é
+          a decisão comercial seguinte à etapa, e as duas últimas alimentam
+          relatório. */}
+      <ControleProposta
+        ficha={ficha}
+        propostas={propostas}
+        acao={acoes.criarProposta}
+        tokenCsrf={tokenCsrf}
+        pode={permissoes.propor}
+        vePreco={permissoes.verPrecos}
+      />
       <ControleOrigem
         ficha={ficha}
         acao={acoes.registrarOrigem}
@@ -1078,5 +1116,194 @@ export function ControlesInteressado({
         pode={permissoes.editar}
       />
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Montar proposta (tarefa 3.11b)
+// ---------------------------------------------------------------------------
+
+/**
+ * O ponto de partida da proposta, na ficha do cadastro que a origina.
+ *
+ * Aqui, e não numa tela própria de "nova proposta", porque proposta nasce de
+ * uma negociação concreta: a empresa, o cadastro e o histórico estão nesta
+ * página, e uma tela separada começaria pedindo de novo qual empresa é.
+ *
+ * ---------------------------------------------------------------------------
+ * A lista existe para a proposta não ficar inalcançável
+ * ---------------------------------------------------------------------------
+ * O construtor abre por id (`/admin/propostas/<id>`) e não há lista geral de
+ * propostas até a tarefa 3.12. Sem as linhas abaixo, quem criasse uma proposta
+ * e saísse da tela não teria caminho de volta — ela existiria no banco e em
+ * lugar nenhum da interface. É por isso que a lista vem **antes** do
+ * formulário: na segunda visita, continuar é mais comum que começar.
+ *
+ * Criar leva direto ao construtor. A pessoa pediu uma proposta; fazê-la
+ * procurar na lista a proposta que ela acabou de criar seria devolver trabalho.
+ */
+function ControleProposta({
+  ficha,
+  propostas,
+  acao,
+  tokenCsrf,
+  pode,
+  vePreco,
+}: {
+  ficha: FichaInteressado;
+  propostas: readonly PropostaDoLead[];
+  acao: AcaoProposta;
+  tokenCsrf: string;
+  /** `proposta.editar`. Sem ela o cartão lista e não cria. */
+  pode: boolean;
+  /** `preco.ler` **e** `proposta.ler`: sem as duas a lista não mostra valor. */
+  vePreco: boolean;
+}) {
+  const [estado, setEstado] = React.useState<EstadoProposta>(ESTADO_PROPOSTA_INICIAL);
+  const [enviando, setEnviando] = React.useState(false);
+  const [gravacoes, setGravacoes] = React.useState(0);
+  const formulario = React.useRef<HTMLFormElement>(null);
+  const roteador = useRouter();
+
+  // Os três estados em que propor é erro de quem clicou: rascunho é formulário
+  // que a empresa nem terminou, e perdido e arquivado são negociação encerrada.
+  // Todos os outros são negociação em algum ponto, e propor é justamente o que
+  // faz o cadastro andar.
+  const negociavel =
+    ficha.status !== 'RASCUNHO' && ficha.status !== 'PERDIDO' && ficha.status !== 'ARQUIVADO';
+
+  async function enviar(evento: React.FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (enviando) return;
+    setEnviando(true);
+
+    const dados = new FormData(evento.currentTarget);
+    dados.set('_csrf', tokenCsrf);
+    dados.set(CAMPO_NOVA_PROPOSTA.lead, ficha.id);
+
+    try {
+      const resposta = (await acao(estado, dados)) ?? { salvo: true, tentativa: Date.now() };
+      setEstado(resposta);
+      setEnviando(false);
+      if (resposta.salvo) setGravacoes((n) => n + 1);
+
+      const recusado = resposta.campos ? Object.keys(resposta.campos)[0] : null;
+      if (recusado) {
+        const campo = formulario.current?.querySelector<HTMLElement>(`[name="${recusado}"]`);
+        campo?.focus();
+        campo?.scrollIntoView({ block: 'center' });
+      }
+
+      // Criou: vai para o construtor. `push` e não `refresh`, porque o trabalho
+      // continua lá — a ficha não tem nada novo a mostrar além da linha que a
+      // navegação já deixa para trás.
+      if (resposta.salvo && resposta.propostaId) {
+        roteador.push(`/admin/propostas/${resposta.propostaId}`);
+        return;
+      }
+      roteador.refresh();
+    } catch {
+      setEstado({
+        erro:
+          'A requisição não chegou ao servidor: a conexão falhou no caminho. Confira a internet e ' +
+          'tente de novo — nada foi gravado.',
+        tentativa: Date.now(),
+      });
+      setEnviando(false);
+    }
+  }
+
+  function corpo() {
+    if (!vePreco) {
+      return (
+        <p className="text-[0.8125rem] leading-relaxed text-muted">
+          Proposta carrega valor em toda linha, e o seu perfil não inclui as permissões de ver
+          propostas e preços. Fale com um administrador master.
+        </p>
+      );
+    }
+
+    return (
+      <div className="space-y-3.5">
+        {propostas.length > 0 ? (
+          <ul className="divide-y divide-line rounded-md border border-line">
+            {propostas.map((p) => (
+              <li key={p.id}>
+                <Link
+                  href={`/admin/propostas/${p.id}`}
+                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2.5 transition-colors hover:bg-surface-sunken"
+                >
+                  <span className="min-w-0">
+                    <span className="block break-words text-[0.8125rem] font-medium text-ink">
+                      {p.titulo}
+                    </span>
+                    <span className="mt-0.5 block font-mono text-xs tabular-nums text-muted">
+                      {p.codigo}
+                      {p.versao === null ? '' : ` · versão ${p.versao}`}
+                      {p.congelada ? ' · congelada' : ''}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-xs tabular-nums text-ink-soft">
+                    {formatarReais(p.unicaCentavos)} único · {formatarReais(p.mensalCentavos)}/mês
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {!pode ? (
+          <p className="text-[0.8125rem] leading-relaxed text-muted">
+            Montar proposta exige a permissão de editar propostas, que o seu perfil não tem.
+            {propostas.length === 0 ? ' Este cadastro ainda não tem nenhuma.' : ''}
+          </p>
+        ) : !negociavel ? (
+          <p className="text-[0.8125rem] leading-relaxed text-muted">
+            Cadastro em “{rotuloInterno(ficha.status)}” não recebe proposta. Reabra o cadastro
+            pelo controle de etapa antes de montar uma.
+          </p>
+        ) : (
+          <form ref={formulario} onSubmit={enviar} noValidate className="space-y-3.5">
+            <fieldset disabled={enviando}>
+              <legend className="sr-only">Nova proposta</legend>
+              <Campo
+                key={`proposta-titulo-${gravacoes}`}
+                id="nova-proposta-titulo"
+                name={CAMPO_NOVA_PROPOSTA.titulo}
+                rotulo="Título da proposta"
+                maxLength={LIMITE_TITULO_PROPOSTA}
+                ajuda="É por ele que a proposta é reconhecida. O número é gerado pelo sistema."
+                erro={estado.campos?.[CAMPO_NOVA_PROPOSTA.titulo] ?? null}
+              />
+            </fieldset>
+
+            {estado.erro ? (
+              <Aviso tom="erro" urgente key={estado.tentativa}>
+                {estado.erro}
+              </Aviso>
+            ) : null}
+
+            <Botao type="submit" carregando={enviando} rotuloCarregando="Criando">
+              <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Montar proposta
+            </Botao>
+
+            <p className="text-xs leading-relaxed text-muted">
+              A proposta nasce em rascunho, com a versão 1 aberta. Nada é enviado à empresa neste
+              passo.
+            </p>
+          </form>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <Controle
+      titulo="Propostas"
+      descricao="Implantação, mensalidade, módulos, prazo, fidelidade e escopo desta negociação."
+    >
+      {corpo()}
+    </Controle>
   );
 }

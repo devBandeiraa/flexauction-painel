@@ -19,6 +19,7 @@ import { pode } from '@/lib/auth/rbac';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { fichaDoInteressado } from '@/lib/crm/ficha-interessado';
 import { filtroDaUrl, responsaveisPossiveis, urlDoFiltro } from '@/lib/crm/interessados';
+import { propostasDoLead } from '@/lib/propostas/visao-proposta';
 import { historicoDoLead, resumoDeInteracoes } from '@/lib/crm/interacoes';
 import { HistoricoInteressado } from '@/components/painel/HistoricoInteressado';
 import { DocumentosInteressado } from '@/components/painel/DocumentosInteressado';
@@ -34,6 +35,7 @@ import {
   excluirInteracaoDoInteressado,
   moverEtapaDoInteressado,
   mudarStatusDaTarefa,
+  criarPropostaDoInteressado,
   promoverInteressadoACliente,
   registrarInteracaoDoInteressado,
   registrarOrigemDoInteressado,
@@ -108,11 +110,21 @@ export default function FichaInteressadoPage({
     // ficha de cliente depois da promoção.
     promover: pode(ctx, 'cliente.editar'),
     verClientes: pode(ctx, 'cliente.ler'),
+    // Propor cria uma **proposta**, então a permissão é a de proposta e não a
+    // de lead (tarefa 3.11b). `verPrecos` exige as duas chaves porque toda
+    // linha da lista de propostas carrega valor (D-209).
+    propor: pode(ctx, 'proposta.editar'),
+    verPrecos: pode(ctx, 'proposta.ler') && pode(ctx, 'preco.ler'),
   };
   // A lista de quem pode receber interessado só é consultada e enviada quando
   // o seletor vai existir. Sem a permissão, o controle fecha e a lista de
   // nomes e ids da equipe iria no payload sem ninguém usar.
   const responsaveis = permissoes.atribuir ? responsaveisPossiveis(db, ctx) : [];
+  // Mesmo critério: a lista de propostas só é consultada quando o cartão vai
+  // mostrá-la. Sem `verPrecos`, valores iriam no payload sem leitor.
+  const propostas = permissoes.verPrecos
+    ? propostasDoLead(db, ctx, ficha.id, ficha.organizationId)
+    : [];
   // Duas listas, porque são duas perguntas: quem pode responder pelo cadastro
   // (`lead.atribuir`) e quem pode receber uma tarefa dele (`lead.editar`). Com
   // uma só, o seletor da tarefa ofereceria nome que o servidor recusa.
@@ -186,7 +198,9 @@ export default function FichaInteressadoPage({
                 atribuir: atribuirInteressado,
                 registrarOrigem: registrarOrigemDoInteressado,
                 promover: promoverInteressadoACliente,
+                criarProposta: criarPropostaDoInteressado,
               }}
+              propostas={propostas}
               permissoes={permissoes}
             />
             <PainelHistoricoResponsaveis ficha={ficha} />

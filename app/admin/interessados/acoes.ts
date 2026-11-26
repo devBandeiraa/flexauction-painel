@@ -1,6 +1,11 @@
 'use server';
 
 import {
+  processarCriacaoDeProposta,
+  type EstadoProposta,
+} from '@/lib/propostas/fluxo-proposta';
+
+import {
   processarAtribuicao,
   processarClassificacao,
   processarOrigem,
@@ -134,4 +139,24 @@ export async function promoverInteressadoACliente(
   dados: FormData,
 ): Promise<EstadoMutacaoCliente> {
   return processarPromocaoDeCliente(dados);
+}
+
+/**
+ * Criar a proposta a partir do cadastro (tarefa 3.11b, seção 6.4).
+ *
+ * Mora nas ações do interessado porque é na ficha dele que o gesto acontece,
+ * como a promoção a cliente. A empresa dona é lida do próprio lead, nunca do
+ * formulário (D-100); a permissão é `proposta.editar`, conferida pela borda, e
+ * `preco.ler`, conferida pelo fluxo logo depois.
+ *
+ * Devolve `EstadoProposta`, e não `EstadoControleLead`: é a única ação desta
+ * ficha que devolve um id — o da proposta criada, com que o componente leva a
+ * pessoa ao construtor. Sem `revalidatePath`, porque o trabalho continua na
+ * outra tela e a navegação já a carrega inteira.
+ */
+export async function criarPropostaDoInteressado(
+  _anterior: EstadoProposta,
+  dados: FormData,
+): Promise<EstadoProposta> {
+  return processarCriacaoDeProposta(dados);
 }
