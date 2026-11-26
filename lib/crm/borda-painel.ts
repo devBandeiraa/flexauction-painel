@@ -48,13 +48,22 @@ export const MENSAGEM_LEAD_FORA_DE_ALCANCE =
  * desde a migração `001`. O efeito colateral no lead (abrir ou encerrar
  * pendência) é que exige `lead.editar`, e quem confere isso é `analise.ts`,
  * que dispensa o efeito em silêncio registrado em vez de recusar a decisão.
+ *
+ * `promover` entrou com a tarefa 3.9c e é a mais distante das três: o gesto
+ * nasce na ficha do interessado e o que ele escreve é a **ficha de cliente**.
+ * A permissão é `cliente.editar` porque é a ficha de cliente que passa a
+ * existir; `lead.ler` continua exigido por este porteiro, e é certo que
+ * continue — quem promove está decidindo sobre um cadastro que precisa poder
+ * ler. A borda cabe aqui, e não num porteiro próprio, porque o alvo da
+ * conferência é um lead: a organização sai dele, nunca do formulário.
  */
-export type PermissaoDaFicha = 'editar' | 'atribuir' | 'analisar';
+export type PermissaoDaFicha = 'editar' | 'atribuir' | 'analisar' | 'promover';
 
 const CHAVE_DA_PERMISSAO: Record<PermissaoDaFicha, ChavePermissao> = {
   editar: 'lead.editar',
   atribuir: 'lead.atribuir',
   analisar: 'documento.analisar',
+  promover: 'cliente.editar',
 };
 
 const MENSAGEM_SEM_PERMISSAO: Record<PermissaoDaFicha, string> = {
@@ -64,6 +73,8 @@ const MENSAGEM_SEM_PERMISSAO: Record<PermissaoDaFicha, string> = {
     'Seu perfil não inclui a permissão de atribuir interessados. Fale com um administrador master.',
   analisar:
     'Seu perfil não inclui a permissão de analisar documentos. Fale com um administrador master.',
+  promover:
+    'Seu perfil não inclui a permissão de editar clientes, que é a que promove um cadastro ganho a cliente. Fale com um administrador master.',
 };
 
 export const MENSAGEM_SEM_LEITURA =

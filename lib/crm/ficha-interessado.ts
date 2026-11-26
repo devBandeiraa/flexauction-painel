@@ -154,6 +154,27 @@ export type FichaInteressado = {
   historicoResponsaveis: PeriodoDeResponsabilidade[];
   origem: OrigemDaFicha | null;
 
+  /**
+   * A empresa deste cadastro já tem ficha de cliente, e desde quando
+   * (tarefa 3.8).
+   *
+   * Está aqui porque é a pergunta que o controle de promover faz antes de se
+   * desenhar: promover duas vezes é recusado pelo servidor, e botão que só
+   * falha é pior que a frase que explica. Vem da organização, não do lead —
+   * `cliente_desde` é marca da empresa.
+   */
+  empresaPromovidaEm: string | null;
+  /**
+   * A ficha de cliente foi construída a partir de **outro** cadastro desta
+   * mesma empresa.
+   *
+   * A organização é única por CNPJ e pode ter mais de um cadastro ao longo do
+   * tempo. Sem esta distinção, a tela diria "já promovida" sem dizer que não
+   * foi por este cadastro — e quem lê conclui que os dados desta ficha foram
+   * aproveitados, quando o que a ficha de cliente guarda são os do outro.
+   */
+  empresaPromovidaDeOutroCadastro: boolean;
+
   /** Agregados do cadastro. Número, nunca lista: a lista é das tarefas 3.6 e 3.9. */
   pendenciasAbertas: number;
   pendenciasTotal: number;
@@ -320,6 +341,13 @@ export function fichaDoInteressado(
     [leadId],
   );
 
+  // A marca de promoção vive na organização, e é lida com o id que o próprio
+  // lead aponta — nunca com id vindo de fora.
+  const empresa = db.one<{ cliente_desde: string | null; lead_origem_id: string | null }>(
+    'SELECT cliente_desde, lead_origem_id FROM organizations WHERE id = ? AND excluido_em IS NULL',
+    [lead.organization_id],
+  );
+
   const agregados = db.one<{
     pendencias_abertas: number;
     pendencias_total: number;
@@ -411,6 +439,11 @@ export function fichaDoInteressado(
           utmContent: origemBruta.utm_content,
         }
       : null,
+
+    empresaPromovidaEm: empresa?.cliente_desde ?? null,
+    empresaPromovidaDeOutroCadastro: Boolean(
+      empresa?.cliente_desde && empresa.lead_origem_id !== lead.id,
+    ),
 
     pendenciasAbertas: Number(agregados?.pendencias_abertas ?? 0),
     pendenciasTotal: Number(agregados?.pendencias_total ?? 0),

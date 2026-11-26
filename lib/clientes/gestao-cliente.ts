@@ -56,6 +56,7 @@ import {
   transicaoClientePermitida,
   type StatusCliente,
 } from '../dominio/cliente-status.ts';
+import { LIMITE_MOTIVO_STATUS, LIMITE_NOTA_INTERNA } from './estados-cliente.ts';
 
 /** Verbos da trilha, no padrão `entidade.acao` da auditoria. */
 export const ACAO_CLIENTE = {
@@ -87,8 +88,11 @@ const PERMISSAO_EDITAR = 'cliente.editar';
  */
 const PERMISSAO_LER = 'cliente.ler';
 
-export const LIMITE_MOTIVO_STATUS = 500;
-export const LIMITE_NOTA_INTERNA = 2000;
+// Os dois limites moram em `estados-cliente.ts`, que não tem import nenhum: o
+// campo da tela precisa do mesmo número, e componente de cliente não pode
+// alcançar este módulo, que lê o banco. Reexportados para quem já os importava
+// daqui.
+export { LIMITE_MOTIVO_STATUS, LIMITE_NOTA_INTERNA } from './estados-cliente.ts';
 
 export type ContextoCliente = {
   ator: Ator;

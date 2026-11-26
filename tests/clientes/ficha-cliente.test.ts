@@ -219,6 +219,84 @@ describe('fichaDoCliente — cadastro e estado', () => {
     assert.equal(ficha.clienteDesde, null);
     assert.equal(ficha.cadastroDeOrigem, null);
     assert.equal(ficha.representante.cpfMascarado, null);
+    // Sem cadastro nenhum, não há por onde promover — e aí o nulo é verdade.
+    assert.equal(ficha.cadastroPromovivel, null);
+    assert.equal(ficha.cadastroRestrito, false);
+  });
+
+  /**
+   * `cadastroDeOrigem` e `cadastroPromovivel` respondem a perguntas diferentes,
+   * e confundi-las produziu uma frase falsa na tela (tarefa 3.9c): o controle
+   * de estado leu o primeiro para dizer por onde promover, e como
+   * `lead_origem_id` só é escrito **na** promoção, ele afirmava "não há
+   * cadastro de origem ligado a esta empresa" numa empresa com cadastro ganho
+   * esperando. Estes três testes fixam a diferença.
+   */
+  test('empresa não promovida com cadastro ganho tem por onde promover', () => {
+    const c = cenarioDuasEmpresas();
+    // O cadastro ganho existe; a promoção, não. É o estado em que a tela
+    // precisa apontar o caminho em vez de negar o cadastro.
+    c.db.run(
+      `INSERT INTO leads (id, organization_id, protocolo, status, status_em, enviado_em,
+                          razao_social, cnpj, criado_em, atualizado_em)
+       VALUES ('led_pronto', 'org_a', 'FX-2026-PRONTO', 'GANHO', ?, ?,
+               'Alfa Leilões e Gestão Patrimonial Ltda', '11111111000191', ?, ?)`,
+      [AGORA, AGORA, AGORA, AGORA],
+    );
+
+    const ficha = fichaDoCliente(c.db, c.ctxFlex, 'org_a');
+
+    assert.equal(ficha?.promovido, false);
+    // A ficha ainda não veio de lugar nenhum...
+    assert.equal(ficha?.cadastroDeOrigem, null);
+    // ...e mesmo assim há por onde promovê-la.
+    assert.equal(ficha?.cadastroPromovivel?.id, 'led_pronto');
+    assert.equal(ficha?.cadastroPromovivel?.status, 'GANHO');
+  });
+
+  test('cadastro que não está ganho não é caminho de promoção', () => {
+    const c = cenarioDuasEmpresas();
+    c.db.run(
+      `INSERT INTO leads (id, organization_id, protocolo, status, status_em, enviado_em,
+                          razao_social, cnpj, criado_em, atualizado_em)
+       VALUES ('led_negociando', 'org_a', 'FX-2026-NEG', 'NEGOCIACAO', ?, ?,
+               'Alfa Leilões e Gestão Patrimonial Ltda', '11111111000191', ?, ?)`,
+      [AGORA, AGORA, AGORA, AGORA],
+    );
+
+    // Apontar um cadastro em negociação daria à pessoa um link para um cartão
+    // sem botão: a regra de promoção recusa qualquer status que não seja GANHO.
+    assert.equal(fichaDoCliente(c.db, c.ctxFlex, 'org_a')?.cadastroPromovivel, null);
+  });
+
+  test('empresa já promovida não tem caminho de promoção aberto', () => {
+    const c = cenarioDuasEmpresas();
+    comClientePromovido(c);
+
+    const ficha = fichaDoCliente(c.db, c.ctxFlex, 'org_a');
+
+    assert.equal(ficha?.cadastroDeOrigem?.id, 'led_1');
+    // O mesmo cadastro ganho continua lá, e promovê-lo de novo é recusado:
+    // oferecer o caminho seria oferecer um botão que sempre falha.
+    assert.equal(ficha?.cadastroPromovivel, null);
+  });
+
+  test('sem lead.ler o caminho de promoção some, e a ficha diz que é restrição', () => {
+    const c = cenarioDuasEmpresas();
+    c.db.run(
+      `INSERT INTO leads (id, organization_id, protocolo, status, status_em, enviado_em,
+                          razao_social, cnpj, criado_em, atualizado_em)
+       VALUES ('led_pronto', 'org_a', 'FX-2026-PRONTO', 'GANHO', ?, ?,
+               'Alfa Leilões e Gestão Patrimonial Ltda', '11111111000191', ?, ?)`,
+      [AGORA, AGORA, AGORA, AGORA],
+    );
+
+    // O Financeiro abre a carteira e não abre cadastro. O caminho some, e
+    // `cadastroRestrito` é o que impede a tela de dizer "não há cadastro".
+    const ficha = fichaDoCliente(c.db, ctxComPapel(c.db, 'FINANCEIRO'), 'org_a');
+
+    assert.equal(ficha?.cadastroPromovivel, null, 'o protocolo do cadastro vazou');
+    assert.equal(ficha?.cadastroRestrito, true);
   });
 
   test('id inexistente, vazio ou de empresa excluída devolve nulo', () => {

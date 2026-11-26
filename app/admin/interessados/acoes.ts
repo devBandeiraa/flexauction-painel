@@ -16,6 +16,10 @@ import {
   processarPrevisaoDeFechamento,
 } from '@/lib/crm/fluxo-funil';
 import { processarDecisaoDocumental } from '@/lib/documentos/fluxo-analise';
+import {
+  processarPromocaoDeCliente,
+  type EstadoMutacaoCliente,
+} from '@/lib/clientes/fluxo-cliente';
 
 /**
  * Os dois controles do funil (tarefa 3.5b, seção 6.2, itens 7 e 8).
@@ -112,4 +116,22 @@ export async function decidirDocumentoDoInteressado(
   dados: FormData,
 ): Promise<EstadoControleLead> {
   return processarDecisaoDocumental(dados);
+}
+
+/**
+ * Promover o interessado ganho a cliente (tarefa 3.9c, seções 6.3 e 7).
+ *
+ * Mora nas ações do interessado porque é na ficha dele que o gesto acontece,
+ * ainda que o que ele escreva seja a ficha de cliente. A permissão é
+ * `cliente.editar`, conferida pela borda.
+ *
+ * Mesmo padrão das outras: só repassa para o fluxo. Sem `revalidatePath` —
+ * a ficha é `force-dynamic` e o componente pede `router.refresh()` quando a
+ * gravação passa, que é o que troca o botão pelo link para a ficha de cliente.
+ */
+export async function promoverInteressadoACliente(
+  _anterior: EstadoMutacaoCliente,
+  dados: FormData,
+): Promise<EstadoMutacaoCliente> {
+  return processarPromocaoDeCliente(dados);
 }

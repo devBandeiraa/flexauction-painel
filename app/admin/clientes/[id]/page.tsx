@@ -16,6 +16,7 @@ import {
   PainelSecoesFuturas,
   PainelUsuarios,
 } from '@/components/painel/FichaCliente';
+import { ControleEstadoCliente } from '@/components/painel/ControleEstadoCliente';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
@@ -24,7 +25,7 @@ import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { fichaDoCliente } from '@/lib/clientes/ficha-cliente';
 import { filtroDaCarteira, urlDaCarteira } from '@/lib/clientes/carteira';
 import { sairDoPainel } from '../../acoes';
-import { revelarCpfDoCliente } from '../acoes';
+import { mudarEstadoDoCliente, revelarCpfDoCliente } from '../acoes';
 
 export const metadata: Metadata = {
   title: 'Cliente · Painel',
@@ -129,6 +130,15 @@ export default function FichaClientePage({
 
           <div className="order-1 min-w-0 space-y-4 lg:order-2">
             <PainelEstado ficha={ficha} />
+            {/* O controle vem logo depois da leitura do estado: a leitura
+                pergunta em que pé a conta está, o controle responde. E vem
+                antes do histórico, que é consulta e não ação. */}
+            <ControleEstadoCliente
+              ficha={ficha}
+              tokenCsrf={tokenCsrf}
+              acao={mudarEstadoDoCliente}
+              pode={pode(ctx, 'cliente.editar')}
+            />
             <PainelHistoricoEstado ficha={ficha} />
           </div>
         </div>

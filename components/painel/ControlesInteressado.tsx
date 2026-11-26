@@ -1,7 +1,9 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ArrowRight, Building2 } from 'lucide-react';
 import { Botao } from '@/components/ui/Botao';
 import { Aviso } from '@/components/ui/Aviso';
 import { Campo } from '@/components/ui/Campo';
@@ -68,9 +70,25 @@ export type ControlesInteressadoProps = {
     classificar: AcaoControle;
     atribuir: AcaoControle;
     registrarOrigem: AcaoControle;
+    /**
+     * Promover a cliente (tarefa 3.9c).
+     *
+     * O tipo é o mesmo `AcaoControle` das outras porque a forma da resposta é
+     * a mesma — `EstadoMutacaoCliente` e `EstadoControleLead` têm os mesmos
+     * campos, de propósito: a costura de recusa, gravação e "nada mudou" já
+     * existe aqui e não precisa de uma segunda.
+     */
+    promover: AcaoControle;
   };
   /** O que o papel desta sessão pode fazer. Controle fechado diz por quê. */
-  permissoes: { editar: boolean; atribuir: boolean };
+  permissoes: {
+    editar: boolean;
+    atribuir: boolean;
+    /** `cliente.editar`: é o que promove um cadastro ganho a cliente. */
+    promover: boolean;
+    /** `cliente.ler`: sem ela não há link para a ficha do cliente. */
+    verClientes: boolean;
+  };
 };
 
 const PONTO_CLASSIFICACAO: Record<ClassificacaoLead, string> = {
@@ -163,8 +181,14 @@ function Resposta({
   }
   if (estado.salvo) {
     return (
+      // A observação entra **dentro** do aviso de sucesso, e não como parágrafo
+      // depois dele: o `key` do aviso é o que faz o leitor de tela reanunciar a
+      // resposta, e texto solto ao lado ficaria fora desse anúncio.
       <Aviso tom="sucesso" key={estado.tentativa}>
         {textoSalvo}
+        {estado.observacao ? (
+          <span className="mt-1 block text-[0.8125rem] leading-relaxed">{estado.observacao}</span>
+        ) : null}
       </Aviso>
     );
   }
@@ -820,10 +844,177 @@ function ControleOrigem({
   );
 }
 
+// ---------------------------------------------------------------------------
+// Promover a cliente
+// ---------------------------------------------------------------------------
+
 /**
- * Os três controles comerciais da ficha.
+ * O controle que faz a carteira de clientes existir (tarefa 3.9c, D-180).
  *
- * Três formulários independentes, e não um só com três blocos: cada um grava
+ * **Ele só se desenha quando tem o que dizer**: cadastro em "Ganho", ou empresa
+ * que já tem ficha de cliente. Nas outras etapas o cartão seria um lembrete de
+ * algo que ninguém pode fazer ainda, numa coluna que já tem cinco controles — e
+ * o controle de etapa, logo abaixo, é quem ensina o caminho até "Ganho".
+ *
+ * Duas frases carregam o peso da tarefa, e as duas precisam estar antes do
+ * clique: **o que a promoção copia** e **o que ela não faz**. A segunda é a
+ * regra inegociável da seção 2 — cadastro não é contratação, e promover não
+ * libera acesso nenhum (D-166). Quem clica aqui esperando "liberar o cliente"
+ * precisa descobrir isso lendo, não esperando.
+ *
+ * A confirmação em dois passos é a mesma da desativação de tipo de documento:
+ * promover não se desfaz. Não existe "despromover", porque a ficha passa a ser
+ * a verdade cadastral da empresa, e o que vier depois é correção lá.
+ */
+function ControlePromocao({
+  ficha,
+  acao,
+  tokenCsrf,
+  pode,
+  verClientes,
+}: {
+  ficha: FichaInteressado;
+  acao: AcaoControle;
+  tokenCsrf: string;
+  pode: boolean;
+  verClientes: boolean;
+}) {
+  const { estado, enviando, enviar } = useControle(acao, tokenCsrf, ficha.id);
+  const [confirmando, setConfirmando] = React.useState(false);
+  const promovidaEm = ficha.empresaPromovidaEm;
+  const ganho = ficha.status === 'GANHO';
+
+  /**
+   * Depois de gravar, o passo de confirmação volta ao início.
+   *
+   * Sem isto o cartão relido mostraria "Confirmar a promoção" sobre uma empresa
+   * que já foi promovida — o mesmo defeito dos rádios do controle de etapa
+   * (D-123), medido no navegador: estado local sobrevive à releitura.
+   */
+  React.useEffect(() => {
+    if (promovidaEm) setConfirmando(false);
+  }, [promovidaEm]);
+
+  // Nada a dizer: nem é ganho, nem é cliente. O cartão não existe.
+  if (!ganho && !promovidaEm) return null;
+
+  function corpo() {
+    if (promovidaEm) {
+      return (
+        <div className="space-y-3">
+          <p className="text-[0.8125rem] leading-relaxed text-ink-soft">
+            Esta empresa tem ficha de cliente desde {dataBR(promovidaEm)}.
+            {ficha.empresaPromovidaDeOutroCadastro
+              ? ' Ela foi criada a partir de outro cadastro da mesma empresa, então os dados deste cadastro não foram copiados para lá.'
+              : ' O cadastro, o endereço, o representante e os contatos deste cadastro foram copiados para ela.'}
+          </p>
+          {verClientes ? (
+            <Link
+              href={`/admin/clientes/${ficha.organizationId}`}
+              className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
+            >
+              Abrir a ficha do cliente
+              <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </Link>
+          ) : (
+            <p className="text-xs leading-relaxed text-muted">
+              Abrir a ficha de cliente exige a permissão de ver clientes, que o seu perfil não tem.
+            </p>
+          )}
+        </div>
+      );
+    }
+
+    if (!pode) {
+      return (
+        <Fechado>
+          Promover a cliente exige a permissão de editar clientes, que o seu perfil não tem. Este
+          cadastro está ganho e espera a promoção de quem a tenha.
+        </Fechado>
+      );
+    }
+
+    return (
+      <form onSubmit={enviar} noValidate className="space-y-3.5">
+        <div className="space-y-2 rounded-md border border-line bg-surface-sunken/50 p-3">
+          <p className="text-[0.8125rem] font-medium text-ink">A promoção copia para a ficha</p>
+          <ul className="space-y-1 text-xs leading-relaxed text-ink-soft">
+            <li>o cadastro, o endereço e o representante desta empresa;</li>
+            <li>
+              {ficha.contatos.length === 0
+                ? 'nenhum contato: este cadastro não tem contato registrado;'
+                : `${ficha.contatos.length === 1 ? 'o contato' : `os ${ficha.contatos.length} contatos`} do cadastro;`}
+            </li>
+            <li>a data de hoje, como “cliente desde”.</li>
+          </ul>
+        </div>
+
+        {/* A regra inegociável da seção 2, dita onde ela é mais fácil de
+            confundir. Não é rodapé jurídico: é o que separa este botão de
+            "liberar o cliente no sistema". */}
+        <p className="text-xs leading-relaxed text-ink-soft">
+          <span className="font-medium text-ink">Não libera acesso nenhum.</span> A empresa continua
+          em “Prospect” e os usuários dela não entram no sistema de leilões: isso depende de
+          contrato formalizado e de provisionamento.
+        </p>
+
+        {confirmando ? (
+          <div className="space-y-3">
+            <p className="text-xs leading-relaxed text-warning">
+              A promoção não se desfaz: a partir dela, a ficha de cliente é a verdade cadastral
+              desta empresa.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Botao type="submit" carregando={enviando} rotuloCarregando="Promovendo">
+                Confirmar a promoção
+              </Botao>
+              <Botao type="button" variante="fantasma" onClick={() => setConfirmando(false)}>
+                Cancelar
+              </Botao>
+            </div>
+          </div>
+        ) : (
+          <Botao type="button" onClick={() => setConfirmando(true)}>
+            <Building2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Promover a cliente
+          </Botao>
+        )}
+      </form>
+    );
+  }
+
+  return (
+    <Controle
+      titulo="Ficha de cliente"
+      descricao={
+        promovidaEm
+          ? 'O registro cadastral desta empresa como cliente da Flex.'
+          : 'Ganhar o negócio é a decisão comercial; a ficha de cliente é o registro dela.'
+      }
+    >
+      {/* A resposta fica **fora** de `corpo()`, e é o único controle da ficha
+          em que isso é necessário: a gravação que dá certo troca o corpo
+          inteiro — o formulário some e entra o bloco "já é cliente". Com o
+          aviso dentro do formulário, ele era desmontado junto, e quem clicava
+          via o cartão mudar de forma sem nunca ler "promovida" nem a frase de
+          que nenhum acesso foi liberado. Medido no navegador; é o mesmo
+          defeito de D-141 e D-160, pela terceira vez. */}
+      <div className="space-y-3.5">
+        <Resposta
+          estado={estado}
+          textoSalvo="Empresa promovida a cliente. A ficha de cliente já existe."
+          textoSemMudanca="Nada mudou nesta empresa."
+        />
+        {corpo()}
+      </div>
+    </Controle>
+  );
+}
+
+/**
+ * Os controles comerciais da ficha.
+ *
+ * Formulários independentes, e não um só com vários blocos: cada um grava
  * uma coisa, tem a sua permissão e a sua resposta. Um formulário único faria o
  * erro de um campo barrar a gravação dos outros dois, e obrigaria quem só quer
  * classificar a reenviar origem e responsável junto.
@@ -839,8 +1030,20 @@ export function ControlesInteressado({
 }: ControlesInteressadoProps) {
   return (
     <div className="space-y-4">
-      {/* Etapa primeiro: é o controle que a pessoa veio usar. Classificação e
-          origem alimentam relatório; etapa é a decisão comercial. */}
+      {/* Promover vem antes de tudo, e só aparece em cadastro ganho ou já
+          promovido: naquele momento é a única coisa que falta fazer, e deixá-la
+          no fim da coluna, abaixo de cinco cartões, é esconder o passo que faz
+          a carteira de clientes existir. */}
+      <ControlePromocao
+        ficha={ficha}
+        acao={acoes.promover}
+        tokenCsrf={tokenCsrf}
+        pode={permissoes.promover}
+        verClientes={permissoes.verClientes}
+      />
+      {/* Etapa depois: é o controle que a pessoa veio usar no resto do ciclo.
+          Classificação e origem alimentam relatório; etapa é a decisão
+          comercial. */}
       <ControleEtapa
         ficha={ficha}
         motivosDePerda={motivosDePerda}

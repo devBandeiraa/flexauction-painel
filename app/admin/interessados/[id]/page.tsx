@@ -34,6 +34,7 @@ import {
   excluirInteracaoDoInteressado,
   moverEtapaDoInteressado,
   mudarStatusDaTarefa,
+  promoverInteressadoACliente,
   registrarInteracaoDoInteressado,
   registrarOrigemDoInteressado,
 } from '../acoes';
@@ -102,6 +103,11 @@ export default function FichaInteressadoPage({
   const permissoes = {
     editar: pode(ctx, 'lead.editar'),
     atribuir: pode(ctx, 'lead.atribuir'),
+    // Promover escreve a ficha de **cliente**, então a permissão é a de cliente
+    // e não a de lead (tarefa 3.9c). `verClientes` só decide se há link para a
+    // ficha de cliente depois da promoção.
+    promover: pode(ctx, 'cliente.editar'),
+    verClientes: pode(ctx, 'cliente.ler'),
   };
   // A lista de quem pode receber interessado só é consultada e enviada quando
   // o seletor vai existir. Sem a permissão, o controle fecha e a lista de
@@ -179,6 +185,7 @@ export default function FichaInteressadoPage({
                 classificar: classificarInteressado,
                 atribuir: atribuirInteressado,
                 registrarOrigem: registrarOrigemDoInteressado,
+                promover: promoverInteressadoACliente,
               }}
               permissoes={permissoes}
             />

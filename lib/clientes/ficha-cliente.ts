@@ -271,6 +271,22 @@ export type FichaCliente = {
    * empresa cuja ficha a pessoa já abriu, e custa menos que a frase errada.
    */
   cadastroRestrito: boolean;
+  /**
+   * O cadastro ganho desta empresa que **ainda** pode promovê-la (tarefa 3.9c).
+   *
+   * `cadastroDeOrigem` responde "de onde esta ficha de cliente veio", e só
+   * existe depois da promoção — `lead_origem_id` é escrito nela. Antes dela
+   * esse campo é nulo em toda empresa, inclusive nas que têm cadastro ganho
+   * esperando. O controle de estado leu esse nulo e afirmou "não há cadastro
+   * de origem ligado a esta empresa" na única tela em que a pessoa precisava
+   * do caminho contrário — a frase era falsa e o caminho sumia.
+   *
+   * Então são duas perguntas e dois campos. Este responde "por onde se
+   * promove", é nulo quando a empresa já foi promovida (não há o que
+   * promover), e segue a mesma regra de permissão do outro: sem `lead.ler`
+   * vem nulo, e `cadastroRestrito` é quem distingue restrição de ausência.
+   */
+  cadastroPromovivel: CadastroDeOrigem | null;
 
   contatos: ContatoDoCliente[];
   usuarios: BlocoRestrito<UsuarioVinculado>;
@@ -538,7 +554,12 @@ export function fichaDoCliente(
 
     representante: representanteDaFicha(db, ctx, org),
     cadastroDeOrigem: cadastroDeOrigem(db, ctx, org.lead_origem_id, org.id),
-    cadastroRestrito: org.lead_origem_id !== null && !podeVerCadastro(ctx),
+    cadastroPromovivel: org.cliente_desde ? null : cadastroPromovivel(db, ctx, org.id),
+    // Restrição vale para qualquer um dos dois: quem não tem `lead.ler` não
+    // abre nem o cadastro de origem nem o que promoveria, e a tela precisa
+    // dizer isso em vez de afirmar que não existem.
+    cadastroRestrito:
+      !podeVerCadastro(ctx) && (org.lead_origem_id !== null || temCadastroGanho(db, org.id)),
 
     contatos: contatosDoCliente(db, org.id),
     usuarios: usuariosVinculados(db, ctx, org.id),
@@ -677,6 +698,64 @@ function cadastroDeOrigem(
     enviadoEm: lead.enviado_em,
     criadoEm: lead.criado_em,
   };
+}
+
+/**
+ * O cadastro ganho mais recente da empresa, que é por onde a promoção passa.
+ *
+ * Só `GANHO`, e não "o último cadastro": a regra de `promoverLeadACliente`
+ * recusa qualquer outro status, e apontar um cadastro em negociação daria à
+ * pessoa um link que leva a um cartão sem botão.
+ *
+ * O mais recente entre vários, porque a organização é única por CNPJ e a
+ * empresa pode ter se cadastrado mais de uma vez. Desempate por id, como todas
+ * as outras leituras do projeto: dois cadastros no mesmo instante voltariam em
+ * ordem indefinida.
+ */
+function cadastroPromovivel(
+  db: Banco,
+  ctx: Contexto,
+  organizacaoId: string,
+): CadastroDeOrigem | null {
+  if (!podeVerCadastro(ctx)) return null;
+  const lead = db.one<{
+    id: string;
+    protocolo: string | null;
+    status: string;
+    enviado_em: string | null;
+    criado_em: string;
+  }>(
+    `SELECT id, protocolo, status, enviado_em, criado_em
+       FROM leads
+      WHERE organization_id = ? AND status = 'GANHO' AND excluido_em IS NULL
+      ORDER BY status_em DESC, id DESC
+      LIMIT 1`,
+    [organizacaoId],
+  );
+  if (!lead) return null;
+  if (!eStatusLead(lead.status)) {
+    throw new Error(`Status de lead desconhecido no banco: ${String(lead.status)}`);
+  }
+  return {
+    id: lead.id,
+    protocolo: lead.protocolo,
+    status: lead.status,
+    rotuloStatus: rotuloInternoLead(lead.status),
+    enviadoEm: lead.enviado_em,
+    criadoEm: lead.criado_em,
+  };
+}
+
+/** Há cadastro ganho nesta empresa? Pergunta de existência, sem ler o dado. */
+function temCadastroGanho(db: Banco, organizacaoId: string): boolean {
+  return (
+    db.one<{ id: string }>(
+      `SELECT id FROM leads
+        WHERE organization_id = ? AND status = 'GANHO' AND excluido_em IS NULL
+        LIMIT 1`,
+      [organizacaoId],
+    ) !== null
+  );
 }
 
 function contatosDoCliente(db: Banco, organizacaoId: string): ContatoDoCliente[] {

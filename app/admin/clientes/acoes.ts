@@ -1,9 +1,13 @@
 'use server';
 
 import { processarRevelacaoDeCpf, type EstadoCpf } from '@/lib/clientes/fluxo-cpf';
+import {
+  processarMudancaDeEstado,
+  type EstadoMutacaoCliente,
+} from '@/lib/clientes/fluxo-cliente';
 
 /**
- * A única mutação das telas de cliente (tarefa 3.9b).
+ * A leitura auditada do CPF (tarefa 3.9b).
  *
  * "Mutação" porque ela **escreve**: o que ela grava é a trilha da leitura do
  * CPF, antes de devolver o número (D-169). Ler dado pessoal sensível é ato
@@ -22,4 +26,23 @@ export async function revelarCpfDoCliente(
   dados: FormData,
 ): Promise<EstadoCpf> {
   return processarRevelacaoDeCpf(dados);
+}
+
+/**
+ * Mudar o estado do cliente (tarefa 3.9c, seções 6.3 e 7).
+ *
+ * Primeira ação **de escrita de verdade** destas telas: até aqui a ficha só
+ * lia. Como as outras do Painel, só repassa para o fluxo — a sessão, o CSRF, a
+ * permissão, as transições válidas, o motivo obrigatório e a trilha moram em
+ * `lib/`, que o teste alcança sem simular o framework.
+ *
+ * Sem `revalidatePath`: a ficha é `force-dynamic` e o componente pede
+ * `router.refresh()` quando a gravação passa, então o estado novo, o histórico
+ * e os destinos válidos voltam juntos.
+ */
+export async function mudarEstadoDoCliente(
+  _anterior: EstadoMutacaoCliente,
+  dados: FormData,
+): Promise<EstadoMutacaoCliente> {
+  return processarMudancaDeEstado(dados);
 }
