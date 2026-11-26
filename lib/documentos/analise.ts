@@ -1,0 +1,486 @@
+/**
+ * Análise documental (seção 4.4, último parágrafo; seção 7, linha "Documento";
+ * tarefa 3.6).
+ *
+ * A equipe da Flex olha o arquivo que o interessado enviou e decide: aprovar,
+ * recusar com motivo ou exigir reenvio. É o único lugar da plataforma que
+ * grava `documento_versoes.decisao`.
+ *
+ * ---------------------------------------------------------------------------
+ * O que este módulo reusa em vez de reescrever
+ * ---------------------------------------------------------------------------
+ * O estado do documento (seção 7) **não** é gravado: ele é derivado da decisão
+ * da versão atual por `statusDoDocumento` (`lib/dominio/documentos.ts`). Duas
+ * colunas de estado sincronizadas à mão divergem em silêncio, que é a lição de
+ * D-006 e a decisão 2 de `008_documentos.sql`.
+ *
+ * A pendência que a recusa gera **não** é tabela nova nem fluxo paralelo: é
+ * `solicitarComplementacao` (tarefa 2.15), que já abre `lead_pendencias`, leva
+ * o lead para `AGUARDANDO_DOCUMENTOS` quando a transição vale, grava a trilha
+ * e avisa o representante. E a aprovação chama `resolverComplementacao`, que
+ * já devolve o lead a `EM_ANALISE` quando a última pendência viva encerra.
+ * Esta é a parte da tarefa que diz "pendência refletida no status do lead e na
+ * visão do interessado": a visão do interessado é a que já existe, não uma
+ * segunda.
+ *
+ * ---------------------------------------------------------------------------
+ * Três regras que este módulo não negocia
+ * ---------------------------------------------------------------------------
+ * **só a versão atual é decidida.** Versão superada é histórico: a decisão que
+ * ela teve é o que a equipe pensou naquele dia, e reescrevê-la apagaria o
+ * "manter histórico e justificativa" da seção 7. Corrigir uma decisão errada
+ * da versão atual, sim, é permitido — e o valor anterior fica na trilha. Sem
+ * isso, uma aprovação equivocada seria definitiva, o que é o pior dos dois
+ * lados: aprovado satisfaz a exigência.
+ *
+ * **não se aprova arquivo que ninguém pode abrir.** Infectado e ainda não
+ * varrido não são entregáveis (`arquivoLiberavel`), e aprová-los diria que a
+ * documentação está cumprida por um arquivo que nunca vai sair do
+ * armazenamento. Recusar e exigir reenvio continuam liberados: é exatamente o
+ * que se faz com arquivo infectado.
+ *
+ * **a decisão é o ato principal; o efeito no lead é consequência.** Se o lead
+ * já foi ganho, perdido ou arquivado, ou se quem analisa não tem `lead.editar`,
+ * a pendência não abre — e a decisão sobre o documento vale de qualquer jeito.
+ * O que não acontece fica na trilha como dispensado, no mesmo padrão que
+ * `complementacao.ts` usa para transição de status que não vale.
+ */
+import type { Banco } from '../db/driver.ts';
+import { repositorio } from '../db/repositorio.ts';
+import { escopoDeDados, type Contexto } from '../tenant/contexto.ts';
+import { exigirPermissao } from '../auth/rbac.ts';
+import { pode } from '../auth/rbac.ts';
+import { registrarAlteracao, registrarEvento, type Ator, type Origem } from '../auditoria.ts';
+import {
+  DECISOES_DOCUMENTO,
+  arquivoLiberavel,
+  statusDoDocumento,
+  type DecisaoDocumento,
+  type StatusAntivirus,
+  type StatusDocumento,
+} from '../dominio/documentos.ts';
+import { LIMITE_DESCRICAO, LIMITE_NOTA_INTERNA } from '../dominio/pendencias.ts';
+import type { StatusLead } from '../dominio/lead-status.ts';
+import {
+  pendenciasVivas,
+  resolverComplementacao,
+  solicitarComplementacao,
+} from '../cadastro/complementacao.ts';
+import type { VersaoDocumento } from './upload.ts';
+
+/** Verbos da trilha, no padrão `entidade.acao` da auditoria. */
+export const ACAO_ANALISE = {
+  decidida: 'documento.analise.decidida',
+  pendenciaDispensada: 'documento.analise.pendencia_dispensada',
+} as const;
+
+/** Permissão de Painel que a seção 6.6 reserva para esta decisão. */
+export const PERMISSAO_ANALISE = 'documento.analisar';
+/** Permissão exigida para o efeito colateral no lead (abrir/encerrar pendência). */
+export const PERMISSAO_PENDENCIA = 'lead.editar';
+
+export type ContextoAnalise = {
+  ator: Ator;
+  origem: Origem;
+  agora?: Date;
+};
+
+export type EntradaAnalise = {
+  /** Versão atual do dossiê. Id de linha, conferido contra a organização. */
+  versaoId: string;
+  /** Organização dona do documento. Obrigatória: quem analisa é a Flex. */
+  organizacao: string;
+  decisao: DecisaoDocumento;
+  /**
+   * O que o interessado lê quando o documento não é aceito. Obrigatório em
+   * `RECUSADO` e `REENVIAR`; ignorado em `APROVADO`, porque motivo pendurado
+   * em documento aprovado é campo que mente.
+   */
+  motivo?: string | null;
+  /** Recado entre colegas da Flex. Nunca sai do Painel. */
+  notaInterna?: string | null;
+  /** Prazo repassado à pendência aberta pela recusa. Opcional. */
+  prazoEm?: string | null;
+};
+
+export type MotivoRecusaAnalise =
+  | 'versao_inexistente'
+  | 'versao_superada'
+  | 'decisao_invalida'
+  | 'motivo_ausente'
+  | 'motivo_curto'
+  | 'motivo_longo'
+  | 'nota_longa'
+  | 'arquivo_nao_liberavel';
+
+/** Por que o efeito no lead não aconteceu. `null` quando aconteceu. */
+export type MotivoPendenciaDispensada =
+  | 'sem_lead'
+  | 'sem_permissao'
+  | 'pendencia_ja_aberta'
+  | 'lead_nao_aceita';
+
+export type ResultadoAnalise =
+  | {
+      ok: true;
+      /** `false` quando a decisão enviada é a que já estava gravada. */
+      alterou: boolean;
+      versaoId: string;
+      documentoId: string;
+      /** Estado do documento depois da decisão (seção 7). */
+      status: StatusDocumento;
+      /** Pendência aberta pela recusa, ou a que já estava aberta. */
+      pendenciaId: string | null;
+      /** Quantas pendências daquele documento a aprovação encerrou. */
+      pendenciasResolvidas: number;
+      /** Por que o efeito no lead não aconteceu. `null` quando aconteceu. */
+      pendenciaDispensada: MotivoPendenciaDispensada | null;
+      /** Status do lead depois do efeito. `null` quando não há lead. */
+      statusLead: StatusLead | null;
+      /** O representante foi avisado da pendência aberta? */
+      avisoEnviado: boolean;
+    }
+  | { ok: false; motivo: MotivoRecusaAnalise; campo?: 'decisao' | 'motivo' | 'nota' };
+
+export const MENSAGEM_RECUSA_ANALISE: Record<MotivoRecusaAnalise, string> = {
+  versao_inexistente: 'Não encontramos este arquivo.',
+  versao_superada:
+    'Este arquivo foi substituído por uma versão mais nova. Analise a versão atual: ' +
+    'a decisão sobre uma versão antiga é o histórico dela.',
+  decisao_invalida: 'Escolha aprovar, recusar ou pedir reenvio.',
+  motivo_ausente: 'Escreva o motivo: é o texto que o cliente lê para saber o que corrigir.',
+  motivo_curto: `Escreva o motivo com pelo menos ${LIMITE_DESCRICAO.minimo} caracteres: é o texto que o cliente lê.`,
+  motivo_longo: `O motivo passa de ${LIMITE_DESCRICAO.maximo} caracteres. Resuma o que precisa ser corrigido.`,
+  nota_longa: `A nota interna passa de ${LIMITE_NOTA_INTERNA} caracteres.`,
+  arquivo_nao_liberavel:
+    'Este arquivo não passou pela varredura antivírus ou foi barrado por ela, então não pode ' +
+    'ser aprovado. Recuse ou peça reenvio.',
+};
+
+function limpar(valor: string | null | undefined): string | null {
+  if (typeof valor !== 'string') return null;
+  const texto = valor.trim();
+  return texto === '' ? null : texto;
+}
+
+function eDecisao(valor: unknown): valor is DecisaoDocumento {
+  return typeof valor === 'string' && (DECISOES_DOCUMENTO as readonly string[]).includes(valor);
+}
+
+type LinhaDossie = {
+  id: string;
+  lead_id: string | null;
+  tipo_documento_id: string;
+  titulo: string | null;
+};
+
+/**
+ * Decide sobre a versão atual de um documento (seção 4.4).
+ *
+ * A ordem das conferências é deliberada: permissão e organização antes de
+ * qualquer leitura, decisão conhecida antes de ler o banco, e a versão
+ * confirmada como atual antes de cobrar motivo — cobrar motivo de uma versão
+ * que nem pode ser decidida faria a tela pedir um texto que não vai ser usado.
+ */
+export async function analisarDocumento(
+  db: Banco,
+  ctx: Contexto,
+  entrada: EntradaAnalise,
+  contexto: ContextoAnalise,
+): Promise<ResultadoAnalise> {
+  exigirPermissao(ctx, PERMISSAO_ANALISE);
+  const organizacao = escopoDeDados(ctx, entrada.organizacao);
+  const agora = contexto.agora ?? new Date();
+  const iso = agora.toISOString();
+  const repo = repositorio(db, ctx);
+
+  if (!eDecisao(entrada.decisao)) {
+    return { ok: false, motivo: 'decisao_invalida', campo: 'decisao' };
+  }
+
+  const notaInterna = limpar(entrada.notaInterna);
+  if (notaInterna && notaInterna.length > LIMITE_NOTA_INTERNA) {
+    return { ok: false, motivo: 'nota_longa', campo: 'nota' };
+  }
+
+  const versao = repo.um<VersaoDocumento>('documento_versoes', entrada.versaoId, {
+    organizacao,
+  });
+  if (!versao) return { ok: false, motivo: 'versao_inexistente' };
+  if (versao.atual !== 1) return { ok: false, motivo: 'versao_superada' };
+
+  // O motivo vira a descrição da pendência que o interessado lê, então ele
+  // obedece ao mesmo limite mínimo de lá. Sem isso, um motivo de 5 letras
+  // gravaria a decisão e a pendência não abriria — e ninguém saberia por quê.
+  let motivo: string | null = null;
+  if (entrada.decisao === 'APROVADO') {
+    if (!arquivoLiberavel(versao.antivirus_status as StatusAntivirus)) {
+      return { ok: false, motivo: 'arquivo_nao_liberavel', campo: 'decisao' };
+    }
+  } else {
+    const texto = limpar(entrada.motivo);
+    if (!texto) return { ok: false, motivo: 'motivo_ausente', campo: 'motivo' };
+    if (texto.length < LIMITE_DESCRICAO.minimo) {
+      return { ok: false, motivo: 'motivo_curto', campo: 'motivo' };
+    }
+    if (texto.length > LIMITE_DESCRICAO.maximo) {
+      return { ok: false, motivo: 'motivo_longo', campo: 'motivo' };
+    }
+    motivo = texto;
+  }
+
+  const dossie = repo.um<LinhaDossie>('documentos', versao.documento_id, {
+    colunas: ['id', 'lead_id', 'tipo_documento_id', 'titulo'],
+    organizacao,
+  });
+  // Dossiê sem linha não acontece (a chave estrangeira é obrigatória), mas se
+  // acontecesse a decisão não teria a que se referir.
+  if (!dossie) return { ok: false, motivo: 'versao_inexistente' };
+
+  const tipo = db.one<{ chave: string; nome: string }>(
+    'SELECT chave, nome FROM tipos_documento WHERE id = ?',
+    [dossie.tipo_documento_id],
+  );
+
+  const antes = {
+    decisao: versao.decisao,
+    motivo: versao.motivo,
+    nota_interna: versao.nota_interna,
+  };
+  const depois = {
+    decisao: entrada.decisao,
+    motivo,
+    nota_interna: notaInterna ?? versao.nota_interna,
+  };
+  const alterou = Object.keys(depois).some(
+    (k) =>
+      (antes[k as keyof typeof antes] ?? null) !== (depois[k as keyof typeof depois] ?? null),
+  );
+
+  const status = statusDoDocumento({ decisao: entrada.decisao });
+
+  if (alterou) {
+    db.transacao(() => {
+      repo.atualizar(
+        'documento_versoes',
+        versao.id,
+        {
+          decisao: entrada.decisao,
+          decidido_em: iso,
+          decidido_por_user_id: ctx.userId,
+          motivo: depois.motivo,
+          nota_interna: depois.nota_interna,
+        },
+        organizacao,
+      );
+      repo.atualizar('documentos', dossie.id, { atualizado_em: iso }, organizacao);
+    });
+
+    registrarAlteracao(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        acao: ACAO_ANALISE.decidida,
+        entidade: 'documento_versoes',
+        entidadeId: versao.id,
+        antes,
+        depois,
+        // A trilha é lida por gente: o tipo e o número da versão dizem sobre o
+        // que foi decidido sem precisar de uma segunda consulta, e o estado
+        // resultante é o que o interessado passa a ver.
+        detalhe: {
+          documentoId: dossie.id,
+          leadId: dossie.lead_id,
+          tipoDocumento: tipo?.chave ?? null,
+          versao: versao.numero,
+          statusDocumento: status,
+        },
+      },
+      agora,
+    );
+  }
+
+  const efeito = await refletirNoLead(
+    db,
+    ctx,
+    {
+      dossie,
+      chaveTipo: tipo?.chave ?? null,
+      nomeTipo: tipo?.nome ?? null,
+      decisao: entrada.decisao,
+      motivo,
+      notaInterna,
+      prazoEm: entrada.prazoEm ?? null,
+      organizacao,
+      versaoId: versao.id,
+    },
+    contexto,
+    agora,
+  );
+
+  return {
+    ok: true,
+    alterou,
+    versaoId: versao.id,
+    documentoId: dossie.id,
+    status,
+    ...efeito,
+  };
+}
+
+type EntradaEfeito = {
+  dossie: LinhaDossie;
+  chaveTipo: string | null;
+  nomeTipo: string | null;
+  decisao: DecisaoDocumento;
+  motivo: string | null;
+  notaInterna: string | null;
+  prazoEm: string | null;
+  organizacao: string;
+  versaoId: string;
+};
+
+type Efeito = {
+  pendenciaId: string | null;
+  pendenciasResolvidas: number;
+  pendenciaDispensada: MotivoPendenciaDispensada | null;
+  statusLead: StatusLead | null;
+  avisoEnviado: boolean;
+};
+
+const SEM_EFEITO: Efeito = {
+  pendenciaId: null,
+  pendenciasResolvidas: 0,
+  pendenciaDispensada: null,
+  statusLead: null,
+  avisoEnviado: false,
+};
+
+function dispensar(
+  db: Banco,
+  entrada: EntradaEfeito,
+  contexto: ContextoAnalise,
+  agora: Date,
+  motivo: MotivoPendenciaDispensada,
+  extra: Partial<Efeito> = {},
+): Efeito {
+  registrarEvento(
+    db,
+    {
+      ator: contexto.ator,
+      origem: contexto.origem,
+      organizationId: entrada.organizacao,
+      acao: ACAO_ANALISE.pendenciaDispensada,
+      entidade: 'documento_versoes',
+      entidadeId: entrada.versaoId,
+      detalhe: {
+        dispensada: motivo,
+        leadId: entrada.dossie.lead_id,
+        tipoDocumento: entrada.chaveTipo,
+        decisao: entrada.decisao,
+      },
+    },
+    agora,
+  );
+  return { ...SEM_EFEITO, pendenciaDispensada: motivo, ...extra };
+}
+
+/**
+ * Reflete a decisão no cadastro: recusa abre pendência, aprovação encerra a
+ * que havia.
+ *
+ * Nunca lança e nunca desfaz a decisão. Tudo o que pode dar errado aqui — lead
+ * ausente, lead já decidido, analista sem `lead.editar` — vira linha de trilha
+ * com o motivo e um campo no resultado, para a tela poder dizer à equipe que a
+ * pendência não abriu e por quê. O contrário (desfazer a análise porque o lead
+ * está arquivado) seria perder o trabalho de quem conferiu o arquivo.
+ */
+async function refletirNoLead(
+  db: Banco,
+  ctx: Contexto,
+  entrada: EntradaEfeito,
+  contexto: ContextoAnalise,
+  agora: Date,
+): Promise<Efeito> {
+  const leadId = entrada.dossie.lead_id;
+  // Documento de empresa já cliente, sem cadastro em análise: não há funil nem
+  // pendência de cadastro a refletir. Nem é erro, nem é dispensa — a decisão
+  // simplesmente não tem onde repercutir.
+  if (!leadId) return SEM_EFEITO;
+  if (!pode(ctx, PERMISSAO_PENDENCIA)) {
+    return dispensar(db, entrada, contexto, agora, 'sem_permissao');
+  }
+
+  const vivas = pendenciasVivas(db, ctx, leadId, { organizacao: entrada.organizacao });
+  const doDocumento = vivas.filter(
+    (p) => p.tipo === 'DOCUMENTO' && entrada.chaveTipo !== null && p.referencia === entrada.chaveTipo,
+  );
+
+  if (entrada.decisao === 'APROVADO') {
+    if (doDocumento.length === 0) return SEM_EFEITO;
+    let statusLead: StatusLead | null = null;
+    let resolvidas = 0;
+    for (const pendencia of doDocumento) {
+      const r = resolverComplementacao(
+        db,
+        ctx,
+        {
+          pendenciaId: pendencia.id,
+          organizacao: entrada.organizacao,
+          notaInterna: entrada.notaInterna,
+        },
+        { ator: contexto.ator, origem: contexto.origem, agora },
+      );
+      if (r.ok) {
+        resolvidas += 1;
+        statusLead = r.statusLead;
+      }
+    }
+    return { ...SEM_EFEITO, pendenciasResolvidas: resolvidas, statusLead };
+  }
+
+  // Recusa e pedido de reenvio: uma pendência por documento, não uma por
+  // decisão. Recusar duas vezes o mesmo documento não empilha dois pedidos na
+  // Central — o motivo novo já aparece no próprio documento, que é onde o
+  // interessado olha para saber o que corrigir.
+  if (doDocumento.length > 0) {
+    return dispensar(db, entrada, contexto, agora, 'pendencia_ja_aberta', {
+      pendenciaId: doDocumento[0]!.id,
+    });
+  }
+
+  const nome = entrada.nomeTipo ?? 'documento';
+  const r = await solicitarComplementacao(
+    db,
+    ctx,
+    {
+      leadId,
+      organizacao: entrada.organizacao,
+      tipo: 'DOCUMENTO',
+      referencia: entrada.chaveTipo,
+      // O texto que o interessado lê é o motivo escrito pela equipe, com o
+      // nome do documento na frente para que o pedido faça sentido sozinho no
+      // e-mail, longe da tela onde ele foi escrito.
+      descricao: `${nome}: ${entrada.motivo ?? ''}`.slice(0, LIMITE_DESCRICAO.maximo),
+      notaInterna: entrada.notaInterna,
+      prazoEm: entrada.prazoEm,
+    },
+    { ator: contexto.ator, origem: contexto.origem, agora },
+  );
+
+  if (!r.ok) {
+    // `lead_em_rascunho` e `lead_encerrado` são os casos reais: cadastro não
+    // enviado e cadastro já decidido. Os dois caem no mesmo motivo porque a
+    // tela diz a mesma coisa nos dois — "a decisão valeu, o pedido não abriu".
+    return dispensar(db, entrada, contexto, agora, 'lead_nao_aceita');
+  }
+
+  return {
+    ...SEM_EFEITO,
+    pendenciaId: r.pendenciaId,
+    statusLead: r.statusLead,
+    avisoEnviado: r.avisoEnviado,
+  };
+}

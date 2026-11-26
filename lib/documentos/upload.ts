@@ -150,21 +150,33 @@ type LinhaDocumento = {
   excluido_em: string | null;
 };
 
-/** Dossiês da organização, com a versão atual de cada um. */
+/**
+ * Dossiês da organização, com a versão atual de cada um.
+ *
+ * `organizacao` é omitida pela Central, que a tem na sessão, e obrigatória
+ * quando quem lê é a equipe da Flex — `escopoDeDados` recusa travessia sem
+ * organização explícita. Um leitor só, usado pelas duas áreas: dois leitores
+ * seriam duas noções de "qual é a versão atual".
+ */
 export function documentosDaOrganizacao(
   db: Banco,
   ctx: Contexto,
+  opcoes?: { organizacao?: string | null },
 ): Array<{ documento: LinhaDocumento; versaoAtual: VersaoDocumento | null; status: StatusDocumento }> {
   const repo = repositorio(db, ctx);
+  const alcance =
+    opcoes?.organizacao === undefined ? {} : { organizacao: opcoes.organizacao };
   const dossies = repo.lista<LinhaDocumento>('documentos', {
     onde: 'excluido_em IS NULL',
     ordem: { coluna: 'criado_em', direcao: 'asc' },
+    ...alcance,
   });
   return dossies.map((documento) => {
     const versoes = repo.lista<VersaoDocumento>('documento_versoes', {
       onde: 'documento_id = ? AND atual = 1',
       parametros: [documento.id],
       limite: 1,
+      ...alcance,
     });
     const versaoAtual = versoes[0] ?? null;
     return {
@@ -178,11 +190,17 @@ export function documentosDaOrganizacao(
 }
 
 /** Versões de um dossiê, da mais recente para a mais antiga. */
-export function versoesDoDocumento(db: Banco, ctx: Contexto, documentoId: string): VersaoDocumento[] {
+export function versoesDoDocumento(
+  db: Banco,
+  ctx: Contexto,
+  documentoId: string,
+  opcoes?: { organizacao?: string | null },
+): VersaoDocumento[] {
   return repositorio(db, ctx).lista<VersaoDocumento>('documento_versoes', {
     onde: 'documento_id = ?',
     parametros: [documentoId],
     ordem: { coluna: 'numero', direcao: 'desc' },
+    ...(opcoes?.organizacao === undefined ? {} : { organizacao: opcoes.organizacao }),
   });
 }
 
