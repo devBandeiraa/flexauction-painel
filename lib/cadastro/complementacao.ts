@@ -50,6 +50,7 @@ import {
   LIMITE_DESCRICAO,
   LIMITE_NOTA_INTERNA,
   LIMITE_RESPOSTA,
+  aguardaEquipe,
   aguardaInteressado,
   descricaoPublicaPendencia,
   eStatusPendencia,
@@ -152,6 +153,8 @@ export type ComplementacaoVisivel = {
   pedidoEm: string;
   /** Quando o interessado respondeu, em texto de Brasília. */
   respondidoEm: string | null;
+  /** Quando a equipe deu o pedido por atendido, em texto de Brasília. */
+  resolvidoEm: string | null;
   /** Nome do tipo de documento pedido, quando a referência aponta para um. */
   documentoPedido: string | null;
   /** Passo que resolve este pedido, quando existe um. */
@@ -285,6 +288,7 @@ export function complementacoesVisiveis(
         aguardaVoce && linha.prazo_em !== null && new Date(linha.prazo_em) < agora,
       pedidoEm: dataHoraBR(linha.criado_em),
       respondidoEm: linha.respondida_em ? dataHoraBR(linha.respondida_em) : null,
+      resolvidoEm: linha.resolvida_em ? dataHoraBR(linha.resolvida_em) : null,
       documentoPedido: nomeDoDocumentoPedido(db, linha.referencia),
       rota: destino?.rota ?? null,
       rotuloRota: destino?.rotulo ?? null,
@@ -441,6 +445,7 @@ export type MotivoRecusaComplementacao =
   | 'prazo_invalido'
   | 'pendencia_inexistente'
   | 'pendencia_encerrada'
+  | 'pendencia_respondida'
   | 'resposta_longa';
 
 export const MENSAGEM_RECUSA_COMPLEMENTACAO: Record<MotivoRecusaComplementacao, string> = {
@@ -456,6 +461,9 @@ export const MENSAGEM_RECUSA_COMPLEMENTACAO: Record<MotivoRecusaComplementacao, 
   prazo_invalido: 'O prazo precisa ser uma data válida.',
   pendencia_inexistente: 'Não encontramos este pedido.',
   pendencia_encerrada: 'Este pedido já foi encerrado.',
+  pendencia_respondida:
+    'Você já respondeu a este pedido e ele está em conferência com a nossa equipe. ' +
+    'Se faltou alguma coisa, a equipe pede de novo por aqui.',
   resposta_longa: `A resposta passa de ${LIMITE_RESPOSTA} caracteres. Resuma o que foi feito.`,
 };
 
@@ -749,6 +757,11 @@ export function responderComplementacao(
 
   const status = statusDaLinha(linha);
   if (!pendenciaViva(status)) return { ok: false, motivo: 'pendencia_encerrada' };
+  // Responder duas vezes é recusado, e não idempotente: a segunda gravação
+  // sobrescreveria `respondida_em` e apagaria em silêncio quando a pessoa
+  // respondeu de verdade. Quem já respondeu não vê mais o botão; a segunda
+  // chamada vem de aba velha ou de requisição montada à mão.
+  if (aguardaEquipe(status)) return { ok: false, motivo: 'pendencia_respondida' };
   exigirTransicaoPendenciaValida(status, 'RESPONDIDA');
 
   repo.atualizar('lead_pendencias', linha.id, {

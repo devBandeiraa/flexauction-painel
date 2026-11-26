@@ -136,8 +136,11 @@ export const PROXIMO_PASSO: Record<StatusLead, string> = {
   ENVIADO:
     'Nossa equipe confere os dados e os documentos e entra em contato pelo e-mail do representante.',
   EM_ANALISE: 'Se faltar algum documento ou informação, pedimos por e-mail e avisamos aqui.',
+  // Desde a tarefa 2.15 o pedido aparece nesta mesma tela, acima. Mandar a
+  // pessoa procurar no e-mail o que está na frente dela era a frase de quando
+  // o e-mail era o único lugar onde o pedido existia.
   AGUARDANDO_DOCUMENTOS:
-    'Veja o pedido no e-mail que enviamos e anexe o que falta; a análise continua na sequência.',
+    'O que falta está no pedido acima; a análise continua assim que ele for atendido.',
   QUALIFICADO: 'Se faltar algum documento ou informação, pedimos por e-mail e avisamos aqui.',
   REUNIAO: 'Nossa equipe combina com você uma conversa para entender a operação.',
   PROPOSTA: 'Avalie a proposta que enviamos por e-mail e fale com a nossa equipe comercial.',

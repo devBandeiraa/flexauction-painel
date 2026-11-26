@@ -491,6 +491,39 @@ describe('resposta do interessado', () => {
     assert.equal(complementacoesDaCentral(db, cadastro.ctx, T1)[0]?.status, 'ABERTA');
   });
 
+  test('responder de novo é recusado, e a data da primeira resposta fica', async () => {
+    const { db, ctxFlex, cadastro } = montar();
+    const aberto = await pedirDocumento(db, ctxFlex, cadastro);
+    assert.equal(aberto.ok, true);
+    if (!aberto.ok) return;
+
+    const trilha = { ator: cadastro.ator, origem: ORIGEM_CENTRAL };
+    const primeira = responderComplementacao(
+      db,
+      cadastro.ctx,
+      { pendenciaId: aberto.pendenciaId },
+      { ...trilha, agora: T1 },
+    );
+    assert.equal(primeira.ok, true);
+
+    const depois = new Date('2026-11-27T12:00:00.000Z');
+    const segunda = responderComplementacao(
+      db,
+      cadastro.ctx,
+      { pendenciaId: aberto.pendenciaId },
+      { ...trilha, agora: depois },
+    );
+    assert.equal(segunda.ok, false);
+    if (!segunda.ok) assert.equal(segunda.motivo, 'pendencia_respondida');
+
+    // O que a segunda chamada apagaria em silêncio: quando a pessoa respondeu.
+    const linha = db.one<{ respondida_em: string }>(
+      'SELECT respondida_em FROM lead_pendencias WHERE id = ?',
+      [aberto.pendenciaId],
+    );
+    assert.equal(linha?.respondida_em, T1.toISOString());
+  });
+
   test('pendência já encerrada não aceita resposta', async () => {
     const { db, ctxFlex, cadastro } = montar();
     const aberto = await pedirDocumento(db, ctxFlex, cadastro);

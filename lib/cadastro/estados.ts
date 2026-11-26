@@ -121,3 +121,23 @@ export type EstadoEnvio = {
 };
 
 export const ESTADO_ENVIO_INICIAL: EstadoEnvio = {};
+
+/**
+ * Resposta do interessado a um pedido de complementação (seção 4.6).
+ *
+ * Uma resposta por pedido: a tela tem vários na lista, e o estado precisa dizer
+ * de qual deles ele fala — senão o aviso de erro de um aparece embaixo do
+ * outro. Daí o `pendenciaId`.
+ */
+export type EstadoResposta = {
+  /** Pedido a que esta resposta se refere. */
+  pendenciaId?: string;
+  /** `true` quando a resposta foi registrada. */
+  respondido?: boolean;
+  /** Mensagem geral: sessão, CSRF, limite, pedido já encerrado. */
+  erro?: string;
+  /** Muda a cada resposta: é o que faz o leitor de tela reanunciar o aviso. */
+  tentativa?: number;
+};
+
+export const ESTADO_RESPOSTA_INICIAL: EstadoResposta = {};

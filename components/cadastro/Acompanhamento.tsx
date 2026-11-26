@@ -25,6 +25,13 @@ export type AcompanhamentoProps = {
   visao: VisaoAcompanhamento;
   /** Para onde levam os links de leitura do que foi enviado. */
   rotas: { revisao: string; documentos: string; questionario: string };
+  /**
+   * Os pedidos de complementação da equipe, já na visão pública (seção 4.6).
+   * A lista desenha a si mesma e devolve `null` quando está vazia.
+   */
+  pedidos?: React.ReactNode;
+  /** `true` quando algum pedido espera uma ação da pessoa. */
+  temPedidoAberto?: boolean;
 };
 
 function Atalho({
@@ -61,7 +68,12 @@ function Atalho({
  * para frente mentiria sobre isso. O que existe é o status de hoje, em texto,
  * com o que acontece a seguir.
  */
-export function Acompanhamento({ visao, rotas }: AcompanhamentoProps) {
+export function Acompanhamento({
+  visao,
+  rotas,
+  pedidos,
+  temPedidoAberto,
+}: AcompanhamentoProps) {
   return (
     <div className="space-y-7">
       <header className="space-y-2">
@@ -72,6 +84,12 @@ export function Acompanhamento({ visao, rotas }: AcompanhamentoProps) {
           {visao.razaoSocial} · CNPJ {visao.cnpj}
         </p>
       </header>
+
+      {/* Quando há pedido esperando, ele vem antes do protocolo: a pessoa abriu
+          esta página por causa do e-mail "precisamos de mais uma coisa", e a
+          tarefa dela é atender o pedido. O protocolo é dado de referência, que
+          ela consulta raramente — e continua logo abaixo. */}
+      {temPedidoAberto ? pedidos : null}
 
       <section className="rounded-lg border border-line bg-surface p-5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] sm:p-6">
         {visao.protocolo ? (
@@ -110,7 +128,16 @@ export function Acompanhamento({ visao, rotas }: AcompanhamentoProps) {
         </p>
       </section>
 
-      {visao.aguardaResposta ? (
+      {/* Já respondido ou já encerrado, a lista desce para depois da situação:
+          vira histórico, e histórico não disputa espaço com o que está em
+          andamento. */}
+      {temPedidoAberto ? null : pedidos}
+
+      {/* O aviso só aparece quando o status diz "aguardando" e a lista de
+          pedidos está vazia — pendência registrada fora da Central, por
+          exemplo. Com a lista preenchida ele seria a mesma notícia duas vezes,
+          e a lista diz o que falta; o aviso só dizia que algo falta. */}
+      {visao.aguardaResposta && !pedidos ? (
         <Aviso tom="alerta" titulo="Há uma pendência com você">
           Enviamos por e-mail o que falta. Você pode anexar o documento pela página de{' '}
           <Link href={rotas.documentos}>documentos do cadastro</Link>.

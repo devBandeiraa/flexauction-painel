@@ -3,15 +3,18 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { MolduraCadastro } from '@/components/cadastro/MolduraCadastro';
 import { Acompanhamento } from '@/components/cadastro/Acompanhamento';
+import { PedidosComplementacao } from '@/components/cadastro/PedidosComplementacao';
 import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
 import { Aviso } from '@/components/ui/Aviso';
 import { classesBotao } from '@/components/ui/Botao';
 import { banco } from '@/lib/db/driver';
-import { exigirSessaoDaPagina } from '@/lib/auth/servidor';
+import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { cadastroAberto } from '@/lib/cadastro/dados-empresa';
 import { visaoDosDocumentos } from '@/lib/cadastro/visao-documentos';
 import { questionarioDoCadastroCompleto } from '@/lib/cadastro/visao-questionario';
 import { visaoDoAcompanhamento } from '@/lib/cadastro/visao-revisao';
+import { complementacoesDaCentral } from '@/lib/cadastro/complementacao';
+import { CAMPO_MENSAGEM, CAMPO_PENDENCIA } from '@/lib/cadastro/fluxo-complementacao';
 import {
   conclusoesDoLead,
   passoAtual,
@@ -21,6 +24,7 @@ import {
   ROTA_QUESTIONARIO,
   ROTA_REVISAO,
 } from '@/lib/cadastro/passos';
+import { responderPedido } from './acoes';
 
 export const metadata: Metadata = {
   title: 'Cadastro',
@@ -75,6 +79,11 @@ export default function CadastroCentralPage() {
       );
     }
 
+    // Os pedidos de complementação (seção 4.6, último item) são montados aqui e
+    // entregues prontos ao acompanhamento: a lista é `'use client'` por causa
+    // do formulário de resposta, e a página é quem tem banco, sessão e token.
+    const pedidos = complementacoesDaCentral(db, ctx);
+
     return (
       <MolduraCadastro>
         <Acompanhamento
@@ -84,6 +93,17 @@ export default function CadastroCentralPage() {
             documentos: ROTA_DOCUMENTOS,
             questionario: ROTA_QUESTIONARIO,
           }}
+          temPedidoAberto={pedidos.some((pedido) => pedido.aguardaVoce)}
+          pedidos={
+            pedidos.length > 0 ? (
+              <PedidosComplementacao
+                pedidos={pedidos}
+                acao={responderPedido}
+                tokenCsrf={tokenCsrfDaPagina('CENTRAL', ctx.sessaoId)}
+                campos={{ pendencia: CAMPO_PENDENCIA, mensagem: CAMPO_MENSAGEM }}
+              />
+            ) : null
+          }
         />
       </MolduraCadastro>
     );
