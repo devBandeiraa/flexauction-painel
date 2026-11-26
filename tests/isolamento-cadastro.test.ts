@@ -472,15 +472,54 @@ describe('isolamento das pendências de complementação', () => {
 // ---------------------------------------------------------------------------
 
 describe('isolamento da trilha de auditoria do cadastro', () => {
-  test('nenhum evento de uma empresa foi gravado com a organização da outra', () => {
-    const cruzados = db.query<{ um: number }>(
-      `SELECT 1 AS um
-         FROM audit_log
-        WHERE entidade IN ('leads', 'documentos', 'lead_pendencias', 'cadastro_rascunhos')
-          AND organization_id NOT IN (?, ?)`,
-      [alfa.orgId, beta.orgId],
-    );
-    assert.equal(cruzados.length, 0);
+  test('o evento aponta para a organização dona do registro, e não para a outra', () => {
+    // A pergunta é "de quem é o registro que este evento descreve", e a
+    // resposta precisa vir da tabela do registro — não de uma lista de ids
+    // conhecidos. Conferir só que a organização do evento está entre as duas
+    // deixaria passar justamente o caso que interessa: evento da Alfa gravado
+    // com a organização da Beta.
+    const tabelas = [
+      ['leads', 'leads'],
+      ['documentos', 'documentos'],
+      ['lead_pendencias', 'lead_pendencias'],
+      ['cadastro_rascunhos', null],
+    ] as const;
+
+    let conferidos = 0;
+    for (const [entidade, tabela] of tabelas) {
+      const eventos = db.query<{ id: string; entidade_id: string | null; organization_id: string }>(
+        'SELECT id, entidade_id, organization_id FROM audit_log WHERE entidade = ?',
+        [entidade],
+      );
+      for (const evento of eventos) {
+        if (!evento.entidade_id) continue;
+        // `cadastro_rascunhos` não guarda organização: o dono vem pelo lead.
+        const dono =
+          tabela === null
+            ? db.one<{ organization_id: string }>(
+                `SELECT l.organization_id
+                   FROM cadastro_rascunhos r
+                   JOIN leads l ON l.id = r.lead_id
+                  WHERE r.id = ?`,
+                [evento.entidade_id],
+              )
+            : db.one<{ organization_id: string }>(
+                `SELECT organization_id FROM ${tabela} WHERE id = ?`,
+                [evento.entidade_id],
+              );
+        if (!dono) continue;
+        assert.equal(
+          evento.organization_id,
+          dono.organization_id,
+          `evento ${evento.id} de ${entidade} aponta para a organização errada`,
+        );
+        conferidos += 1;
+      }
+    }
+
+    // Sem esta linha o teste passaria com zero evento conferido, que é a
+    // forma mais silenciosa de um teste de isolamento não testar nada.
+    assert.ok(conferidos >= 4, `esperava eventos das duas empresas, conferi ${conferidos}`);
   });
 
   test('o evento da versão enviada pela Beta aponta para a organização da Beta', () => {
