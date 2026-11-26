@@ -585,6 +585,35 @@ describe('trilha de auditoria do questionário', () => {
     assert.equal(linhas[1]?.origem_ip, ORIGEM.ip);
     assert.equal(linhas[1]?.ator_user_id, ATOR.userId);
   });
+
+  test('a primeira resposta de cada pergunta aponta para a linha que criou', () => {
+    const { db, ctx, orgId, ATOR } = cenario();
+    salvarQuestionario(
+      db,
+      ctx,
+      { funcionarios: { numero: '42' }, lotes_mes: { numero: '7' } },
+      { ator: ATOR, origem: ORIGEM, agora: T1 },
+    );
+
+    const linhas = db.query<{ campo: string; entidade_id: string | null }>(
+      `SELECT campo, entidade_id FROM audit_log
+        WHERE organization_id = ? AND acao = ? ORDER BY campo`,
+      [orgId, ACAO_QUESTIONARIO.salvo],
+    );
+    assert.equal(linhas.length, 2);
+    for (const linha of linhas) {
+      assert.ok(linha.entidade_id, `${linha.campo} sem entidade_id`);
+      const resposta = db.one<{ pergunta: string }>(
+        'SELECT pergunta FROM lead_respostas_questionario WHERE id = ?',
+        [linha.entidade_id!],
+      );
+      assert.equal(
+        resposta?.pergunta,
+        linha.campo,
+        'o evento aponta para a resposta daquela pergunta, e não para outra linha',
+      );
+    }
+  });
 });
 
 describe('estado do passo', () => {

@@ -491,6 +491,17 @@ export function salvarQuestionario(
       !mesmaResposta(antes[pergunta.chave], valores[pergunta.chave] as ValorResposta),
   );
 
+  // O id da linha nova nasce **antes** da transação, como `upload.ts` já faz
+  // com a versão do documento. Sem isso a trilha da primeira resposta de cada
+  // pergunta ia com `entidadeId: null` — e um evento que não aponta para a
+  // linha que criou obriga quem audita a adivinhar qual é (dívida da fase 2,
+  // D-091).
+  const idNovo = new Map<string, string>(
+    alteradas
+      .filter((pergunta) => !antes[pergunta.chave])
+      .map((pergunta) => [pergunta.chave, novoId('qst')]),
+  );
+
   db.transacao(() => {
     for (const pergunta of alteradas) {
       const valor = valores[pergunta.chave] as ValorResposta;
@@ -502,7 +513,7 @@ export function salvarQuestionario(
         });
       } else {
         repo.inserir('lead_respostas_questionario', {
-          id: novoId('qst'),
+          id: idNovo.get(pergunta.chave)!,
           lead_id: lead.id,
           pergunta: pergunta.chave,
           ...valor,
@@ -524,7 +535,7 @@ export function salvarQuestionario(
         organizationId: orgId,
         acao: ACAO_QUESTIONARIO.salvo,
         entidade: 'lead_respostas_questionario',
-        entidadeId: existente?.id ?? null,
+        entidadeId: existente?.id ?? idNovo.get(pergunta.chave) ?? null,
         campo: pergunta.chave,
         valorAnterior: existente ? resumoDaResposta(pergunta, existente) : null,
         valorNovo: resumoDaResposta(pergunta, valores[pergunta.chave] as ValorResposta),
