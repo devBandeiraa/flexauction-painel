@@ -525,17 +525,21 @@ describe('cadastro não é contratação (seções 2 e 7)', () => {
     ]);
     assert.equal(org?.status, 'PROSPECT');
 
-    // Nenhuma tabela de contrato, assinatura ou acesso ao produto existe nesta
-    // fase, e o envio não pode ser o que as cria. A conferência é pelo próprio
-    // schema: se uma fase futura criar a tabela, este teste passa a olhá-la.
+    // Nem contrato, nem assinatura, nem acesso ao produto. Enquanto a tabela
+    // não existia, a conferência era a ausência dela; `contratos` existe desde
+    // a tarefa 3.13, e a partir dela a conferência é a que sempre importou —
+    // **nenhuma linha**. Tabela que ainda não existe continua sendo conferida
+    // pela ausência, e passa a ser olhada por linha no dia em que nascer.
     const tabelas = db
       .query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
       .map((t) => t.name);
-    for (const proibida of ['contratos', 'subscriptions', 'product_access']) {
+    const proibidas = ['contratos', 'contrato_versoes', 'aceites', 'subscriptions', 'product_access'];
+    for (const proibida of proibidas) {
+      if (!tabelas.includes(proibida)) continue;
       assert.equal(
-        tabelas.includes(proibida),
-        false,
-        `a tabela ${proibida} apareceu: o teste precisa conferir que o envio não escreve nela`,
+        db.one<{ n: number }>(`SELECT COUNT(*) AS n FROM ${proibida}`)?.n,
+        0,
+        `o envio do cadastro escreveu em ${proibida}: cadastro não é contratação`,
       );
     }
 

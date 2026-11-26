@@ -57,6 +57,12 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   propostas: 'organization_id',
   proposta_versoes: 'organization_id',
   proposta_itens: 'organization_id',
+  // Contratos (014_contratos.sql). Mesmo desenho das propostas: as três
+  // carregam o tenant, e nas duas filhas o banco o exige por chave estrangeira
+  // composta — o que não dispensa o filtro aqui.
+  contratos: 'organization_id',
+  contrato_versoes: 'organization_id',
+  aceites: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {

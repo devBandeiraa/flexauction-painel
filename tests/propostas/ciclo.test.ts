@@ -238,15 +238,22 @@ describe('envio — congelar é o ato que torna a versão registro', () => {
     assert.equal(depois?.status, antes?.status);
     const lead = c.db.one<{ status: string }>('SELECT status FROM leads WHERE id = ?', ['led_1']);
     assert.equal(lead?.status, 'NEGOCIACAO');
-    // Nenhuma tabela de contrato, assinatura, cobrança ou acesso existe nesta
-    // fase, e enviar proposta não é o passo que as cria. O teste mede isso
-    // pelo esquema: se uma delas aparecer antes da tarefa 3.13, este teste
-    // exige que a decisão de criá-la seja explícita.
+    // Nem contrato, nem assinatura, nem cobrança, nem acesso: enviar proposta
+    // não é o passo que os cria. `contratos` passou a existir na tarefa 3.13,
+    // então a conferência deixou de ser a ausência da tabela e virou a que
+    // sempre importou — **nenhuma linha**. O que ainda não existe continua
+    // conferido pela ausência.
     const tabelas = c.db
       .query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
       .map((l) => l.name);
-    for (const proibida of ['contratos', 'assinaturas', 'faturas', 'product_access']) {
-      assert.equal(tabelas.includes(proibida), false, `tabela ${proibida} não é da tarefa 3.12`);
+    const proibidas = ['contratos', 'contrato_versoes', 'aceites', 'assinaturas', 'faturas'];
+    for (const proibida of [...proibidas, 'product_access']) {
+      if (!tabelas.includes(proibida)) continue;
+      assert.equal(
+        c.db.one<{ n: number }>(`SELECT COUNT(*) AS n FROM ${proibida}`)?.n,
+        0,
+        `enviar proposta escreveu em ${proibida}: envio não contrata`,
+      );
     }
     c.db.close();
   });
