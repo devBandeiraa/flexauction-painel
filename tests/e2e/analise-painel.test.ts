@@ -106,6 +106,9 @@ function empresaComLead(sufixo: string, status = 'EM_ANALISE'): { orgId: string;
      VALUES (?, ?, ?, ?, ?)`,
     [orgId, `${sufixo} Leilões Ltda`, cnpj, AGORA, AGORA],
   );
+  // `RASCUNHO` não tem protocolo nem data de envio: o CHECK de
+  // `006_cadastro.sql` exige o par só no cadastro já enviado.
+  const rascunho = status === 'RASCUNHO';
   db.run(
     `INSERT INTO leads
        (id, organization_id, protocolo, status, status_em, enviado_em,
@@ -114,10 +117,10 @@ function empresaComLead(sufixo: string, status = 'EM_ANALISE'): { orgId: string;
     [
       leadId,
       orgId,
-      `FX-${sufixo.toUpperCase()}`,
+      rascunho ? null : `FX-${sufixo.toUpperCase()}`,
       status,
       AGORA,
-      AGORA,
+      rascunho ? null : AGORA,
       `${sufixo} Leilões Ltda`,
       cnpj,
       AGORA,
@@ -217,6 +220,31 @@ function versao(
     ],
   );
   return id;
+}
+
+/**
+ * Um papel do Painel que vê interessado e documento mas **não** analisa.
+ *
+ * Nenhum papel semeado isola essa combinação: `lead.ler` só existe em
+ * `ADMIN_MASTER` e `COMERCIAL`, e os dois têm `documento.analisar`. Sem este
+ * papel, o teste de permissão passava com o código quebrado — era barrado pela
+ * conferência de `lead.ler` e casava a mensagem por acaso. Achado na revisão
+ * independente.
+ */
+function papelQueNaoAnalisa(chave = 'rol_conferente'): string {
+  const db = banco();
+  if (db.one('SELECT id FROM roles WHERE id = ?', [chave])) return chave;
+  db.run(
+    `INSERT INTO roles (id, chave, nome, escopo, descricao)
+     VALUES (?, ?, 'Conferente de teste', 'FLEX', 'Vê interessado, não decide documento.')`,
+    [chave, chave.toUpperCase()],
+  );
+  db.run(
+    `INSERT INTO role_permissions (role_id, permission_id)
+       SELECT ?, id FROM permissions WHERE chave IN ('lead.ler', 'lead.editar', 'documento.ler')`,
+    [chave],
+  );
+  return chave;
 }
 
 /** Operador do Painel com sessão e cofre de CSRF emitidos. */
@@ -372,11 +400,12 @@ describe('proteção da decisão documental', () => {
     assert.equal(versaoNoBanco(versaoId).decisao, null);
   });
 
-  test('a permissão cobrada é documento.analisar: suporte não decide', async () => {
+  test('a permissão cobrada é documento.analisar, e não lead.editar', async () => {
     const { orgId, leadId } = empresaComLead('alfa');
     const { versaoId } = dossie(orgId, leadId, 'CARTAO_CNPJ');
-    // Suporte tem `lead.ler` e `documento.ler`, não tem `documento.analisar`.
-    const op = operador('sofia', 'rol_suporte');
+    // Vê o interessado e pode editá-lo; só não decide sobre documento. É o
+    // único jeito de o teste cair na segunda conferência do porteiro.
+    const op = operador('sofia', papelQueNaoAnalisa());
 
     const estado = await decidir(op, {
       [CAMPO_ANALISE.lead]: leadId,
@@ -385,6 +414,36 @@ describe('proteção da decisão documental', () => {
     });
 
     assert.match(String(estado.erro), /analisar documentos/i);
+    assert.equal(versaoNoBanco(versaoId).decisao, null);
+
+    // E o complemento, que é o que prova que a recusa foi da permissão certa:
+    // o mesmo operador consegue uma ação que pede apenas `lead.editar`.
+    prepararRequisicao({ cookies: op.cookies, ip: '203.0.113.9' });
+    const comEtapa = (await acoes.moverEtapaDoInteressado(
+      {},
+      formulario({
+        _csrf: op.cookies[COFRE] as string,
+        leadId,
+        destino: 'QUALIFICADO',
+      }),
+    )) as Estado;
+    assert.equal(comEtapa.salvo, true, 'o papel do teste deveria poder mover a etapa');
+  });
+
+  test('quem não vê interessado ouve que falta ver interessado, não analisar', async () => {
+    const { orgId, leadId } = empresaComLead('alfa');
+    const { versaoId } = dossie(orgId, leadId, 'CARTAO_CNPJ');
+    // Suporte não tem `lead.ler`.
+    const op = operador('davi', 'rol_suporte');
+
+    const estado = await decidir(op, {
+      [CAMPO_ANALISE.lead]: leadId,
+      [CAMPO_ANALISE.versao]: versaoId,
+      [CAMPO_ANALISE.decisao]: 'APROVADO',
+    });
+
+    assert.match(String(estado.erro), /ver interessados/i);
+    assert.doesNotMatch(String(estado.erro), /analisar documentos/i);
     assert.equal(versaoNoBanco(versaoId).decisao, null);
   });
 });
@@ -487,6 +546,23 @@ describe('documento sensível na visão do Painel', () => {
     assert.equal(dossieNaTela.status, 'PENDENTE');
     // E o nome do arquivo não está em lugar nenhum do que vai para a tela.
     assert.doesNotMatch(JSON.stringify(visao), /contrato-social-familia/);
+  });
+
+  test('o título do dossiê sensível também não sai para quem não pode abri-lo', () => {
+    const { orgId, leadId } = empresaComLead('alfa');
+    // `PROCURACAO` é o caso que importa: sensível **e** de título obrigatório.
+    dossie(orgId, leadId, 'PROCURACAO', {
+      titulo: 'Procuracao de Maria Silva, CPF 123.456.789-00',
+      nome: 'procuracao-maria.pdf',
+    });
+    const op = operador('sofia', 'rol_suporte');
+
+    const visao = visaoDaAnalise(banco(), contextoDe(op), leadId, orgId);
+    const dossieNaTela = visao.grupos.find((g) => g.chave === 'PROCURACAO')?.dossies[0];
+
+    assert.equal(dossieNaTela?.restrito, true);
+    assert.equal(dossieNaTela?.titulo, null);
+    assert.doesNotMatch(JSON.stringify(visao), /Maria Silva|123[.]456/);
   });
 
   test('com a permissão, o mesmo documento aparece inteiro', () => {
@@ -592,6 +668,38 @@ describe('a leitura que a tela desenha', () => {
     assert.equal(grupo?.pendencias.length, 1);
     assert.match(String(grupo?.pendencias[0]?.descricao), /cortada/);
     assert.equal(visao.esperandoCliente, 1);
+  });
+
+  test('documento de outro cadastro da mesma empresa não entra nesta ficha', () => {
+    // `ARQUIVADO` e não `PERDIDO`: perder exige motivo de perda, e o que este
+    // teste precisa é só de um cadastro fechado.
+    const { orgId, leadId } = empresaComLead('alfa', 'ARQUIVADO');
+    dossie(orgId, leadId, 'CARTAO_CNPJ', { decisao: 'APROVADO', nome: 'cnpj-do-arquivado.pdf' });
+
+    // A mesma empresa volta e abre outro cadastro. `idx_leads_org_aberto` só
+    // impede dois **abertos**, então este é um caminho comum, não exótico.
+    banco().run(
+      `INSERT INTO leads
+         (id, organization_id, protocolo, status, status_em, enviado_em,
+          razao_social, cnpj, criado_em, atualizado_em)
+       VALUES ('lead_novo', ?, 'FX-NOVO', 'EM_ANALISE', ?, ?, 'Alfa Leiloes Ltda', ?, ?, ?)`,
+      [orgId, AGORA, AGORA, cnpjDeTeste(), AGORA, AGORA],
+    );
+    const op = operador('ana');
+
+    const visao = visaoDaAnalise(banco(), contextoDe(op), 'lead_novo', orgId);
+    const grupo = visao.grupos.find((g) => g.chave === 'CARTAO_CNPJ');
+
+    assert.equal(visao.totalDossies, 0, 'o dossiê do cadastro anterior entrou na ficha nova');
+    assert.equal(grupo?.status, 'AUSENTE');
+    // E a exigência obrigatória volta a aparecer como não cumprida, que é o
+    // que o recorte errado escondia.
+    assert.equal(grupo?.pendente, true);
+    assert.ok(visao.obrigatoriosFaltando > 0);
+
+    // O cadastro anterior continua vendo o que é dele.
+    const antiga = visaoDaAnalise(banco(), contextoDe(op), leadId, orgId);
+    assert.equal(antiga.totalDossies, 1);
   });
 
   test('sem documento.analisar, a visão é só leitura', () => {
@@ -715,11 +823,51 @@ describe('a decisão de ponta a ponta', () => {
     });
 
     assert.equal(estado.salvo, true);
-    assert.match(String(estado.observacao), /cadastro já está fechado/i);
+    assert.match(String(estado.observacao), /ganho, perdido ou arquivado/i);
     assert.equal(versaoNoBanco(versaoId).decisao, 'RECUSADO');
     const pedidos = banco().query('SELECT id FROM lead_pendencias WHERE lead_id = ?', [leadId]);
     assert.equal(pedidos.length, 0);
     assert.equal(trilha(ACAO_ANALISE.pendenciaDispensada).length, 1);
+  });
+
+  test('reenviar a mesma recusa não diz "nada mudou" e "gravada" na mesma frase', async () => {
+    const { orgId, leadId } = empresaComLead('alfa');
+    const { versaoId } = dossie(orgId, leadId, 'CARTAO_CNPJ');
+    const op = operador('ana');
+    const campos = {
+      [CAMPO_ANALISE.lead]: leadId,
+      [CAMPO_ANALISE.versao]: versaoId,
+      [CAMPO_ANALISE.decisao]: 'RECUSADO',
+      [CAMPO_ANALISE.motivo]: MOTIVO,
+    };
+
+    await decidir(op, campos);
+    const repetido = await decidir(op, campos);
+
+    assert.equal(repetido.semMudanca, true);
+    assert.equal(repetido.salvo, undefined);
+    // A observação explica o pedido que não abriu e **não** anuncia gravação:
+    // quem diz o que houve com a decisão é o estado.
+    assert.match(String(repetido.observacao), /já existe um em aberto/i);
+    assert.doesNotMatch(String(repetido.observacao), /decisão foi gravada/i);
+  });
+
+  test('cadastro em rascunho não é anunciado como fechado', async () => {
+    const { orgId, leadId } = empresaComLead('alfa', 'RASCUNHO');
+    const { versaoId } = dossie(orgId, leadId, 'CARTAO_CNPJ');
+    const op = operador('ana');
+
+    const estado = await decidir(op, {
+      [CAMPO_ANALISE.lead]: leadId,
+      [CAMPO_ANALISE.versao]: versaoId,
+      [CAMPO_ANALISE.decisao]: 'RECUSADO',
+      [CAMPO_ANALISE.motivo]: MOTIVO,
+    });
+
+    assert.equal(estado.salvo, true);
+    assert.match(String(estado.observacao), /rascunho/i);
+    assert.doesNotMatch(String(estado.observacao), /já está fechado/i);
+    assert.equal(versaoNoBanco(versaoId).decisao, 'RECUSADO');
   });
 
   test('decisão desconhecida no corpo volta erro de campo', async () => {

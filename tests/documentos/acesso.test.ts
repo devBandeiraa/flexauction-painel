@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cenarioDuasEmpresas, T0, type Cenario } from '../ajuda/cenario.ts';
+import { cenarioDuasEmpresas, ctxComPapel, T0, type Cenario } from '../ajuda/cenario.ts';
 import { enviarDocumento, type ContextoEnvio } from '../../lib/documentos/upload.ts';
 import {
   emitirLinkDeDocumento,
@@ -402,6 +402,131 @@ describe('documento sensível e o alcance do módulo', () => {
 
     assert.ok(acessosDoDocumento(cenario.db, cenario.ctxClienteA, documentoId).length > 0);
     assert.equal(acessosDoDocumento(cenario.db, cenario.ctxClienteB, documentoId).length, 0);
+  });
+});
+
+describe('o caminho da equipe da Flex, com organização explícita', () => {
+  /**
+   * O parâmetro `opcoes.organizacao` é a superfície nova da tarefa 3.6b, e é
+   * por ela que o Painel abre documento de cliente. Sem estes testes, trocar
+   * `ctx.escopo === 'FLEX'` por `false` em `permissaoDeLeitura` deixava a
+   * restrição de documento sensível sem nenhuma prova do lado da Flex: o teste
+   * do cliente cobra justamente o contrário, que o cliente **passe**. Achado na
+   * revisão independente.
+   */
+  function ctxFlexComPapel(chavePapel: string) {
+    return ctxComPapel(cenario.db, chavePapel);
+  }
+
+  test('a Flex abre documento não sensível do cliente, e o acesso fica na trilha', async () => {
+    const { documentoId } = await documentoEnviado();
+    // `SUPORTE` tem `documento.ler` e não tem `documento.sensivel.ler`.
+    const ctx = ctxFlexComPapel('SUPORTE');
+    // O catálogo semeia `CARTAO_CNPJ` como não sensível.
+    cenario.db.run("UPDATE tipos_documento SET sensivel = 0 WHERE chave = 'CARTAO_CNPJ'");
+
+    const link = emitirLinkDeDocumento(
+      cenario.db,
+      ctx,
+      { documentoId, acao: 'DOWNLOAD' },
+      ctxAcesso({ origem: { area: 'PAINEL', ip: '203.0.113.9', userAgent: 'teste' } }),
+      { organizacao: cenario.orgA },
+    );
+    assert.equal(link.ok, true);
+
+    const entrega = await entregarDocumento(
+      cenario.db,
+      ctx,
+      link.ok ? link.token : '',
+      ctxAcesso({ origem: { area: 'PAINEL', ip: '203.0.113.9', userAgent: 'teste' } }),
+      { organizacao: cenario.orgA },
+    );
+    assert.equal(entrega.ok, true);
+
+    const acessos = acessosDoDocumento(cenario.db, ctx, documentoId, {
+      organizacao: cenario.orgA,
+    });
+    const baixa = acessos.find((a) => a.acao === 'DOWNLOAD');
+    assert.ok(baixa, 'o download não foi registrado');
+    assert.equal(baixa.area, 'PAINEL');
+    // A organização do registro é a resolvida no servidor, não a da sessão
+    // (que, sendo da Flex, não tem nenhuma).
+    const dono = cenario.db.one<{ organization_id: string }>(
+      'SELECT organization_id FROM documento_acessos WHERE id = ?',
+      [baixa.id],
+    );
+    assert.equal(dono?.organization_id, cenario.orgA);
+  });
+
+  test('sem documento.sensivel.ler, a Flex não emite link de tipo sensível', async () => {
+    const { documentoId } = await documentoEnviado();
+    cenario.db.run("UPDATE tipos_documento SET sensivel = 1 WHERE chave = 'CARTAO_CNPJ'");
+    const ctx = ctxFlexComPapel('SUPORTE');
+
+    const link = emitirLinkDeDocumento(
+      cenario.db,
+      ctx,
+      { documentoId, acao: 'VISUALIZACAO' },
+      ctxAcesso({ origem: { area: 'PAINEL', ip: '203.0.113.9', userAgent: 'teste' } }),
+      { organizacao: cenario.orgA },
+    );
+
+    assert.equal(link.ok, false);
+    assert.equal(link.ok === false && link.motivo, 'sem_permissao_sensivel');
+
+    // A recusa fica nas duas trilhas, com o motivo: é a tentativa que
+    // interessa investigar depois.
+    const acessos = acessosDoDocumento(cenario.db, ctx, documentoId, {
+      organizacao: cenario.orgA,
+    });
+    assert.ok(acessos.some((a) => a.motivo === 'sem_permissao_sensivel'));
+    const trilha = cenario.db.query<{ acao: string }>(
+      "SELECT acao FROM audit_log WHERE acao = 'documento.acesso_recusado'",
+    );
+    assert.equal(trilha.length, 1);
+  });
+
+  test('bilhete de uma empresa não entrega o arquivo quando a organização é outra', async () => {
+    const { documentoId } = await documentoEnviado();
+    cenario.db.run("UPDATE tipos_documento SET sensivel = 0 WHERE chave = 'CARTAO_CNPJ'");
+    const ctx = ctxFlexComPapel('SUPORTE');
+
+    const link = emitirLinkDeDocumento(
+      cenario.db,
+      ctx,
+      { documentoId, acao: 'VISUALIZACAO' },
+      ctxAcesso(),
+      { organizacao: cenario.orgA },
+    );
+    assert.equal(link.ok, true);
+
+    // O mesmo bilhete, apresentado como se fosse da outra empresa.
+    const entrega = await entregarDocumento(
+      cenario.db,
+      ctx,
+      link.ok ? link.token : '',
+      ctxAcesso(),
+      { organizacao: cenario.orgB },
+    );
+
+    assert.equal(entrega.ok, false);
+    assert.equal(entrega.ok === false && entrega.motivo, 'link_invalido');
+  });
+
+  test('sem organização explícita, a Flex não lê nada: a consulta levanta erro', async () => {
+    const { documentoId } = await documentoEnviado();
+    const ctx = ctxFlexComPapel('SUPORTE');
+
+    assert.throws(
+      () =>
+        emitirLinkDeDocumento(
+          cenario.db,
+          ctx,
+          { documentoId, acao: 'VISUALIZACAO' },
+          ctxAcesso(),
+        ),
+      /organização/i,
+    );
   });
 });
 

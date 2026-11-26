@@ -108,10 +108,9 @@ const AVISO_DE_ABERTURA: Record<string, string> = {
 /**
  * O envio da decisão: estado, bloqueio de clique repetido e releitura.
  *
- * Mesma costura de `ControlesInteressado` e `HistoricoInteressado` — a ação
- * devolve o estado, a tela mostra, e `router.refresh()` relê o servidor quando
- * a gravação passa. Um `useAcao` por dossiê, para o aviso de um nunca aparecer
- * embaixo do outro.
+ * Mesma costura de `ControlesInteressado` — a ação devolve o estado, a tela
+ * mostra, e `router.refresh()` relê o servidor. Um `useAcao` por dossiê, para
+ * o aviso de um nunca aparecer embaixo do outro.
  */
 function useAcao(acao: AcaoAnalise, tokenCsrf: string, leadId: string) {
   const [estado, setEstado] = React.useState<EstadoControleLead>(ESTADO_CONTROLE_INICIAL);
@@ -131,7 +130,12 @@ function useAcao(acao: AcaoAnalise, tokenCsrf: string, leadId: string) {
       const resposta = await acao(estado, dados);
       setEstado(resposta ?? { salvo: true, tentativa: Date.now() });
       setEnviando(false);
-      if (!resposta || resposta.salvo) roteador.refresh();
+      // Relê **sempre**, inclusive na recusa, como `ControlesInteressado` faz
+      // (D-126). Aqui a recusa que mais acontece é `versao_superada`: o
+      // interessado anexou arquivo novo noutra aba, e a tela está apontando
+      // para a versão velha. Sem a releitura, a mensagem manda analisar a
+      // versão atual e a tela continua mostrando a antiga.
+      roteador.refresh();
       return resposta ?? { salvo: true };
     } catch {
       setEstado({
@@ -275,12 +279,19 @@ function Versoes({
                 {versao.motivo}
               </p>
             ) : null}
-            <Abertura
-              leadId={leadId}
-              documentoId={dossie.id}
-              versaoId={versao.id}
-              nome={versao.nome}
-            />
+            {/* Botão só quando o arquivo sai: o servidor recusa versão barrada
+                pela varredura, e oferecer "Abrir" ali seria um clique que só
+                produz linha de acesso recusado na trilha. */}
+            {versao.abrivel ? (
+              <Abertura
+                leadId={leadId}
+                documentoId={dossie.id}
+                versaoId={versao.id}
+                nome={versao.nome}
+              />
+            ) : (
+              <p className="text-xs text-warning">{versao.rotuloAntivirus}</p>
+            )}
           </li>
         ))}
       </ol>

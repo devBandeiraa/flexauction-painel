@@ -25,7 +25,7 @@
  * dispensa esse efeito registrando o motivo em vez de recusar a decisão. A
  * tela diz o que não aconteceu — é o que `observacao` carrega.
  */
-import { abrirBordaDoPainel, MENSAGEM_LEAD_FORA_DE_ALCANCE } from '../crm/borda-painel.ts';
+import { abrirBordaDoPainel } from '../crm/borda-painel.ts';
 import {
   analisarDocumento,
   MENSAGEM_RECUSA_ANALISE,
@@ -44,20 +44,29 @@ export type { EstadoControleLead } from '../crm/estados.ts';
  * Cada frase diz o fato e a consequência prática, porque é isso que decide o
  * passo seguinte de quem está na tela: ligar para o cliente, chamar um colega
  * com outra permissão, ou simplesmente seguir.
+ *
+ * Nenhuma delas começa dizendo "a decisão foi gravada": quem diz o que houve
+ * com a decisão é o estado (`salvo` ou `semMudanca`), e repetir aqui produzia
+ * "nada mudou. A decisão foi gravada." na mesma frase quando a pessoa reenviava
+ * a decisão que já estava lá. Achado na revisão independente.
  */
 const MENSAGEM_DISPENSA: Record<MotivoPendenciaDispensada, string> = {
   sem_permissao:
-    'A decisão foi gravada, mas o pedido ao interessado não foi aberto: seu perfil não inclui ' +
-    'a permissão de editar interessados. Quem tem essa permissão precisa solicitar o reenvio.',
+    'O pedido ao interessado não foi aberto: seu perfil não inclui a permissão de editar ' +
+    'interessados. Quem tem essa permissão precisa solicitar o reenvio.',
   pendencia_ja_aberta:
-    'A decisão foi gravada. Não abrimos outro pedido porque já existe um em aberto para este ' +
-    'documento — o interessado continua vendo o pedido anterior.',
+    'Não abrimos outro pedido porque já existe um em aberto para este documento — o interessado ' +
+    'continua vendo o pedido anterior.',
   lead_nao_aceita:
-    'A decisão foi gravada, mas nada foi pedido ao interessado: este cadastro já está fechado ' +
-    '(ganho, perdido ou arquivado) e não volta a aguardar documentos.',
+    // Três situações chegam aqui (`analise.ts` as reúne num motivo só): o
+    // cadastro ainda é rascunho, já foi encerrado, ou sumiu. Dizer "já está
+    // fechado" seria mentir no primeiro caso — e documento é enviado durante o
+    // cadastro, com o lead em rascunho, que é o caso mais comum dos três.
+    'Nada foi pedido ao interessado: este cadastro não está num estado que receba pedido de ' +
+    'documento — ou ainda é rascunho e não foi enviado, ou já foi ganho, perdido ou arquivado.',
   outro_dossie_do_tipo_pendente:
-    'A decisão foi gravada. O pedido deste tipo de documento continua aberto porque outro ' +
-    'arquivo do mesmo tipo ainda não foi aprovado.',
+    'O pedido deste tipo de documento continua aberto porque outro arquivo do mesmo tipo ainda ' +
+    'não foi aprovado.',
 };
 
 function texto(dados: FormData, nome: string): string {
@@ -116,7 +125,11 @@ export async function processarDecisaoDocumental(
   if (!borda.ok) return borda.estado;
 
   const versaoId = texto(dados, CAMPO_ANALISE.versao);
-  if (versaoId === '') return { erro: MENSAGEM_LEAD_FORA_DE_ALCANCE, tentativa };
+  // A tela sempre manda o campo; vazio é requisição montada à mão ou formulário
+  // de uma versão que já não existe. A mensagem fala do arquivo, não do lead.
+  if (versaoId === '') {
+    return { erro: MENSAGEM_RECUSA_ANALISE.versao_inexistente, tentativa };
+  }
 
   const decisao = texto(dados, CAMPO_ANALISE.decisao);
   // Conferido aqui antes de chamar a regra só para a mensagem ser de campo:

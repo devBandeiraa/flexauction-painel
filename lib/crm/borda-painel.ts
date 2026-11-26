@@ -67,6 +67,9 @@ const MENSAGEM_SEM_PERMISSAO: Record<PermissaoDaFicha, string> = {
     'Seu perfil não inclui a permissão de analisar documentos. Fale com um administrador master.',
 };
 
+export const MENSAGEM_SEM_LEITURA =
+  'Seu perfil não inclui a permissão de ver interessados. Fale com um administrador master.';
+
 export type BordaDoPainel =
   | {
       ok: true;
@@ -118,7 +121,13 @@ export function abrirBordaDoPainel(
     return { ok: false, estado: { erro: mensagemRecusa(protecao), tentativa } };
   }
 
-  if (!pode(leitura.ctx, 'lead.ler') || !pode(leitura.ctx, CHAVE_DA_PERMISSAO[permissao])) {
+  // Duas conferências, duas mensagens. Com uma só, quem não tem `lead.ler`
+  // ouvia "não inclui a permissão de analisar documentos" — mandando pedir ao
+  // administrador a permissão errada. Achado na revisão independente.
+  if (!pode(leitura.ctx, 'lead.ler')) {
+    return { ok: false, estado: { erro: MENSAGEM_SEM_LEITURA, tentativa } };
+  }
+  if (!pode(leitura.ctx, CHAVE_DA_PERMISSAO[permissao])) {
     return { ok: false, estado: { erro: MENSAGEM_SEM_PERMISSAO[permissao], tentativa } };
   }
 

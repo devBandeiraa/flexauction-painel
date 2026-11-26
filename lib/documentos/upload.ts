@@ -161,13 +161,27 @@ type LinhaDocumento = {
 export function documentosDaOrganizacao(
   db: Banco,
   ctx: Contexto,
-  opcoes?: { organizacao?: string | null },
+  opcoes?: { organizacao?: string | null; lead?: string | null },
 ): Array<{ documento: LinhaDocumento; versaoAtual: VersaoDocumento | null; status: StatusDocumento }> {
   const repo = repositorio(db, ctx);
   const alcance =
     opcoes?.organizacao === undefined ? {} : { organizacao: opcoes.organizacao };
+  // Recorte por cadastro, quando quem lê fala de um cadastro. Uma empresa pode
+  // ter mais de um lead ao longo do tempo — `idx_leads_org_aberto` garante só
+  // que haja um **aberto** —, e sem este filtro a ficha de um cadastro novo
+  // mostraria o documento aprovado do cadastro perdido no ano passado, com a
+  // exigência obrigatória parecendo cumprida. `lead_id IS NULL` entra junto
+  // porque é o dossiê que nasceu sem cadastro aberto (`enviarDocumento` grava
+  // nulo nesse caso): ele é da empresa, e esconder arquivo enviado seria pior
+  // que mostrá-lo no cadastro em aberto.
   const dossies = repo.lista<LinhaDocumento>('documentos', {
-    onde: 'excluido_em IS NULL',
+    onde:
+      opcoes?.lead === undefined || opcoes.lead === null
+        ? 'excluido_em IS NULL'
+        : 'excluido_em IS NULL AND (lead_id = ? OR lead_id IS NULL)',
+    ...(opcoes?.lead === undefined || opcoes.lead === null
+      ? {}
+      : { parametros: [opcoes.lead] }),
     ordem: { coluna: 'criado_em', direcao: 'asc' },
     ...alcance,
   });

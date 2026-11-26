@@ -43,7 +43,7 @@
  */
 import type { Banco } from '../db/driver.ts';
 import { type Contexto } from '../tenant/contexto.ts';
-import { pode } from '../auth/rbac.ts';
+import { exigirPermissao, pode } from '../auth/rbac.ts';
 import { dataHoraBR, tamanhoLegivel } from '../dominio/formato.ts';
 import {
   arquivoLiberavel,
@@ -71,6 +71,9 @@ import { PERMISSAO_ANALISE } from './analise.ts';
 
 /** Permissão que libera abrir documento de tipo sensível (seção 6.6). */
 export const PERMISSAO_SENSIVEL = 'documento.sensivel.ler';
+
+/** Permissão mínima para ver a lista e os metadados (seção 6.6). */
+export const PERMISSAO_LEITURA = 'documento.ler';
 
 /** O que a equipe lê sobre a varredura. `PENDENTE` e `INFECTADO` barram o arquivo. */
 const ROTULO_ANTIVIRUS: Record<StatusAntivirus, string> = {
@@ -270,10 +273,14 @@ export function visaoDaAnalise(
   leadId: string,
   organizacao: string,
 ): VisaoAnalise {
+  // Conferida aqui, e não só na página: `emitirLinkDeDocumento` também confere
+  // por dentro, e a assimetria deixaria o segundo chamador desta leitura
+  // herdando uma guarda que mora longe dela.
+  exigirPermissao(ctx, PERMISSAO_LEITURA);
   const nomeDeQuemDecidiu = criarBuscaDeNome(db);
   const podeAnalisar = pode(ctx, PERMISSAO_ANALISE);
   const podeVerSensivel = pode(ctx, PERMISSAO_SENSIVEL);
-  const dossiesDaOrg = documentosDaOrganizacao(db, ctx, { organizacao });
+  const dossiesDaOrg = documentosDaOrganizacao(db, ctx, { organizacao, lead: leadId });
   const vivas = pendenciasVivas(db, ctx, leadId, { organizacao }).filter(
     (p) => p.tipo === 'DOCUMENTO',
   );
@@ -296,7 +303,12 @@ export function visaoDaAnalise(
         const atual = versoes.find((v) => v.atual) ?? null;
         return {
           id: item.documento.id,
-          titulo: item.documento.titulo,
+          // O título é escrito por quem enviou e é **obrigatório** em tipo que
+          // aceita vários arquivos — e `PROCURACAO`, o caso desse tipo no
+          // catálogo, é sensível. "Procuração de Maria Silva, CPF tal" é
+          // conteúdo do documento com outro nome, então ele não sai daqui
+          // quando o dossiê é restrito. Achado na revisão independente.
+          titulo: restrito ? null : item.documento.titulo,
           status: item.status,
           rotuloStatus: rotuloInternoDocumento(item.status),
           sensivel,
