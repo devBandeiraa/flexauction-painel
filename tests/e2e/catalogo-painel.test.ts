@@ -393,6 +393,37 @@ describe('proteção da configuração do catálogo', () => {
     assert.equal(tipoNoBanco('tpd_outros')?.ativo, 1);
   });
 
+  test('sessão da Central não configura o catálogo da Flex', async () => {
+    const db = banco();
+    const { orgId } = empresaComLead('teta');
+    db.run(
+      `INSERT INTO users (id, escopo, nome, email, senha_hash, criado_em, atualizado_em)
+       VALUES ('usr_cliente_teta', 'CLIENTE', 'Representante', 'rep.teta@cliente.test', 'h', ?, ?)`,
+      [AGORA, AGORA],
+    );
+    db.run(
+      `INSERT INTO memberships (id, user_id, organization_id, role_id, principal, criado_em, atualizado_em)
+       VALUES ('mem_cliente_teta', 'usr_cliente_teta', ?, 'rol_cli_admin', 1, ?, ?)`,
+      [orgId, AGORA, AGORA],
+    );
+    const { token } = criarSessao(db, {
+      userId: 'usr_cliente_teta',
+      escopo: 'CLIENTE',
+      organizationId: orgId,
+    });
+
+    // O cookie é o da Central. `sessaoDaArea('PAINEL')` lê outro nome de
+    // cookie, então nem chega a haver sessão — e a configuração é da Flex.
+    prepararRequisicao({ cookies: { [NOME_COOKIE.CLIENTE]: token } });
+    const estado = (await acoes.editarTipoDoCatalogo(
+      {},
+      formulario(camposDeEdicao('tpd_cartao_cnpj', { [CAMPO_CATALOGO.nome]: 'Nome do cliente' })),
+    )) as Estado;
+
+    assert.match(String(estado.erro), /sessão do Painel/i);
+    assert.equal(tipoNoBanco('tpd_cartao_cnpj')?.nome.startsWith('Cartão CNPJ'), true);
+  });
+
   test('o comercial trabalha a fila e não mexe na exigência', async () => {
     const op = operador('eva', 'rol_comercial');
 
@@ -652,6 +683,74 @@ describe('editar um tipo pela tela', () => {
     const porCampo = estado.campos as Record<string, string> | undefined;
     assert.match(String(porCampo?.[CAMPO_CATALOGO.multiplos]), /mais de um arquivo/i);
     assert.equal(tipoNoBanco('tpd_procuracao')?.multiplos, 1);
+  });
+
+  test('editar não mexe em `ativo`: nem liga o desativado, nem desliga o ativo', async () => {
+    const op = operador('ana');
+
+    // O formulário de edição não tem caixa de "ativo" — quem liga e desliga é
+    // a outra ação. Se a borda passasse a ler esse campo, toda edição
+    // desativaria o tipo em silêncio, e nenhum outro teste veria.
+    const ativo = await editar({
+      op,
+      campos: camposDeEdicao('tpd_cartao_cnpj', { [CAMPO_CATALOGO.nome]: 'Cartão CNPJ (Receita)' }),
+    });
+    assert.equal(ativo.salvo, true);
+    assert.equal(tipoNoBanco('tpd_cartao_cnpj')?.ativo, 1);
+
+    banco().run("UPDATE tipos_documento SET ativo = 0 WHERE id = 'tpd_outros'");
+    const inativo = await editar({
+      op,
+      campos: camposDeEdicao('tpd_outros', { [CAMPO_CATALOGO.nome]: 'Outros documentos' }),
+    });
+    assert.equal(inativo.salvo, true);
+    assert.equal(tipoNoBanco('tpd_outros')?.ativo, 0);
+  });
+
+  test('o teto de tamanho sobrevive à ida e volta por MB', async () => {
+    const op = operador('ana');
+    // 12.944.671 bytes não cai na grade de duas casas de MB: a tela mostra
+    // 12,35 e reenviar isso gravaria 12.949.914. A tela não manda o campo
+    // quando ninguém o tocou, e a borda preserva o campo ausente.
+    const bytes = 12944671;
+    banco().run('UPDATE tipos_documento SET tamanho_maximo_bytes = ? WHERE id = ?', [
+      bytes,
+      'tpd_outros',
+    ]);
+
+    const campos = camposDeEdicao('tpd_outros');
+    delete campos[CAMPO_CATALOGO.tamanho];
+
+    const estado = await editar({ op, campos });
+
+    assert.equal(estado.semMudanca, true);
+    assert.equal(tipoNoBanco('tpd_outros')?.tamanho_maximo_bytes, bytes);
+  });
+
+  test('campo de tamanho vazio apaga o teto próprio; ausente preserva', async () => {
+    const op = operador('ana');
+    banco().run('UPDATE tipos_documento SET tamanho_maximo_bytes = ? WHERE id = ?', [
+      5 * MIB,
+      'tpd_outros',
+    ]);
+
+    const preservou = await editar({
+      op,
+      campos: (() => {
+        const c = camposDeEdicao('tpd_outros');
+        delete c[CAMPO_CATALOGO.tamanho];
+        return c;
+      })(),
+    });
+    assert.equal(preservou.semMudanca, true);
+    assert.equal(tipoNoBanco('tpd_outros')?.tamanho_maximo_bytes, 5 * MIB);
+
+    const apagou = await editar({
+      op,
+      campos: camposDeEdicao('tpd_outros', { [CAMPO_CATALOGO.tamanho]: '' }),
+    });
+    assert.equal(apagou.salvo, true);
+    assert.equal(tipoNoBanco('tpd_outros')?.tamanho_maximo_bytes, null);
   });
 
   test('tipo que já não existe volta como mensagem geral, não como erro de campo', async () => {

@@ -81,10 +81,14 @@ function lista(dados: FormData, nome: string): string[] {
 type LeituraNumero = { ok: true; valor: number | null } | { ok: false; mensagem: string };
 
 /**
- * Tamanho em MiB → bytes. Vazio significa "sem teto próprio" (vale o global).
+ * Tamanho em MB → bytes. Vazio significa "sem teto próprio" (vale o global).
  *
  * Vírgula vale como separador decimal: num campo que a equipe brasileira
  * preenche, recusar "2,5" seria erro de teclado tratado como erro de operação.
+ * É por isso que o campo da tela é de texto e não `type="number"`: o navegador
+ * sanitiza para string vazia tudo o que ele mesmo não sabe ler, e string vazia
+ * aqui significa "apague o teto" — a digitação recusada viraria **aumento**
+ * silencioso do limite. Achado na revisão independente.
  */
 function tamanhoEmBytes(bruto: string): LeituraNumero {
   if (bruto === '') return { ok: true, valor: null };
@@ -111,9 +115,17 @@ function ordemLida(bruto: string): LeituraNumero {
   return { ok: true, valor: numero };
 }
 
-/** MiB com até duas casas, para a frase do teto global. */
+/**
+ * O teto global em MB, para a frase da recusa.
+ *
+ * Arredondado **para baixo**: para cima, um teto global fora da grade de MB
+ * (ele é configurável) faria a mensagem anunciar um limite que o próprio
+ * servidor recusaria no envio seguinte. Vírgula como separador, igual ao resto
+ * da tela. Achado na revisão independente.
+ */
 function tetoGlobalEmMiB(): string {
-  return String(Number((config.documentoTamanhoMaximoBytes / BYTES_POR_MIB).toFixed(2)));
+  const mib = Math.floor((config.documentoTamanhoMaximoBytes / BYTES_POR_MIB) * 100) / 100;
+  return String(mib).replace('.', ',');
 }
 
 /**
@@ -129,12 +141,15 @@ function responder(
   opcoes: { criacao?: boolean; camposAusentes?: readonly string[] } = {},
 ): EstadoCatalogo {
   if (!resultado.ok) {
-    const detalhe =
-      resultado.motivo === 'tamanho_acima_do_global' ? tetoGlobalEmMiB() : resultado.detalhe;
+    // As duas recusas de tamanho falam bytes na frase canônica, porque bytes é
+    // o que o envio confere. Num campo rotulado "em MB", "15728640" é jargão
+    // que ninguém verifica de cabeça — então as duas são reescritas aqui.
     const mensagem =
       resultado.motivo === 'tamanho_acima_do_global'
-        ? `O tamanho máximo não pode passar do limite da plataforma (${detalhe} MB).`
-        : mensagemRecusaCatalogo(resultado.motivo, detalhe);
+        ? `O tamanho máximo não pode passar do limite da plataforma (${tetoGlobalEmMiB()} MB).`
+        : resultado.motivo === 'tamanho_invalido'
+          ? 'Informe o tamanho em MB, com número maior que zero — por exemplo 5 ou 2,5.'
+          : mensagemRecusaCatalogo(resultado.motivo, resultado.detalhe);
 
     const campo = resultado.campo ? DO_CAMPO_DA_REGRA[resultado.campo] : undefined;
     const ausente = campo ? (opcoes.camposAusentes ?? []).includes(campo) : true;
@@ -197,6 +212,12 @@ function camposDoFormulario(
   dados: FormData,
   tentativa: number,
 ): { campos: CamposTipo } | { estado: EstadoCatalogo } {
+  // Campo **ausente** preserva o teto gravado; campo presente e vazio apaga.
+  // A tela não envia o campo quando o valor digitado é igual ao que foi
+  // desenhado: MB tem duas casas e byte não, então reenviar "12,35" para um
+  // teto de 12.944.671 bytes gravaria 12.949.914 e anunciaria "alterações
+  // gravadas" numa tela em que ninguém mexeu. Achado na revisão independente.
+  const enviouTamanho = dados.has(CAMPO_CATALOGO.tamanho);
   const tamanho = tamanhoEmBytes(texto(dados, CAMPO_CATALOGO.tamanho));
   if (!tamanho.ok) {
     return { estado: { campos: { [CAMPO_CATALOGO.tamanho]: tamanho.mensagem }, tentativa } };
@@ -215,7 +236,7 @@ function camposDoFormulario(
       condicao: texto(dados, CAMPO_CATALOGO.condicao),
       escopo: texto(dados, CAMPO_CATALOGO.escopo),
       formatosMime: lista(dados, CAMPO_CATALOGO.formatos),
-      tamanhoMaximoBytes: tamanho.valor,
+      ...(enviouTamanho ? { tamanhoMaximoBytes: tamanho.valor } : {}),
       sensivel: caixa(dados, CAMPO_CATALOGO.sensivel),
       multiplos: caixa(dados, CAMPO_CATALOGO.multiplos),
       ...(ordem.valor === null ? {} : { ordem: ordem.valor }),

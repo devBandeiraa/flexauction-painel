@@ -47,9 +47,20 @@ export function rotuloDoFormato(mime: string): string {
   return extensao ? extensao.toUpperCase() : mime;
 }
 
-/** MiB com até duas casas, sem zero à direita: 15, 2.5, 0.75. */
+/** MB com até duas casas, sem zero à direita: 15, 2.5, 0.75. */
 function emMiB(bytes: number): number {
   return Number((bytes / BYTES_POR_MIB).toFixed(2));
+}
+
+/**
+ * O teto global em MB, arredondado **para baixo**.
+ *
+ * Ele vira o `max` do campo de tamanho. Para cima, um teto global fora da
+ * grade de MB (ele é configurável) faria a tela oferecer um valor que o
+ * servidor recusa. Achado na revisão independente.
+ */
+function tetoEmMiB(bytes: number): number {
+  return Math.floor((bytes / BYTES_POR_MIB) * 100) / 100;
 }
 
 export type FormatoDisponivel = { mime: string; rotulo: string };
@@ -220,7 +231,7 @@ export function visaoDoCatalogo(db: Banco, ctx: Contexto): VisaoCatalogo {
     })),
     formatosPadrao: [...FORMATOS_MIME_PADRAO],
     tetoGlobalBytes,
-    tetoGlobalMiB: emMiB(tetoGlobalBytes),
+    tetoGlobalMiB: tetoEmMiB(tetoGlobalBytes),
     rotuloTetoGlobal: tamanhoLegivel(tetoGlobalBytes),
     limites: LIMITES_CATALOGO,
     ordemSugerida: Math.min(

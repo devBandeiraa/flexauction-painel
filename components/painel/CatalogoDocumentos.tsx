@@ -63,7 +63,15 @@ const TOM_EXIGENCIA: Record<Obrigatoriedade, 'informacao' | 'alerta' | 'neutro'>
  * o aviso de um nunca aparecer embaixo do outro. Mesma costura de
  * `DocumentosInteressado` e `ControlesInteressado`.
  */
-function useAcao(acao: AcaoCatalogo, tokenCsrf: string) {
+function useAcao(
+  acao: AcaoCatalogo,
+  tokenCsrf: string,
+  /**
+   * Última chance de recusar ou ajustar antes de enviar. Devolver um estado
+   * cancela o envio e é ele que a tela mostra.
+   */
+  antesDeEnviar?: (dados: FormData) => EstadoCatalogo | null,
+) {
   const [estado, setEstado] = React.useState<EstadoCatalogo>(ESTADO_CATALOGO_INICIAL);
   const [enviando, setEnviando] = React.useState(false);
   const roteador = useRouter();
@@ -71,10 +79,17 @@ function useAcao(acao: AcaoCatalogo, tokenCsrf: string) {
   async function enviar(evento: React.FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     if (enviando) return null;
-    setEnviando(true);
 
     const dados = new FormData(evento.currentTarget);
     dados.set('_csrf', tokenCsrf);
+
+    const barrado = antesDeEnviar?.(dados);
+    if (barrado) {
+      setEstado(barrado);
+      return null;
+    }
+
+    setEnviando(true);
 
     try {
       const resposta = await acao(estado, dados);
@@ -207,10 +222,41 @@ function FormularioTipo({
   acao: AcaoCatalogo;
   idBase: string;
 }) {
-  const { estado, enviando, enviar } = useAcao(acao, tokenCsrf);
-  const campos = estado.campos ?? {};
   const { limites } = visao;
   const formulario = React.useRef<HTMLFormElement>(null);
+
+  /** O teto como a tela o desenhou. Serve para saber se alguém mexeu nele. */
+  const tamanhoDesenhado = tipo?.tamanhoMaximoMiB == null ? '' : String(tipo.tamanhoMaximoMiB);
+
+  const { estado, enviando, enviar } = useAcao(acao, tokenCsrf, (dados) => {
+    // 1. Tamanho intocado não viaja: MB tem duas casas e byte não, e reenviar
+    //    o valor arredondado gravaria um teto diferente do que está lá.
+    if (tipo && String(dados.get(CAMPO_CATALOGO.tamanho) ?? '') === tamanhoDesenhado) {
+      dados.delete(CAMPO_CATALOGO.tamanho);
+    }
+
+    // 2. A declassificação não sai sem a confirmação. O `required` da caixa é
+    //    inerte num formulário `noValidate`: sem esta conferência, a tela
+    //    pedia a confirmação e mandava assim mesmo, deixando o servidor
+    //    recusar — que é justamente o que pedir antes existe para evitar.
+    const confirmacaoPedida = formulario.current?.querySelector<HTMLInputElement>(
+      `input[name="${CAMPO_CATALOGO.confirmarDeclassificacao}"]`,
+    );
+    if (confirmacaoPedida && !confirmacaoPedida.checked) {
+      confirmacaoPedida.focus();
+      return {
+        campos: {
+          [CAMPO_CATALOGO.confirmarDeclassificacao]:
+            'Confirme a liberação dos arquivos já guardados para tirar a marca de restrito.',
+        },
+        pedeConfirmacao: true,
+        tentativa: Date.now(),
+      };
+    }
+
+    return null;
+  });
+  const campos = estado.campos ?? {};
 
   /**
    * O primeiro campo recusado recebe o foco.
@@ -221,7 +267,9 @@ function FormularioTipo({
    */
   React.useEffect(() => {
     if (!estado.tentativa || !estado.campos) return;
-    const alvo = formulario.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    const alvo = formulario.current?.querySelector<HTMLElement>(
+      '[aria-invalid="true"], [data-invalido="sim"]',
+    );
     if (!alvo) return;
     const quieto = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     alvo.scrollIntoView({ block: 'center', behavior: quieto ? 'auto' : 'smooth' });
@@ -345,6 +393,16 @@ function FormularioTipo({
                   checked={marcada}
                   onChange={() => setObrigatoriedade(valor)}
                   className="sr-only"
+                  // `aria-invalid` não vale em `role="radio"`; o que o grupo
+                  // precisa é apontar a mensagem e ter um alvo para o foco.
+                  data-invalido={
+                    marcada && campos[CAMPO_CATALOGO.obrigatoriedade] ? 'sim' : undefined
+                  }
+                  aria-describedby={
+                    campos[CAMPO_CATALOGO.obrigatoriedade]
+                      ? `${idBase}-obrigatoriedade-erro`
+                      : undefined
+                  }
                 />
                 {ROTULO_OBRIGATORIEDADE[valor]}
               </label>
@@ -355,7 +413,7 @@ function FormularioTipo({
           {AJUDA_OBRIGATORIEDADE[obrigatoriedade]}
         </p>
         {campos[CAMPO_CATALOGO.obrigatoriedade] ? (
-          <p className="mt-2 text-xs font-medium text-danger">
+          <p id={`${idBase}-obrigatoriedade-erro`} className="mt-2 text-xs font-medium text-danger">
             {campos[CAMPO_CATALOGO.obrigatoriedade]}
           </p>
         ) : null}
@@ -415,20 +473,28 @@ function FormularioTipo({
           Só entra formato cujo conteúdo a plataforma sabe conferir por assinatura de arquivo.
         </p>
         <div className="mt-2.5 flex flex-wrap gap-x-6 gap-y-2.5">
-          {visao.formatosDisponiveis.map((formato) => (
+          {visao.formatosDisponiveis.map((formato, indice) => (
             <Caixa
               key={formato.mime}
               id={`${idBase}-formato-${formato.mime.replace(/\W/g, '-')}`}
               name={CAMPO_CATALOGO.formatos}
               value={formato.mime}
               defaultChecked={(tipo ? tipo.formatos : visao.formatosPadrao).includes(formato.mime)}
+              // A recusa é do grupo, mas precisa de um elemento que a carregue:
+              // sem `aria-invalid` a mensagem não é lida nem alcançada pelo
+              // foco, e era justamente o erro mais fácil de produzir aqui —
+              // desmarcar todos os formatos. Achado na revisão independente.
+              aria-invalid={indice === 0 && campos[CAMPO_CATALOGO.formatos] ? true : undefined}
+              aria-describedby={
+                campos[CAMPO_CATALOGO.formatos] ? `${idBase}-formatos-erro` : undefined
+              }
             >
               {formato.rotulo}
             </Caixa>
           ))}
         </div>
         {campos[CAMPO_CATALOGO.formatos] ? (
-          <p className="mt-2 text-xs font-medium text-danger">
+          <p id={`${idBase}-formatos-erro`} className="mt-2 text-xs font-medium text-danger">
             {campos[CAMPO_CATALOGO.formatos]}
           </p>
         ) : null}
@@ -438,13 +504,14 @@ function FormularioTipo({
         id={`${idBase}-tamanho`}
         name={CAMPO_CATALOGO.tamanho}
         rotulo="Tamanho máximo deste tipo, em MB (opcional)"
-        ajuda={`Em branco vale o limite da plataforma, ${visao.rotuloTetoGlobal}. Um teto maior que esse seria decorativo: o envio recusaria o arquivo de qualquer forma.`}
-        type="number"
+        ajuda={`Em branco vale o limite da plataforma, ${visao.rotuloTetoGlobal}, que também é o teto daqui. Aceita vírgula: 2,5.`}
+        // Campo de **texto**, como todo campo numérico do projeto: em
+        // `type="number"` o navegador apaga o que ele mesmo não sabe ler, e
+        // campo vazio aqui significa "sem teto próprio" — a vírgula recusada
+        // viraria aumento silencioso do limite.
+        type="text"
         inputMode="decimal"
-        min={0.1}
-        max={visao.tetoGlobalMiB}
-        step={0.1}
-        defaultValue={tipo?.tamanhoMaximoMiB ?? ''}
+        defaultValue={tamanhoDesenhado}
         erro={campos[CAMPO_CATALOGO.tamanho]}
         className="sm:max-w-[16rem]"
       />
@@ -479,7 +546,7 @@ function FormularioTipo({
               id={`${idBase}-confirmar`}
               name={CAMPO_CATALOGO.confirmarDeclassificacao}
               value={CAIXA_MARCADA}
-              required
+              erro={campos[CAMPO_CATALOGO.confirmarDeclassificacao]}
             >
               Confirmo que os arquivos já guardados deixam de ser restritos.
             </Caixa>
@@ -495,12 +562,22 @@ function FormularioTipo({
             <input type="hidden" name={CAMPO_CATALOGO.multiplos} value={CAIXA_MARCADA} />
             <div className="flex items-start gap-3 rounded-md bg-surface-sunken px-3.5 py-3">
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
-              <p className="text-[0.8125rem] leading-relaxed text-ink-soft">
-                <span className="font-medium text-ink">
-                  Aceita mais de um arquivo por empresa.
-                </span>{' '}
-                {travaMultiplos}
-              </p>
+              <div className="space-y-1.5">
+                <p className="text-[0.8125rem] leading-relaxed text-ink-soft">
+                  <span className="font-medium text-ink">
+                    Aceita mais de um arquivo por empresa.
+                  </span>{' '}
+                  {travaMultiplos}
+                </p>
+                {/* A trava pode ter nascido entre o desenho da tela e o envio:
+                    sem isto, a caixa virava cadeado e a recusa da gravação
+                    sumia junto com ela. Achado na revisão independente. */}
+                {campos[CAMPO_CATALOGO.multiplos] ? (
+                  <p className="text-xs font-medium text-danger">
+                    {campos[CAMPO_CATALOGO.multiplos]}
+                  </p>
+                ) : null}
+              </div>
             </div>
           </>
         ) : (
@@ -556,6 +633,7 @@ function LinhaDoCatalogo({
   acoes,
   destacado,
   aoAlternar,
+  aoEditar,
 }: {
   tipo: TipoNoCatalogo;
   visao: VisaoCatalogo;
@@ -564,11 +642,14 @@ function LinhaDoCatalogo({
   destacado: boolean;
   /** Avisa o topo da tela que esta linha mudou de bloco. */
   aoAlternar: (tipoId: string, ficouAtivo: boolean) => void;
+  /** Avisa o topo que houve edição: o anúncio anterior deixa de valer. */
+  aoEditar: () => void;
 }) {
   const [editando, setEditando] = React.useState(false);
   const [confirmando, setConfirmando] = React.useState(false);
   const travado = tipo.ativo && tipo.travaDesativar !== null;
   const idPainel = `editar-painel-${tipo.id}`;
+  const idTrava = `trava-${tipo.id}`;
 
   /**
    * Desativar move a linha de bloco, e a linha que muda de `<ul>` é
@@ -582,6 +663,13 @@ function LinhaDoCatalogo({
     if (resposta?.salvo) aoAlternar(tipo.id, !tipo.ativo);
     return resposta;
   }, tokenCsrf);
+
+  /** A edição se anuncia aqui mesmo, e apaga o anúncio da ação anterior. */
+  const editar: AcaoCatalogo = async (anterior, dados) => {
+    const resposta = await acoes.editar(anterior, dados);
+    if (resposta?.salvo) aoEditar();
+    return resposta;
+  };
 
   return (
     <li
@@ -693,11 +781,24 @@ function LinhaDoCatalogo({
               </Botao>
             </>
           ) : (
+            // Inerte por `aria-disabled`, nunca por `disabled`: é a convenção
+            // escrita em `FormularioEnvio` — o botão continua alcançável pelo
+            // teclado e aponta, pelo `aria-describedby`, a frase que diz o que
+            // trava. Com `disabled`, a trava virava um botão morto e um
+            // parágrafo solto, sem relação entre os dois.
             <Botao
               type="button"
               variante="neutro"
-              disabled={travado}
-              onClick={() => setConfirmando(true)}
+              aria-disabled={travado || undefined}
+              aria-describedby={travado ? idTrava : undefined}
+              className={cn(travado && 'opacity-55')}
+              onClick={() => {
+                if (travado) {
+                  document.getElementById(idTrava)?.scrollIntoView({ block: 'nearest' });
+                  return;
+                }
+                setConfirmando(true);
+              }}
             >
               <Power className="h-4 w-4 shrink-0" aria-hidden="true" />
               Desativar
@@ -707,7 +808,9 @@ function LinhaDoCatalogo({
       </div>
 
       {travado ? (
-        <p className="text-xs leading-relaxed text-warning">{tipo.travaDesativar}</p>
+        <p id={idTrava} className="text-xs leading-relaxed text-warning">
+          {tipo.travaDesativar}
+        </p>
       ) : null}
 
       {tipo.ativo && confirmando ? (
@@ -726,7 +829,7 @@ function LinhaDoCatalogo({
             visao={visao}
             tipo={tipo}
             tokenCsrf={tokenCsrf}
-            acao={acoes.editar}
+            acao={editar}
             idBase={`editar-${tipo.id}`}
           />
         </div>
@@ -745,6 +848,7 @@ function Bloco({
   acoes,
   destaque,
   aoAlternar,
+  aoEditar,
 }: {
   titulo: string;
   explicacao: string;
@@ -754,6 +858,7 @@ function Bloco({
   acoes: CatalogoDocumentosProps['acoes'];
   destaque: string | null;
   aoAlternar: (tipoId: string, ficouAtivo: boolean) => void;
+  aoEditar: () => void;
 }) {
   if (tipos.length === 0) return null;
   return (
@@ -774,6 +879,7 @@ function Bloco({
             acoes={acoes}
             destacado={destaque === tipo.id}
             aoAlternar={aoAlternar}
+            aoEditar={aoEditar}
           />
         ))}
       </ul>
@@ -823,15 +929,41 @@ export function CatalogoDocumentos({ visao, tokenCsrf, acoes }: CatalogoDocument
     setMarca({ id: tipoId, acao: ficouAtivo ? 'reativado' : 'desativado' });
   }, []);
 
-  const marcado = marca ? visao.tipos.find((t) => t.id === marca.id) : undefined;
-  const anuncio =
-    marca && marcado
-      ? {
+  /**
+   * Gravação de edição apaga o anúncio e o realce.
+   *
+   * Cada linha anuncia a própria edição, ali onde ela aconteceu. Sem isto, o
+   * aviso de "entrou no catálogo" e o realce verde da linha ficavam na tela
+   * para sempre, descrevendo uma ação que já não é a última.
+   */
+  const aoEditar = React.useCallback(() => setMarca(null), []);
+
+  /**
+   * O texto é **congelado** na primeira vez que a linha é encontrada depois da
+   * ação.
+   *
+   * Derivando da visão a cada render, renomear o tipo logo depois mudava o
+   * texto do anúncio: a `key` do aviso mudava junto, o `role="alert"` era
+   * remontado e o leitor de tela reanunciava "entrou no catálogo" para uma
+   * edição que não criou nada. Achado na revisão independente.
+   */
+  const congelado = React.useRef<{ de: unknown; texto: string } | null>(null);
+  if (!marca) {
+    congelado.current = null;
+  } else if (congelado.current?.de !== marca) {
+    const marcado = visao.tipos.find((t) => t.id === marca.id);
+    if (marcado) {
+      congelado.current = {
+        de: marca,
+        texto: {
           criado: `“${marcado.nome}” entrou no catálogo, na posição ${marcado.ordem}. Ele já aparece para quem estiver preenchendo o cadastro.`,
           desativado: `“${marcado.nome}” foi desativado e não é mais pedido a ninguém. Ele está na lista de baixo, e os arquivos já enviados continuam guardados.`,
           reativado: `“${marcado.nome}” voltou a ser pedido no cadastro, na posição ${marcado.ordem}.`,
-        }[marca.acao]
-      : null;
+        }[marca.acao],
+      };
+    }
+  }
+  const anuncio = congelado.current?.texto ?? null;
 
   return (
     <div className="space-y-6">
@@ -844,7 +976,13 @@ export function CatalogoDocumentos({ visao, tokenCsrf, acoes }: CatalogoDocument
           Acrescentar um tipo de documento
         </summary>
         <div className="border-t border-line px-4 py-4 sm:px-5">
+          {/* A `key` muda a cada tipo criado, o que remonta o formulário
+              limpo. Sem ela, reabrir "Acrescentar" mostrava o tipo anterior
+              inteiro — inclusive "Documento restrito" marcado, e o próximo
+              tipo nascia restrito por herança de tela. Achado na revisão
+              independente. */}
           <FormularioTipo
+            key={marca?.acao === 'criado' ? marca.id : 'novo'}
             visao={visao}
             tipo={null}
             tokenCsrf={tokenCsrf}
@@ -877,6 +1015,7 @@ export function CatalogoDocumentos({ visao, tokenCsrf, acoes }: CatalogoDocument
             acoes={acoes}
             destaque={marca?.id ?? null}
             aoAlternar={aoAlternar}
+            aoEditar={aoEditar}
           />
           <Bloco
             titulo="Desativados"
@@ -887,6 +1026,7 @@ export function CatalogoDocumentos({ visao, tokenCsrf, acoes }: CatalogoDocument
             acoes={acoes}
             destaque={marca?.id ?? null}
             aoAlternar={aoAlternar}
+            aoEditar={aoEditar}
           />
         </>
       )}
