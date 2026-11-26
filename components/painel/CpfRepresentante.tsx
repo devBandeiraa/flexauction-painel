@@ -1,0 +1,155 @@
+'use client';
+
+import * as React from 'react';
+import { Eye, Lock } from 'lucide-react';
+import { Botao } from '@/components/ui/Botao';
+import { Aviso } from '@/components/ui/Aviso';
+import { CAMPO_CPF, ESTADO_CPF_INICIAL, type EstadoCpf } from '@/lib/clientes/estados-cpf';
+
+export type AcaoCpf = (anterior: EstadoCpf, dados: FormData) => Promise<EstadoCpf>;
+
+export type CpfRepresentanteProps = {
+  organizacaoId: string;
+  /** O que a página desenha. Nunca o número inteiro (D-169). */
+  cpfMascarado: string | null;
+  /** Soma as duas permissões e a existência do número (D-175). */
+  revelavel: boolean;
+  /** A empresa veio de cadastro que este perfil não abre. */
+  cadastroRestrito: boolean;
+  tokenCsrf: string;
+  acao: AcaoCpf;
+};
+
+/**
+ * O CPF do representante: mascarado por padrão, inteiro só sob pedido.
+ *
+ * ---------------------------------------------------------------------------
+ * Por que isto é um componente de cliente, e o único da ficha
+ * ---------------------------------------------------------------------------
+ * O número **não está na página**. Ele não vem no payload, não vem em atributo
+ * escondido e não vem em comentário do HTML (D-169): quem abrir o código-fonte
+ * da ficha encontra `123.***.***-45` e nada mais. O número inteiro existe só na
+ * resposta de uma ação de servidor, que grava a trilha da leitura **antes** de
+ * devolvê-lo.
+ *
+ * A consequência é que a revelação precisa de estado no navegador — daí
+ * `'use client'`. E ela **não** chama `router.refresh()`: releitura apagaria a
+ * resposta, e a trilha teria registrado uma leitura que a pessoa não viu.
+ *
+ * Revelar de novo chama a ação de novo, de propósito. Guardar o número e
+ * reexibi-lo sem passar pelo servidor economizaria uma requisição e perderia a
+ * segunda linha de trilha — e "quantas vezes este CPF foi aberto" é a pergunta
+ * que a auditoria faz.
+ *
+ * ---------------------------------------------------------------------------
+ * Três estados, três frases diferentes
+ * ---------------------------------------------------------------------------
+ *  1. **há número e o perfil o abre**: máscara + botão de revelar;
+ *  2. **há número e o perfil não o abre**: máscara + a razão, sem botão —
+ *     botão que a ação recusaria é promessa quebrada;
+ *  3. **não há número**: e aí a frase depende de por quê. Cadastro restrito ao
+ *     perfil não é cadastro inexistente, e dizer "não informou o CPF" a quem só
+ *     não tem permissão seria afirmar um fato falso sobre a empresa.
+ */
+export function CpfRepresentante({
+  organizacaoId,
+  cpfMascarado,
+  revelavel,
+  cadastroRestrito,
+  tokenCsrf,
+  acao,
+}: CpfRepresentanteProps) {
+  const [estado, setEstado] = React.useState<EstadoCpf>(ESTADO_CPF_INICIAL);
+  const [enviando, setEnviando] = React.useState(false);
+
+  async function enviar(evento: React.FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (enviando) return;
+    setEnviando(true);
+
+    const dados = new FormData(evento.currentTarget);
+    dados.set('_csrf', tokenCsrf);
+    dados.set(CAMPO_CPF.organizacao, organizacaoId);
+
+    try {
+      const resposta = await acao(estado, dados);
+      setEstado(resposta ?? { erro: 'O servidor não respondeu nada.', tentativa: Date.now() });
+    } catch {
+      setEstado({
+        erro:
+          'A requisição não chegou ao servidor: a conexão falhou no caminho. Confira a internet e ' +
+          'tente de novo — nada foi registrado.',
+        tentativa: Date.now(),
+      });
+    }
+    setEnviando(false);
+  }
+
+  if (!cpfMascarado) {
+    return (
+      <span className="text-[0.9375rem] text-muted">
+        {cadastroRestrito
+          ? 'Registrado no cadastro de origem, que o seu perfil não abre.'
+          : 'O cadastro de origem não informou o CPF.'}
+      </span>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="tabular-nums text-[0.9375rem] text-ink" aria-live="polite">
+          {estado.cpf ?? cpfMascarado}
+        </span>
+
+        {revelavel ? (
+          <form onSubmit={enviar}>
+            <input type="hidden" name="_csrf" value={tokenCsrf} />
+            <input type="hidden" name={CAMPO_CPF.organizacao} value={organizacaoId} />
+            {/* O rótulo muda depois da primeira revelação: "Revelar" num
+                número já visível manda clicar para ver o que já se vê. */}
+            <Botao
+              type="submit"
+              variante="neutro"
+              tamanho="md"
+              carregando={enviando}
+              rotuloCarregando="Registrando a leitura"
+              className="h-9 px-3 text-[0.8125rem]"
+            >
+              <Eye className="h-4 w-4" aria-hidden="true" />
+              {estado.cpf ? 'Revelar de novo' : 'Revelar CPF'}
+            </Botao>
+          </form>
+        ) : (
+          <span
+            className="inline-flex items-center gap-1.5 text-xs text-muted"
+            title="Ver o número inteiro depende da permissão de documento sensível"
+          >
+            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            Número inteiro restrito ao seu perfil
+          </span>
+        )}
+      </div>
+
+      {revelavel && !estado.cpf && !estado.erro ? (
+        <p className="text-xs text-muted">
+          Abrir o número inteiro fica registrado na trilha de auditoria, com o seu nome e a data.
+        </p>
+      ) : null}
+
+      {estado.cpf ? (
+        <p className="text-xs text-muted">
+          Leitura registrada na trilha. O número desaparece quando esta página for recarregada.
+        </p>
+      ) : null}
+
+      {estado.erro ? (
+        // `key` pela tentativa: duas recusas iguais seguidas remontam o aviso,
+        // e é a remontagem que faz o leitor de tela anunciar a segunda.
+        <Aviso key={estado.tentativa} tom="erro" urgente>
+          {estado.erro}
+        </Aviso>
+      ) : null}
+    </div>
+  );
+}

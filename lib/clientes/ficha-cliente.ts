@@ -259,6 +259,18 @@ export type FichaCliente = {
 
   representante: RepresentanteDaFicha;
   cadastroDeOrigem: CadastroDeOrigem | null;
+  /**
+   * A empresa nasceu de um cadastro público e **este** perfil não abre
+   * cadastro (`lead.ler`).
+   *
+   * Existe porque nulo em `cadastroDeOrigem` e em `representante.cpfMascarado`
+   * significa duas coisas diferentes — "não há cadastro por trás desta empresa"
+   * e "há, e o seu perfil não o abre" — e a tela que trata as duas igual mente
+   * por omissão: ela anunciaria "o cadastro não informou o CPF" a quem só não
+   * tem permissão de ver o cadastro. O que isto conta é um metadado de uma
+   * empresa cuja ficha a pessoa já abriu, e custa menos que a frase errada.
+   */
+  cadastroRestrito: boolean;
 
   contatos: ContatoDoCliente[];
   usuarios: BlocoRestrito<UsuarioVinculado>;
@@ -526,6 +538,7 @@ export function fichaDoCliente(
 
     representante: representanteDaFicha(db, ctx, org),
     cadastroDeOrigem: cadastroDeOrigem(db, ctx, org.lead_origem_id, org.id),
+    cadastroRestrito: org.lead_origem_id !== null && !podeVerCadastro(ctx),
 
     contatos: contatosDoCliente(db, org.id),
     usuarios: usuariosVinculados(db, ctx, org.id),

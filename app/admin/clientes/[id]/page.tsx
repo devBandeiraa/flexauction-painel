@@ -1,0 +1,144 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { MolduraPainel } from '@/components/painel/MolduraPainel';
+import {
+  CabecalhoFichaCliente,
+  PainelAtividades,
+  PainelCadastro,
+  PainelCadastroDeOrigem,
+  PainelContatos,
+  PainelDocumentos,
+  PainelEndereco,
+  PainelEstado,
+  PainelHistoricoEstado,
+  PainelObservacaoInterna,
+  PainelRepresentante,
+  PainelSecoesFuturas,
+  PainelUsuarios,
+} from '@/components/painel/FichaCliente';
+import { Aviso } from '@/components/ui/Aviso';
+import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
+import { banco } from '@/lib/db/driver';
+import { pode } from '@/lib/auth/rbac';
+import { navegacaoDoPainel } from '@/components/painel/navegacao';
+import { fichaDoCliente } from '@/lib/clientes/ficha-cliente';
+import { filtroDaCarteira, urlDaCarteira } from '@/lib/clientes/carteira';
+import { sairDoPainel } from '../../acoes';
+import { revelarCpfDoCliente } from '../acoes';
+
+export const metadata: Metadata = {
+  title: 'Cliente · Painel',
+  // Ficha com dado pessoal e cadastral: não entra em índice de busca.
+  robots: { index: false, follow: false },
+};
+
+export const dynamic = 'force-dynamic';
+
+const CARTEIRA = '/admin/clientes';
+
+/**
+ * Ficha completa do cliente (tarefa 3.9b, seção 6.3).
+ *
+ * Duas colunas no desktop: leitura à esquerda, o estado da conta e o histórico
+ * dele à direita. No celular o estado vem **antes** da leitura, porque quem abre
+ * a ficha vindo da carteira já viu a empresa na linha — o que falta saber é em
+ * que pé a conta está.
+ *
+ * O recorte da carteira viaja na URL da ficha e volta no link "Clientes": abrir
+ * uma empresa e perder o recorte aplicado é perder trabalho.
+ *
+ * **O CPF do representante não entra no payload desta página em nenhum caso**
+ * (D-169). O que ela desenha é a máscara; o número inteiro existe só na resposta
+ * da Server Action `revelarCpfDoCliente`, que grava a trilha antes de devolvê-lo.
+ */
+export default function FichaClientePage({
+  params,
+  searchParams,
+}: {
+  params: { id: string };
+  searchParams?: Record<string, string | string[] | undefined>;
+}) {
+  const caminho = `${CARTEIRA}/${params.id}`;
+  const { sessao, ctx } = exigirSessaoDaPagina('PAINEL', caminho);
+  const db = banco();
+
+  const usuario = db.one<{ nome: string }>('SELECT nome FROM users WHERE id = ?', [ctx.userId]);
+  const papel = db.one<{ nome: string }>('SELECT nome FROM roles WHERE chave = ?', [ctx.papel]);
+  const tokenCsrf = tokenCsrfDaPagina('PAINEL', sessao.id);
+  const moldura = {
+    usuario: { nome: usuario?.nome ?? '—', papel: papel?.nome ?? ctx.papel },
+    navegacao: navegacaoDoPainel(ctx, caminho),
+    acaoSair: sairDoPainel,
+    tokenCsrf,
+  };
+
+  if (!pode(ctx, 'cliente.ler')) {
+    return (
+      <MolduraPainel {...moldura}>
+        <Aviso tom="informacao" titulo="Você não tem acesso à carteira de clientes">
+          O seu perfil ({moldura.usuario.papel}) não inclui a permissão de ver clientes. Para pedir
+          acesso, fale com um administrador master.
+        </Aviso>
+      </MolduraPainel>
+    );
+  }
+
+  const ficha = fichaDoCliente(db, ctx, params.id);
+  // 404 e não mensagem própria: id inexistente, excluído ou inventado recebem a
+  // mesma resposta, que é o que impede descobrir quais ids existem.
+  if (!ficha) notFound();
+
+  const voltarPara = urlDaCarteira(filtroDaCarteira(searchParams ?? {}), CARTEIRA);
+
+  return (
+    <MolduraPainel {...moldura}>
+      <div className="space-y-6">
+        <CabecalhoFichaCliente ficha={ficha} voltarPara={voltarPara} />
+
+        {/* Empresa que ainda não foi promovida só chega aqui por URL digitada
+            à mão: a carteira não a lista. A ficha abre do mesmo jeito — o dado
+            é verdadeiro — e diz o que ela ainda não é, em vez de fingir
+            carteira ou devolver 404 para um id que existe. */}
+        {ficha.promovido ? null : (
+          <Aviso tom="informacao" titulo="Esta empresa ainda não é cliente">
+            Ela tem cadastro, mas não foi promovida a cliente, então não aparece na carteira. O
+            acompanhamento dela é o do interessado.
+          </Aviso>
+        )}
+
+        {/* `min-w-0` nas duas colunas não é enfeite: item de grid nasce com
+            `min-width: auto`, e `break-words` não reduz a largura de conteúdo
+            mínimo de uma palavra longa. Sem isto, um e-mail de 70 caracteres
+            empurra a coluna e a página inteira rola na horizontal. Mesma
+            medição da ficha do interessado. */}
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-6">
+          <div className="order-2 min-w-0 space-y-4 lg:order-1">
+            <PainelCadastro ficha={ficha} />
+            <PainelEndereco ficha={ficha} />
+            <PainelRepresentante
+              ficha={ficha}
+              tokenCsrf={tokenCsrf}
+              acaoRevelarCpf={revelarCpfDoCliente}
+            />
+            <PainelContatos ficha={ficha} />
+            <PainelUsuarios ficha={ficha} />
+            <PainelDocumentos ficha={ficha} />
+            <PainelCadastroDeOrigem ficha={ficha} />
+            <PainelObservacaoInterna ficha={ficha} />
+          </div>
+
+          <div className="order-1 min-w-0 space-y-4 lg:order-2">
+            <PainelEstado ficha={ficha} />
+            <PainelHistoricoEstado ficha={ficha} />
+          </div>
+        </div>
+
+        {/* Largura inteira e fora da grade: o valor de uma alteração tem até
+            mil caracteres, e numa coluna de 23rem isso viraria uma tira. */}
+        <PainelAtividades ficha={ficha} />
+
+        <PainelSecoesFuturas ficha={ficha} />
+      </div>
+    </MolduraPainel>
+  );
+}

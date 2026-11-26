@@ -10,8 +10,9 @@ import type { ItemNavegacao } from './MolduraPainel';
  * permissão", porque menu que mostra o que a pessoa não pode usar ensina errado
  * o que o sistema faz.
  *
- * A lista cresce com as fases. Enquanto só houver uma área, a barra tem um item
- * — o que é a verdade da fase 3.
+ * A lista cresce com as fases, e cada item só entra quando a tela existe de
+ * verdade. Hoje são quatro no máximo: fila, funil, carteira e configuração — e
+ * quem não tem a permissão de uma delas não vê o item.
  */
 export function navegacaoDoPainel(ctx: Contexto, caminhoAtual: string): ItemNavegacao[] {
   const itens: ItemNavegacao[] = [];
@@ -21,6 +22,14 @@ export function navegacaoDoPainel(ctx: Contexto, caminhoAtual: string): ItemNave
     // e quem abre o Painel para trabalhar abre a fila.
     itens.push({ rotulo: 'Interessados', href: '/admin/interessados' });
     itens.push({ rotulo: 'Funil', href: '/admin/funil' });
+  }
+
+  // A carteira depois da fila: o cliente só existe depois de o interessado ser
+  // ganho e promovido, e é nessa ordem que a equipe trabalha. Atrás de
+  // `cliente.ler`, que os cinco papéis da Flex têm — mas a permissão é
+  // conferida, e não presumida, porque a seção 6.6 deixa a Flex editar papéis.
+  if (pode(ctx, 'cliente.ler')) {
+    itens.push({ rotulo: 'Clientes', href: '/admin/clientes' });
   }
 
   // Configuração vem depois do trabalho, e só para quem configura: hoje é o
