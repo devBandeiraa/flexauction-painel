@@ -38,7 +38,11 @@ import {
   QUANTIDADE_ITEM_MAXIMA,
   VALOR_ITEM_MAXIMO_CENTAVOS,
 } from '../../lib/dominio/proposta.ts';
-import { AcessoCruzadoError, SemOrganizacaoError } from '../../lib/tenant/contexto.ts';
+import {
+  AcessoCruzadoError,
+  SemOrganizacaoError,
+  escopoDeDados,
+} from '../../lib/tenant/contexto.ts';
 import { PermissaoNegadaError } from '../../lib/auth/rbac.ts';
 import { eventosDaEntidade } from '../../lib/auditoria.ts';
 import { definirEscritor } from '../../lib/log.ts';
@@ -446,11 +450,61 @@ describe('condições — as sete da seção 6.4, na versão aberta', () => {
     assert.match(v?.escopo ?? '', /integração com o ERP/);
     assert.equal(v?.nota_interna, 'Margem apertada; aprovar com o diretor.');
 
+    // Contagem exata, e não `>= 8`: matcher frouxo não detectaria dois campos
+    // deixarem de ser auditados. Dez das doze condições mudaram de valor —
+    // `pagamento_periodicidade` foi enviada igual ao padrão (MENSAL) e
+    // `reajuste_observacao` não foi enviada.
     const alteracoes = eventosDaEntidade(c.db, 'proposta_versoes', versaoId);
-    assert.ok(alteracoes.length >= 8);
-    const prazo = alteracoes.find((e) => e.campo === 'prazo_meses');
-    assert.equal(prazo?.valor_anterior, null);
-    assert.equal(prazo?.valor_novo, '24');
+    const porCampo = new Map(alteracoes.map((e) => [e.campo, e]));
+    assert.deepEqual(
+      [...porCampo.keys()].sort(),
+      [
+        'escopo',
+        'fidelidade_meses',
+        'nota_interna',
+        'observacoes',
+        'pagamento_condicoes',
+        'pagamento_dia_vencimento',
+        'prazo_meses',
+        'reajuste_indice',
+        'reajuste_periodicidade_meses',
+        'valida_ate',
+      ],
+      'uma linha por campo que mudou, e nenhuma pelos que não mudaram',
+    );
+    assert.equal(alteracoes.length, 10);
+    assert.equal(porCampo.get('prazo_meses')?.valor_anterior, null);
+    assert.equal(porCampo.get('prazo_meses')?.valor_novo, '24');
+    assert.equal(porCampo.get('reajuste_indice')?.valor_anterior, 'NENHUM');
+    assert.equal(porCampo.get('reajuste_indice')?.valor_novo, 'IPCA');
+    c.db.close();
+  });
+
+  test('alteração de escopo depois do caractere 2.000 deixa trilha', () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = comProposta(c);
+    // O escopo é o texto contratual, e cabe 10.000 caracteres nele. A trilha
+    // truncava o valor em 2.000 **antes** de comparar, então uma cláusula
+    // inserida no meio do texto ia para o banco sem registro nenhum.
+    const base = 'a'.repeat(3000);
+    definirCondicoes(c.db, c.ctxFlex, { organizacao: 'org_a', propostaId, escopo: base }, CTX);
+    const antes = eventosDaEntidade(c.db, 'proposta_versoes', versaoId).length;
+
+    const alterado = `${base.slice(0, 2500)}rescisão sem multa${base.slice(2500)}`;
+    const r = definirCondicoes(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId, escopo: alterado },
+      CTX,
+    );
+    assert.equal(r.ok, true);
+    assert.equal(versaoAtual(c.db, c.ctxFlex, propostaId, 'org_a')?.escopo, alterado);
+    assert.equal(
+      eventosDaEntidade(c.db, 'proposta_versoes', versaoId).length,
+      antes + 1,
+      'o banco gravou o texto novo: a trilha tem de dizer quem mexeu',
+    );
     c.db.close();
   });
 
@@ -964,44 +1018,127 @@ describe('itens e totais — dinheiro somado no servidor, em centavos', () => {
     c.db.close();
   });
 
-  test('a prévia da tela soma pelo mesmo caminho do servidor', () => {
-    assert.deepEqual(
-      totaisDeItens([
-        {
-          id: 'a',
-          categoria: 'MENSALIDADE',
-          recorrencia: 'MENSAL',
-          descricao: 'x',
-          detalhe: null,
-          quantidade: 2,
-          valorUnitarioCentavos: 1_000,
-          totalCentavos: 2_000,
-          ordem: 0,
-        },
-        {
-          id: 'b',
-          categoria: 'DESCONTO',
-          recorrencia: 'MENSAL',
-          descricao: 'y',
-          detalhe: null,
-          quantidade: 1,
-          valorUnitarioCentavos: -500,
-          totalCentavos: -500,
-          ordem: 1,
-        },
-      ]),
-      { unicaCentavos: 0, mensalCentavos: 1_500, itens: 2 },
-    );
+  test('o total sai da multiplicação no servidor, não do subtotal que chegou', () => {
+    // `totalCentavos` deliberadamente mentiroso: 10 × R$ 1.000,00 declarado
+    // como um centavo. Enquanto `totaisDeItens` somava esse campo, "total
+    // calculado no servidor" significava "total que o chamador afirmou" — e
+    // esta função é exportada justamente para a tela montar a prévia.
+    const totais = totaisDeItens([
+      {
+        id: 'a',
+        categoria: 'MENSALIDADE',
+        recorrencia: 'MENSAL',
+        descricao: 'x',
+        detalhe: null,
+        quantidade: 10,
+        valorUnitarioCentavos: 100_000,
+        totalCentavos: 1,
+        ordem: 0,
+      },
+      {
+        id: 'b',
+        categoria: 'DESCONTO',
+        recorrencia: 'MENSAL',
+        descricao: 'y',
+        detalhe: null,
+        quantidade: 1,
+        valorUnitarioCentavos: -500,
+        totalCentavos: -999_999,
+        ordem: 1,
+      },
+    ]);
+    assert.deepEqual(totais, { unicaCentavos: 0, mensalCentavos: 999_500, itens: 2 });
   });
 });
 
 describe('pendências — o que falta para a versão ser apresentada', () => {
-  test('versão recém-criada tem pendência de item e de escopo', () => {
+  test('versão recém-criada deve item, escopo, prazo e vencimento', () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
     const { propostaId } = comProposta(c);
     const m = montagemDaProposta(c.db, c.ctxFlex, propostaId, 'org_a');
-    assert.deepEqual(m?.pendencias, ['sem_item', 'sem_escopo']);
+    assert.deepEqual(m?.pendencias, ['sem_item', 'sem_escopo', 'sem_prazo', 'sem_vencimento']);
+    c.db.close();
+  });
+
+  test('fidelidade nula e reajuste NENHUM não são pendência: são resposta', () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId } = comProposta(c);
+    // Tudo o que é pendência, preenchido — e nada de fidelidade, de reajuste
+    // nem de condições em texto. A versão fica pronta para apresentar.
+    definirCondicoes(
+      c.db,
+      c.ctxFlex,
+      {
+        organizacao: 'org_a',
+        propostaId,
+        escopo: 'Plataforma de leilões, dois módulos.',
+        prazoMeses: 12,
+        diaVencimento: 10,
+      },
+      CTX,
+    );
+    adicionarItem(c.db, c.ctxFlex, itemPadrao(propostaId), CTX);
+    const m = montagemDaProposta(c.db, c.ctxFlex, propostaId, 'org_a', DEPOIS);
+    assert.deepEqual(m?.pendencias, []);
+    assert.equal(m?.versao?.fidelidade_meses, null);
+    assert.equal(m?.versao?.reajuste_indice, 'NENHUM');
+    c.db.close();
+  });
+
+  test('validade já vencida é pendência: a 3.12 expiraria a proposta ao nascer', () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId } = comProposta(c);
+    const r = definirCondicoes(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId, validaAte: '2001-01-01' },
+      CTX,
+    );
+    assert.equal(r.ok, true, 'gravar não é travado; a montagem avisa na saída');
+    const m = montagemDaProposta(c.db, c.ctxFlex, propostaId, 'org_a', DEPOIS);
+    assert.ok(m?.pendencias.includes('validade_vencida'));
+
+    // Validade de hoje ainda vale: vencer é ser anterior a hoje.
+    definirCondicoes(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId, validaAte: '2026-11-26' },
+      CTX,
+    );
+    const valida = montagemDaProposta(c.db, c.ctxFlex, propostaId, 'org_a', DEPOIS);
+    assert.equal(valida?.pendencias.includes('validade_vencida'), false);
+    c.db.close();
+  });
+
+  test('fidelidade maior que o prazo é cláusula contraditória, e aparece', () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId } = comProposta(c);
+    const r = definirCondicoes(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId, prazoMeses: 12, fidelidadeMeses: 36 },
+      CTX,
+    );
+    assert.equal(r.ok, true);
+    const m = montagemDaProposta(c.db, c.ctxFlex, propostaId, 'org_a', DEPOIS);
+    assert.ok(m?.pendencias.includes('fidelidade_maior_que_prazo'));
+
+    definirCondicoes(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId, fidelidadeMeses: 12 },
+      CTX,
+    );
+    const igual = montagemDaProposta(c.db, c.ctxFlex, propostaId, 'org_a', DEPOIS);
+    assert.equal(
+      igual?.pendencias.includes('fidelidade_maior_que_prazo'),
+      false,
+      'fidelidade igual ao prazo é válida',
+    );
     c.db.close();
   });
 
@@ -1009,7 +1146,12 @@ describe('pendências — o que falta para a versão ser apresentada', () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
     const { propostaId } = comProposta(c);
-    definirCondicoes(c.db, c.ctxFlex, { organizacao: 'org_a', propostaId, escopo: 'Escopo.' }, CTX);
+    definirCondicoes(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId, escopo: 'Escopo.', prazoMeses: 12, diaVencimento: 5 },
+      CTX,
+    );
     // O desconto entra antes do item que ele desconta: montagem é incremental.
     const r = adicionarItem(
       c.db,
@@ -1022,12 +1164,12 @@ describe('pendências — o que falta para a versão ser apresentada', () => {
       CTX,
     );
     assert.equal(r.ok, true, 'a escrita não é travada');
-    const m = montagemDaProposta(c.db, c.ctxFlex, propostaId, 'org_a');
+    const m = montagemDaProposta(c.db, c.ctxFlex, propostaId, 'org_a', DEPOIS);
     assert.deepEqual(m?.pendencias, ['total_mensal_negativo']);
     assert.equal(m?.totais.mensalCentavos, -100_000);
 
     adicionarItem(c.db, c.ctxFlex, itemPadrao(propostaId), CTX);
-    const depois = montagemDaProposta(c.db, c.ctxFlex, propostaId, 'org_a');
+    const depois = montagemDaProposta(c.db, c.ctxFlex, propostaId, 'org_a', DEPOIS);
     assert.deepEqual(depois?.pendencias, []);
     assert.equal(depois?.totais.mensalCentavos, 150_000);
     c.db.close();
@@ -1089,13 +1231,211 @@ describe('versão congelada — a montagem para aqui', () => {
   });
 });
 
+describe('corrida — a leitura que decide a escrita vive na mesma transação', () => {
+  test('a edição de condições não reverte o que outra gravou sem deixar trilha', () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = comProposta(c);
+
+    // A grava o prazo negociado.
+    definirCondicoes(c.db, c.ctxFlex, { organizacao: 'org_a', propostaId, prazoMeses: 24 }, CTX);
+    assert.equal(versaoAtual(c.db, c.ctxFlex, propostaId, 'org_a')?.prazo_meses, 24);
+
+    // B edita só o escopo, sem mandar prazo. "Campo ausente é campo intocado"
+    // tem de valer contra o estado de **agora**, não contra o que B leu antes.
+    const r = definirCondicoes(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId, escopo: 'Escopo de B.' },
+      CTX,
+    );
+    assert.equal(r.ok, true);
+
+    const v = versaoAtual(c.db, c.ctxFlex, propostaId, 'org_a');
+    assert.equal(v?.prazo_meses, 24, 'o prazo de A sobrevive à edição de B');
+    assert.equal(v?.escopo, 'Escopo de B.');
+
+    // E a trilha conta a história inteira: uma linha para o prazo, nenhuma
+    // reversão silenciosa.
+    const prazo = eventosDaEntidade(c.db, 'proposta_versoes', versaoId).filter(
+      (e) => e.campo === 'prazo_meses',
+    );
+    assert.equal(prazo.length, 1);
+    assert.equal(prazo[0]?.valor_novo, '24');
+    c.db.close();
+  });
+
+  test('condições gravadas sobre versão que desapareceu levantam, e não confirmam', () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = comProposta(c);
+    // A versão some entre a leitura da tela e o envio do formulário: a 3.12, um
+    // cascade, uma rotina de limpeza. O que não pode acontecer é a tela dizer
+    // "condições salvas" com zero linha gravada e dois eventos de auditoria
+    // apontando uma versão inexistente.
+    c.db.exec(`CREATE TRIGGER some_a_versao BEFORE UPDATE ON proposta_versoes
+               FOR EACH ROW BEGIN
+                 DELETE FROM proposta_versoes WHERE id = NEW.id;
+               END;`);
+    assert.throws(
+      () =>
+        definirCondicoes(c.db, c.ctxFlex, { organizacao: 'org_a', propostaId, prazoMeses: 12 }, CTX),
+      /não alcançou a linha/,
+    );
+    assert.equal(
+      eventosDaEntidade(c.db, 'proposta_versoes', versaoId).length,
+      0,
+      'nada gravado, nada auditado',
+    );
+    c.db.close();
+  });
+
+  test('item alterado exige a versão no WHERE, não só a empresa', () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = comProposta(c);
+    const criado = adicionarItem(c.db, c.ctxFlex, itemPadrao(propostaId), CTX);
+    if (!criado.ok) throw new Error('inalcançável');
+    const itemId = criado.itemId as string;
+
+    // O item é movido para outra versão da mesma proposta por fora, como um
+    // `UPDATE` torto faria. `trg_proposta_itens_vinculo_imutavel` congela
+    // `proposta_id` e `organization_id`, mas **não** `versao_id`.
+    c.db.run(
+      `INSERT INTO proposta_versoes (id, organization_id, proposta_id, numero, atual, criado_em, atualizado_em)
+       VALUES ('pvs_outra', 'org_a', ?, 2, 0, ?, ?)`,
+      [propostaId, AGORA, AGORA],
+    );
+    c.db.run('UPDATE proposta_itens SET versao_id = ? WHERE id = ?', ['pvs_outra', itemId]);
+
+    const r = atualizarItem(
+      c.db,
+      c.ctxFlex,
+      { ...itemPadrao(propostaId, { valorUnitarioCentavos: 1 }), itemId },
+      CTX,
+    );
+    assert.deepEqual(r, { ok: false, motivo: 'item_inexistente', campo: 'itemId' });
+    const valor = c.db.one<{ v: number }>(
+      'SELECT valor_unitario_centavos AS v FROM proposta_itens WHERE id = ?',
+      [itemId],
+    );
+    assert.equal(valor?.v, 250_000, 'o item de outra versão não foi tocado');
+    assert.equal(versaoId !== 'pvs_outra', true);
+    c.db.close();
+  });
+});
+
+describe('contrato do resultado — recusa é recusa, erro é erro', () => {
+  test('colisão insistente de número devolve codigo_indisponivel, e não erro cru', () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    // Gatilho que faz toda inserção colidir pelo número, como uma disputa que
+    // nunca cede. O contrato do módulo promete `{ ok: false, motivo }`; antes
+    // a quinta tentativa lançava e o motivo declarado era código morto.
+    c.db.exec(`CREATE TRIGGER colide_sempre BEFORE INSERT ON propostas
+               FOR EACH ROW BEGIN
+                 SELECT RAISE(ABORT, 'ja existe proposta com este id ou com este codigo');
+               END;`);
+    const r = criarProposta(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', titulo: 'Proposta', leadId: 'led_1' },
+      CTX,
+    );
+    assert.deepEqual(r, { ok: false, motivo: 'codigo_indisponivel', campo: 'codigo' });
+    assert.equal(c.db.one<{ t: number }>('SELECT COUNT(*) AS t FROM propostas')?.t, 0);
+    c.db.close();
+  });
+
+  test('campo com só espaços é ausência, nunca zero', () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId } = comProposta(c);
+    definirCondicoes(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId, prazoMeses: 12, fidelidadeMeses: 6, diaVencimento: 10 },
+      CTX,
+    );
+    // Espaço em branco é o que chega de colagem, preenchimento automático e
+    // campo controlado. Fidelidade zero é uma cláusula **declarada**: deixar o
+    // espaço virar zero gravaria uma cláusula que ninguém escreveu.
+    const r = definirCondicoes(
+      c.db,
+      c.ctxFlex,
+      {
+        organizacao: 'org_a',
+        propostaId,
+        fidelidadeMeses: '   ',
+        prazoMeses: '  ',
+        diaVencimento: ' ',
+      },
+      CTX,
+    );
+    assert.equal(r.ok, true);
+    const v = versaoAtual(c.db, c.ctxFlex, propostaId, 'org_a');
+    assert.equal(v?.fidelidade_meses, null, 'espaço apaga o valor, não grava zero');
+    assert.equal(v?.prazo_meses, null);
+    assert.equal(v?.pagamento_dia_vencimento, null);
+    c.db.close();
+  });
+
+  test('a versão de proposta descartada não é devolvida por nenhuma leitura', () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId } = comProposta(c);
+    definirCondicoes(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId, notaInterna: 'Margem apertada.' },
+      CTX,
+    );
+    c.db.run('UPDATE propostas SET excluido_em = ? WHERE id = ?', [AGORA, propostaId]);
+
+    assert.equal(propostaDaEquipe(c.db, c.ctxFlex, propostaId, 'org_a'), null);
+    assert.equal(montagemDaProposta(c.db, c.ctxFlex, propostaId, 'org_a'), null);
+    // `versaoAtual` é exportada e pode ser chamada direto: sem a junção, ela
+    // entregava condições e `nota_interna` de uma proposta descartada.
+    assert.equal(versaoAtual(c.db, c.ctxFlex, propostaId, 'org_a'), null);
+    c.db.close();
+  });
+
+  test('a posição automática respeita o teto que a enviada respeita', () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId } = comProposta(c);
+    const primeiro = adicionarItem(
+      c.db,
+      c.ctxFlex,
+      itemPadrao(propostaId, { ordem: 10_000 }),
+      CTX,
+    );
+    assert.equal(primeiro.ok, true, 'o teto em si é posição válida');
+
+    const seguinte = adicionarItem(
+      c.db,
+      c.ctxFlex,
+      itemPadrao(propostaId, { descricao: 'O seguinte' }),
+      CTX,
+    );
+    assert.deepEqual(
+      seguinte,
+      { ok: false, motivo: 'ordem_invalida', campo: 'ordem' },
+      'a posição automática não pode nascer num valor que o módulo recusaria',
+    );
+    c.db.close();
+  });
+});
+
 describe('permissão — proposta e preço, as duas', () => {
-  test('comercial e financeiro montam e leem; suporte e técnico não chegam perto', () => {
+  test('comercial e administrador montam; financeiro só lê; suporte e técnico não leem', () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
     const { propostaId } = comProposta(c);
 
-    for (const papel of ['COMERCIAL']) {
+    // Os dois papéis que têm `proposta.editar`: comercial e administrador
+    // master, que recebe toda permissão de Painel por `WHERE area IN (...)`.
+    for (const papel of ['COMERCIAL', 'ADMIN_MASTER']) {
       const ctx = ctxComPapel(c.db, papel);
       assert.ok(propostaDaEquipe(c.db, ctx, propostaId, 'org_a'), papel);
       assert.equal(adicionarItem(c.db, ctx, itemPadrao(propostaId), CTX).ok, true, papel);
@@ -1169,17 +1509,27 @@ describe('isolamento — nenhuma empresa alcança a proposta da outra', () => {
     c.db.close();
   });
 
-  test('sessão de cliente que pede a empresa alheia bate em acesso cruzado', () => {
+  test('sessão de cliente bate na permissão de Painel, antes do escopo', () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
     const { propostaId } = comProposta(c);
-    // A permissão é de Painel, então o porteiro barra antes; o que este teste
-    // cobra é que nem com permissão a organização alheia seria alcançável.
+    // `proposta.ler` é permissão de área PAINEL e o contexto é CLIENTE, então
+    // a resposta é sempre `PermissaoNegadaError` — o matcher disjuntivo que
+    // havia aqui aceitava `AcessoCruzadoError`, que este caminho nunca alcança.
     assert.throws(
       () => propostaDaEquipe(c.db, c.ctxClienteB, propostaId, 'org_a'),
-      (erro: unknown) =>
-        erro instanceof PermissaoNegadaError || erro instanceof AcessoCruzadoError,
+      PermissaoNegadaError,
     );
+    c.db.close();
+  });
+
+  test('a camada de escopo recusa a empresa alheia por si, sem depender da permissão', () => {
+    const c = cenarioDuasEmpresas();
+    // A frase que o teste acima não provava: mesmo que a permissão passasse, o
+    // escopo não deixaria uma sessão de Beta alcançar dado de Alfa. É a guarda
+    // que `propostaDaEquipe` chama em `escopoDeDados`, exercitada direto.
+    assert.throws(() => escopoDeDados(c.ctxClienteB, 'org_a'), AcessoCruzadoError);
+    assert.throws(() => escopoDeDados(c.ctxClienteA, 'org_b'), AcessoCruzadoError);
     c.db.close();
   });
 

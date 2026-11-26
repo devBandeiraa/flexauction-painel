@@ -76,6 +76,7 @@ import { exigirTodas } from '../auth/rbac.ts';
 import { registrarEvento, registrarAlteracao, type Ator, type Origem } from '../auditoria.ts';
 import { novoId } from '../dominio/id.ts';
 import { eStatusLead } from '../dominio/lead-status.ts';
+import { dataDoDia } from '../dominio/formato.ts';
 import {
   eCategoriaItemProposta,
   eIndiceReajuste,
@@ -167,6 +168,77 @@ function limpar(valor: string | null | undefined): string | null {
 }
 
 /**
+ * `LEITURA_DENTRO_DA_TRANSACAO` — por que as escritas deste módulo começam com
+ * `db.transacao` em volta de tudo, validação inclusive.
+ *
+ * As quatro escritas de edição implementam "campo ausente é campo intocado"
+ * relendo a linha atual e regravando o conjunto inteiro de colunas. Enquanto
+ * essa leitura ficava **antes** do `BEGIN`, duas edições concorrentes se
+ * sobrescreviam e — pior — a trilha não registrava a reversão: o `antes` lido
+ * era o de dois passos atrás, `registrarAlteracao` comparava `null` com `null`
+ * e **não gravava evento nenhum**. Um prazo contratual de 24 meses, gravado e
+ * confirmado, voltava a nulo sem autor, sem data e sem par de valores — a
+ * seção 8 quebrada em silêncio, e medido pela revisão da 3.11.
+ *
+ * `gestao-cliente.ts` já tinha a lição escrita (achado 5 da revisão da 3.8:
+ * "a ficha de agora, relida DENTRO da transação"); aqui o padrão estava
+ * invertido. Agora vale a regra: se a leitura decide o conteúdo da escrita,
+ * ela mora na mesma transação.
+ *
+ * Isto não é um substituto para trava. O `BEGIN` do driver é *deferred*, então
+ * a transação não toma trava de leitura — o que sustenta a correção é o
+ * conflito de escrita do WAL. O ganho real é outro: `antes` e `depois` passam
+ * a descrever o mesmo instante, então nenhuma alteração fica sem trilha.
+ */
+
+/**
+ * Escrita que não achou a linha é escrita que perdeu a corrida.
+ *
+ * `Repositorio.atualizar` devolve quantas linhas mudaram, e descartar esse
+ * número deixava passar um `{ ok: true, alterou: true }` com zero linha
+ * gravada: a versão apagada entre a leitura e a escrita fazia a tela confirmar
+ * "condições salvas" e ainda enchia `audit_log` de eventos de uma versão
+ * inexistente. Levanta, e não devolve recusa, porque é corrida perdida e não
+ * entrada inválida — a transação inteira cai, a trilha com ela, e quem chamou
+ * recarrega e tenta de novo. Mesmo critério de `removerItem` e de
+ * `promoverLeadACliente`.
+ */
+function exigirUmaLinha(alteradas: number, tabela: string, id: string): void {
+  if (alteradas !== 1) {
+    throw new Error(
+      `Escrita em ${tabela} não alcançou a linha ${id}: ela foi alterada ou apagada ` +
+        'entre a leitura e a escrita. Releia e refaça.',
+    );
+  }
+}
+
+/**
+ * Marca versão e proposta como tocadas por uma escrita de item.
+ *
+ * As três mutações de item fazem isto, e as duas linhas têm de existir: item
+ * gravado numa versão que desapareceu entre a leitura e a escrita é a corrida
+ * que `exigirUmaLinha` derruba.
+ */
+function tocar(
+  repo: ReturnType<typeof repositorio>,
+  versaoId: string,
+  propostaId: string,
+  iso: string,
+  organizacao: string,
+): void {
+  exigirUmaLinha(
+    repo.atualizar('proposta_versoes', versaoId, { atualizado_em: iso }, organizacao),
+    'proposta_versoes',
+    versaoId,
+  );
+  exigirUmaLinha(
+    repo.atualizar('propostas', propostaId, { atualizado_em: iso }, organizacao),
+    'propostas',
+    propostaId,
+  );
+}
+
+/**
  * Inteiro, ou `null` para "não informado" — e **nunca** silenciosamente zero.
  *
  * `undefined`, `null` e texto vazio são ausência; qualquer outra coisa que não
@@ -177,8 +249,15 @@ function limpar(valor: string | null | undefined): string | null {
  * devolver erro de constraint a quem deixou um campo vazio.
  */
 function inteiroOuNulo(valor: unknown): number | null | 'invalido' {
-  if (valor === null || valor === undefined || valor === '') return null;
-  const n = typeof valor === 'number' ? valor : Number(String(valor).trim());
+  // O `trim` vem **antes** do teste de ausência, e não depois. Com ele só na
+  // conversão, `'   '` escapava do `=== ''`, caía em `Number('')` — que é `0` —
+  // e `Number.isInteger(0)` dizia sim: um campo de fidelidade que chegou com um
+  // espaço (colagem, preenchimento automático, campo controlado) virava
+  // cláusula de fidelidade **zero** gravada na proposta, em vez de "não
+  // informado". Era exatamente o caminho que este comentário dizia fechar.
+  const texto = typeof valor === 'string' ? valor.trim() : valor;
+  if (texto === null || texto === undefined || texto === '') return null;
+  const n = typeof texto === 'number' ? texto : Number(texto);
   if (!Number.isInteger(n)) return 'invalido';
   return n;
 }
@@ -313,7 +392,21 @@ export function propostaDaEquipe(
   return proposta as PropostaBruta & { status: StatusProposta };
 }
 
-/** A versão atual da proposta, congelada ou não. `null` quando não há nenhuma. */
+/**
+ * A versão atual da proposta, congelada ou não. `null` quando não há nenhuma —
+ * e `null` também quando a proposta foi descartada.
+ *
+ * O `EXISTS` não é redundância. `proposta_versoes` não tem `excluido_em`, então
+ * o filtro do repositório não acrescenta nada, e sem a junção esta leitura
+ * devolvia as condições, a `nota_interna` e o `congelada_em` de uma proposta
+ * que a equipe havia descartado. A própria migração avisa, no comentário de
+ * `propostas.excluido_em`: "quem somar por versão sem passar pela proposta
+ * conta rodada de proposta descartada. Quem lê junta".
+ *
+ * Dentro deste módulo nenhum caminho chegava aqui sem passar por
+ * `propostaDaEquipe` primeiro, então não havia furo hoje — mas a função é
+ * exportada, e o furo seria da primeira tela que a chamasse direto.
+ */
 export function versaoAtual(
   db: Banco,
   ctx: Contexto,
@@ -324,7 +417,11 @@ export function versaoAtual(
   const orgId = escopoDeDados(ctx, organizacao);
   const linhas = repositorio(db, ctx).lista<VersaoBruta>('proposta_versoes', {
     organizacao: orgId,
-    onde: 'proposta_id = ? AND atual = 1',
+    onde: `proposta_id = ? AND atual = 1
+           AND EXISTS (SELECT 1 FROM propostas p
+                        WHERE p.id = proposta_versoes.proposta_id
+                          AND p.organization_id = proposta_versoes.organization_id
+                          AND p.excluido_em IS NULL)`,
     parametros: [propostaId],
     limite: 1,
   });
@@ -374,7 +471,11 @@ export type PendenciaDeMontagem =
   | 'sem_item'
   | 'total_unico_negativo'
   | 'total_mensal_negativo'
-  | 'sem_escopo';
+  | 'sem_escopo'
+  | 'sem_prazo'
+  | 'sem_vencimento'
+  | 'validade_vencida'
+  | 'fidelidade_maior_que_prazo';
 
 export type MontagemDaProposta = {
   proposta: PropostaBruta & { status: StatusProposta };
@@ -424,29 +525,79 @@ function itensDaVersao(db: Banco, ctx: Contexto, versaoId: string, orgId: string
     });
 }
 
-/** Os dois totais, somados no servidor. Exportada porque a tela 3.11b soma a prévia. */
+/**
+ * Os dois totais, **multiplicados e somados aqui**.
+ *
+ * A multiplicação acontece nesta função, e não é detalhe: enquanto ela somava
+ * o `totalCentavos` que vinha no item, o produto era um campo de **entrada** —
+ * e esta função é exportada para a tela da 3.11b montar a prévia. Um item com
+ * `quantidade: 10`, `valorUnitarioCentavos: 100000` e `totalCentavos: 1`
+ * devolvia um centavo. "Total calculado no servidor" passava a significar
+ * "total que o chamador afirmou", que é o contrário da tarefa.
+ *
+ * `totalCentavos` continua no `ItemMontado` porque a tela precisa do subtotal
+ * da linha, mas quem soma nunca o lê — ele é saída, não entrada.
+ */
 export function totaisDeItens(itens: readonly ItemMontado[]): TotaisDaVersao {
+  const produto = (i: ItemMontado) => {
+    const total = i.quantidade * i.valorUnitarioCentavos;
+    if (!Number.isSafeInteger(total)) {
+      throw new Error(`Item de proposta fora do inteiro exato: ${i.id}`);
+    }
+    return total;
+  };
   return {
-    unicaCentavos: somaSegura(
-      itens.filter((i) => i.recorrencia === 'UNICA').map((i) => i.totalCentavos),
-    ),
-    mensalCentavos: somaSegura(
-      itens.filter((i) => i.recorrencia === 'MENSAL').map((i) => i.totalCentavos),
-    ),
+    unicaCentavos: somaSegura(itens.filter((i) => i.recorrencia === 'UNICA').map(produto)),
+    mensalCentavos: somaSegura(itens.filter((i) => i.recorrencia === 'MENSAL').map(produto)),
     itens: itens.length,
   };
 }
 
+/**
+ * Quais condições da seção 6.4 são pendência, e quais não são.
+ *
+ * **São:** escopo, prazo e dia de vencimento. Os três porque uma proposta sem
+ * eles não diz o que está sendo contratado, por quanto tempo, nem quando se
+ * paga — e a 3.12 recusa versão com pendência, então sem isto uma proposta sem
+ * prazo nenhum podia ser congelada e enviada ao cliente.
+ *
+ * **Não são, e é decisão explícita:** fidelidade, reajuste, condições de
+ * pagamento em texto e periodicidade. Fidelidade nula e `reajuste_indice =
+ * 'NENHUM'` são estados **declarados** — "sem fidelidade" e "sem cláusula de
+ * reajuste" são respostas válidas, e exigi-las obrigaria a equipe a preencher
+ * zero para dizer nada. A periodicidade tem padrão no banco (mensal), e as
+ * condições em texto são complemento do que as colunas já dizem.
+ *
+ * Duas pendências são de coerência, não de ausência: validade já vencida
+ * (`valida_ate` é o que a 3.12 usa para expirar — sem isto, uma versão nasceria
+ * morta, seria enviada e expiraria no mesmo instante) e fidelidade maior que o
+ * prazo, que é cláusula contraditória e nem o módulo nem o banco recusavam.
+ */
 function pendenciasDe(
   versao: VersaoBruta | null,
   itens: readonly ItemMontado[],
   totais: TotaisDaVersao,
+  hoje: string,
 ): PendenciaDeMontagem[] {
   const pendencias: PendenciaDeMontagem[] = [];
   if (itens.length === 0) pendencias.push('sem_item');
   if (totais.unicaCentavos < 0) pendencias.push('total_unico_negativo');
   if (totais.mensalCentavos < 0) pendencias.push('total_mensal_negativo');
   if (!versao || !limpar(versao.escopo)) pendencias.push('sem_escopo');
+  if (!versao || versao.prazo_meses === null) pendencias.push('sem_prazo');
+  if (!versao || versao.pagamento_dia_vencimento === null) pendencias.push('sem_vencimento');
+  // Comparação de texto ISO, que ordena como data porque o formato é fixo —
+  // o mesmo truque que o resto do projeto usa. `valida_ate` é dia, sem hora:
+  // vencer é ser **anterior** a hoje, e não "anterior a agora".
+  if (versao?.valida_ate && versao.valida_ate < hoje) pendencias.push('validade_vencida');
+  if (
+    versao &&
+    versao.prazo_meses !== null &&
+    versao.fidelidade_meses !== null &&
+    versao.fidelidade_meses > versao.prazo_meses
+  ) {
+    pendencias.push('fidelidade_maior_que_prazo');
+  }
   return pendencias;
 }
 
@@ -462,6 +613,8 @@ export function montagemDaProposta(
   ctx: Contexto,
   propostaId: string,
   organizacao: string | null,
+  /** O "hoje" que decide se a validade venceu. O teste passa o seu. */
+  agora = new Date(),
 ): MontagemDaProposta | null {
   const proposta = propostaDaEquipe(db, ctx, propostaId, organizacao);
   if (!proposta) return null;
@@ -469,7 +622,16 @@ export function montagemDaProposta(
   const versao = versaoAtual(db, ctx, propostaId, orgId);
   const itens = versao ? itensDaVersao(db, ctx, versao.id, orgId) : [];
   const totais = totaisDeItens(itens);
-  return { proposta, versao, itens, totais, pendencias: pendenciasDe(versao, itens, totais) };
+  // `dataDoDia` e não `toISOString().slice(0, 10)`: às 23h de Brasília o UTC já
+  // virou o dia seguinte, e uma proposta válida até hoje apareceria vencida
+  // para quem a está montando.
+  return {
+    proposta,
+    versao,
+    itens,
+    totais,
+    pendencias: pendenciasDe(versao, itens, totais, dataDoDia(agora)),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -654,7 +816,14 @@ export function criarProposta(
       // Só a disputa pelo número é motivo para insistir. Qualquer outra falha
       // de banco é defeito, e engolir isso aqui o esconderia atrás de cinco
       // tentativas e de uma mensagem errada.
-      if (tentativa === TENTATIVAS_DE_CODIGO || !eColisaoDeCodigo(erro)) throw erro;
+      //
+      // E a condição é só esta: enquanto ela também testava
+      // `tentativa === TENTATIVAS_DE_CODIGO`, a quinta colisão **lançava** e o
+      // `codigo_indisponivel` declarado em `MotivoFalhaProposta` era código
+      // morto — a tela receberia um erro de constraint cru onde o contrato
+      // deste módulo promete `{ ok: false, motivo }`. Agora o laço termina e
+      // quem chamou recebe o motivo.
+      if (!eColisaoDeCodigo(erro)) throw erro;
     }
   }
   return { ok: false, motivo: 'codigo_indisponivel', campo: 'codigo' };
@@ -695,40 +864,50 @@ export function atualizarProposta(
   const agora = contexto.agora ?? new Date();
   const iso = agora.toISOString();
 
-  const proposta = propostaDaEquipe(db, ctx, entrada.propostaId, organizacao);
-  if (!proposta) return { ok: false, motivo: 'proposta_inexistente' };
+  // Tudo dentro da transação: a leitura que decide o que escrever é a mesma
+  // que a escrita usa. Ver `LEITURA_DENTRO_DA_TRANSACAO`.
+  return db.transacao(() => {
+    const proposta = propostaDaEquipe(db, ctx, entrada.propostaId, organizacao);
+    if (!proposta) return { ok: false, motivo: 'proposta_inexistente' } as const;
 
-  // Campo ausente é campo intocado, e campo em branco tem leitura por campo:
-  // título vazio é recusado (a coluna é NOT NULL e o `CHECK` exige texto),
-  // responsável vazio é liberar a negociação, como a atribuição de lead faz.
-  const titulo = entrada.titulo === undefined ? proposta.titulo : limpar(entrada.titulo);
-  if (!titulo) return { ok: false, motivo: 'titulo_obrigatorio', campo: 'titulo' };
-  if (titulo.length > LIMITE_TITULO_PROPOSTA) {
-    return { ok: false, motivo: 'titulo_longo', campo: 'titulo' };
-  }
+    // Campo ausente é campo intocado, e campo em branco tem leitura por campo:
+    // título vazio é recusado (a coluna é NOT NULL e o `CHECK` exige texto),
+    // responsável vazio é liberar a negociação, como a atribuição de lead faz.
+    const titulo = entrada.titulo === undefined ? proposta.titulo : limpar(entrada.titulo);
+    if (!titulo) return { ok: false, motivo: 'titulo_obrigatorio', campo: 'titulo' } as const;
+    if (titulo.length > LIMITE_TITULO_PROPOSTA) {
+      return { ok: false, motivo: 'titulo_longo', campo: 'titulo' } as const;
+    }
 
-  const responsavel =
-    entrada.responsavelUserId === undefined
-      ? proposta.responsavel_user_id
-      : limpar(entrada.responsavelUserId);
-  if (
-    responsavel &&
-    responsavel !== proposta.responsavel_user_id &&
-    !db.one<{ id: string }>('SELECT id FROM users WHERE id = ?', [responsavel])
-  ) {
-    return { ok: false, motivo: 'responsavel_invalido', campo: 'responsavelUserId' };
-  }
+    const responsavel =
+      entrada.responsavelUserId === undefined
+        ? proposta.responsavel_user_id
+        : limpar(entrada.responsavelUserId);
+    if (
+      responsavel &&
+      responsavel !== proposta.responsavel_user_id &&
+      !db.one<{ id: string }>('SELECT id FROM users WHERE id = ?', [responsavel])
+    ) {
+      return {
+        ok: false,
+        motivo: 'responsavel_invalido',
+        campo: 'responsavelUserId',
+      } as const;
+    }
 
-  if (titulo === proposta.titulo && responsavel === proposta.responsavel_user_id) {
-    return { ok: true, alterou: false, propostaId: proposta.id, versaoId: null };
-  }
+    if (titulo === proposta.titulo && responsavel === proposta.responsavel_user_id) {
+      return { ok: true, alterou: false, propostaId: proposta.id, versaoId: null } as const;
+    }
 
-  db.transacao(() => {
-    repositorio(db, ctx).atualizar(
+    exigirUmaLinha(
+      repositorio(db, ctx).atualizar(
+        'propostas',
+        proposta.id,
+        { titulo, responsavel_user_id: responsavel, atualizado_em: iso },
+        organizacao,
+      ),
       'propostas',
       proposta.id,
-      { titulo, responsavel_user_id: responsavel, atualizado_em: iso },
-      organizacao,
     );
     registrarAlteracao(
       db,
@@ -744,9 +923,9 @@ export function atualizarProposta(
       },
       agora,
     );
-  });
 
-  return { ok: true, alterou: true, propostaId: proposta.id, versaoId: null };
+    return { ok: true, alterou: true, propostaId: proposta.id, versaoId: null } as const;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -813,28 +992,106 @@ export function definirCondicoes(
   const agora = contexto.agora ?? new Date();
   const iso = agora.toISOString();
 
-  const proposta = propostaDaEquipe(db, ctx, entrada.propostaId, organizacao);
-  if (!proposta) return { ok: false, motivo: 'proposta_inexistente' };
-  const alvo = versaoAbertaPara(db, ctx, proposta.id, organizacao);
-  if ('motivo' in alvo) return { ok: false, motivo: alvo.motivo };
+  // Leitura, validação e escrita na mesma transação: ver
+  // `LEITURA_DENTRO_DA_TRANSACAO`. A validação mora em `condicoesDesejadas`,
+  // que é pura — ela recebe a versão lida aqui dentro e devolve o conjunto
+  // final de colunas, sem tocar o banco.
+  return db.transacao((): ResultadoProposta => {
+    const proposta = propostaDaEquipe(db, ctx, entrada.propostaId, organizacao);
+    if (!proposta) return { ok: false, motivo: 'proposta_inexistente' };
+    const alvo = versaoAbertaPara(db, ctx, proposta.id, organizacao);
+    if ('motivo' in alvo) return { ok: false, motivo: alvo.motivo };
 
+    const desejado = condicoesDesejadas(alvo, entrada);
+    if ('motivo' in desejado) {
+      return { ok: false, motivo: desejado.motivo, campo: desejado.campo };
+    }
+    const { depois, campos } = desejado;
+    const antes = Object.fromEntries(campos.map((c) => [c, alvo[c] ?? null]));
+    if (campos.every((c) => (alvo[c] ?? null) === depois[c])) {
+      return { ok: true, alterou: false, propostaId: proposta.id, versaoId: alvo.id };
+    }
+
+    const repo = repositorio(db, ctx);
+    exigirUmaLinha(
+      repo.atualizar('proposta_versoes', alvo.id, { ...depois, atualizado_em: iso }, organizacao),
+      'proposta_versoes',
+      alvo.id,
+    );
+    exigirUmaLinha(
+      repo.atualizar('propostas', proposta.id, { atualizado_em: iso }, organizacao),
+      'propostas',
+      proposta.id,
+    );
+    registrarAlteracao(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        acao: ACAO_PROPOSTA.condicoesDefinidas,
+        entidade: 'proposta_versoes',
+        entidadeId: alvo.id,
+        antes,
+        depois,
+        campos,
+      },
+      agora,
+    );
+
+    return { ok: true, alterou: true, propostaId: proposta.id, versaoId: alvo.id };
+  });
+}
+
+/** O conjunto final das doze colunas de condição, ou o motivo da recusa. */
+type CondicoesFinais = {
+  depois: {
+    prazo_meses: number | null;
+    fidelidade_meses: number | null;
+    pagamento_periodicidade: PeriodicidadePagamento;
+    pagamento_dia_vencimento: number | null;
+    pagamento_condicoes: string | null;
+    reajuste_indice: IndiceReajuste;
+    reajuste_periodicidade_meses: number | null;
+    reajuste_observacao: string | null;
+    escopo: string | null;
+    observacoes: string | null;
+    valida_ate: string | null;
+    nota_interna: string | null;
+  };
+  campos: (keyof CondicoesFinais['depois'])[];
+};
+
+/**
+ * Validação pura das condições: recebe a versão como ela está e o que chegou
+ * do formulário, devolve o que deve ser gravado.
+ *
+ * Separada de `definirCondicoes` para que a transação possa envolver leitura e
+ * escrita sem embrulhar cento e cinquenta linhas de validação num nível de
+ * indentação a mais. Não toca o banco, então é também a função que um teste
+ * pode exercitar sem cenário.
+ */
+function condicoesDesejadas(
+  alvo: VersaoBruta,
+  entrada: EntradaCondicoes,
+): CondicoesFinais | { motivo: MotivoFalhaProposta; campo: string } {
   const intocado = <T,>(enviado: unknown, anterior: T, convertido: T): T =>
     enviado === undefined ? anterior : convertido;
 
   const prazo = inteiroOuNulo(entrada.prazoMeses);
-  if (prazo === 'invalido') return { ok: false, motivo: 'prazo_invalido', campo: 'prazoMeses' };
+  if (prazo === 'invalido') return { motivo: 'prazo_invalido', campo: 'prazoMeses' };
   const prazoFinal = intocado(entrada.prazoMeses, alvo.prazo_meses, prazo);
   if (prazoFinal !== null && (prazoFinal <= 0 || prazoFinal > PRAZO_MESES_MAXIMO)) {
-    return { ok: false, motivo: 'prazo_invalido', campo: 'prazoMeses' };
+    return { motivo: 'prazo_invalido', campo: 'prazoMeses' };
   }
 
   const fidelidade = inteiroOuNulo(entrada.fidelidadeMeses);
   if (fidelidade === 'invalido') {
-    return { ok: false, motivo: 'fidelidade_invalida', campo: 'fidelidadeMeses' };
+    return { motivo: 'fidelidade_invalida', campo: 'fidelidadeMeses' };
   }
   const fidelidadeFinal = intocado(entrada.fidelidadeMeses, alvo.fidelidade_meses, fidelidade);
   if (fidelidadeFinal !== null && (fidelidadeFinal < 0 || fidelidadeFinal > PRAZO_MESES_MAXIMO)) {
-    return { ok: false, motivo: 'fidelidade_invalida', campo: 'fidelidadeMeses' };
+    return { motivo: 'fidelidade_invalida', campo: 'fidelidadeMeses' };
   }
 
   // Periodicidade é NOT NULL com padrão MENSAL: em branco volta ao padrão, e
@@ -844,16 +1101,16 @@ export function definirCondicoes(
       ? alvo.pagamento_periodicidade
       : (limpar(String(entrada.periodicidade ?? '')) ?? 'MENSAL');
   if (!ePeriodicidadePagamento(periodicidadeFinal)) {
-    return { ok: false, motivo: 'periodicidade_invalida', campo: 'periodicidade' };
+    return { motivo: 'periodicidade_invalida', campo: 'periodicidade' };
   }
 
   const dia = inteiroOuNulo(entrada.diaVencimento);
   if (dia === 'invalido') {
-    return { ok: false, motivo: 'dia_vencimento_invalido', campo: 'diaVencimento' };
+    return { motivo: 'dia_vencimento_invalido', campo: 'diaVencimento' };
   }
   const diaFinal = intocado(entrada.diaVencimento, alvo.pagamento_dia_vencimento, dia);
   if (diaFinal !== null && (diaFinal < DIA_VENCIMENTO_MINIMO || diaFinal > DIA_VENCIMENTO_MAXIMO)) {
-    return { ok: false, motivo: 'dia_vencimento_invalido', campo: 'diaVencimento' };
+    return { motivo: 'dia_vencimento_invalido', campo: 'diaVencimento' };
   }
 
   const indiceFinal =
@@ -861,16 +1118,12 @@ export function definirCondicoes(
       ? alvo.reajuste_indice
       : (limpar(String(entrada.indiceReajuste ?? '')) ?? 'NENHUM');
   if (!eIndiceReajuste(indiceFinal)) {
-    return { ok: false, motivo: 'indice_invalido', campo: 'indiceReajuste' };
+    return { motivo: 'indice_invalido', campo: 'indiceReajuste' };
   }
 
   const periodoReajuste = inteiroOuNulo(entrada.reajustePeriodicidadeMeses);
   if (periodoReajuste === 'invalido') {
-    return {
-      ok: false,
-      motivo: 'reajuste_periodicidade_invalida',
-      campo: 'reajustePeriodicidadeMeses',
-    };
+    return { motivo: 'reajuste_periodicidade_invalida', campo: 'reajustePeriodicidadeMeses' };
   }
   let periodoFinal = intocado(
     entrada.reajustePeriodicidadeMeses,
@@ -890,19 +1143,15 @@ export function definirCondicoes(
   if (indiceFinal === 'NENHUM') {
     periodoFinal = null;
   } else if (periodoFinal === null || periodoFinal <= 0 || periodoFinal > PRAZO_MESES_MAXIMO) {
-    return {
-      ok: false,
-      motivo: 'reajuste_periodicidade_invalida',
-      campo: 'reajustePeriodicidadeMeses',
-    };
+    return { motivo: 'reajuste_periodicidade_invalida', campo: 'reajustePeriodicidadeMeses' };
   }
   if (indiceFinal === 'OUTRO' && !observacaoFinal) {
-    return { ok: false, motivo: 'reajuste_observacao_obrigatoria', campo: 'reajusteObservacao' };
+    return { motivo: 'reajuste_observacao_obrigatoria', campo: 'reajusteObservacao' };
   }
 
   const validade = dataOuNulo(entrada.validaAte);
   if (validade === 'invalido') {
-    return { ok: false, motivo: 'validade_invalida', campo: 'validaAte' };
+    return { motivo: 'validade_invalida', campo: 'validaAte' };
   }
   const validadeFinal = intocado(entrada.validaAte, alvo.valida_ate, validade);
 
@@ -924,7 +1173,7 @@ export function definirCondicoes(
     [notaFinal, LIMITE_NOTA_INTERNA_PROPOSTA, 'notaInterna'],
   ];
   for (const [valor, limite, campo] of longos) {
-    if (valor && valor.length > limite) return { ok: false, motivo: 'texto_longo', campo };
+    if (valor && valor.length > limite) return { motivo: 'texto_longo', campo };
   }
 
   const depois = {
@@ -941,34 +1190,7 @@ export function definirCondicoes(
     valida_ate: validadeFinal,
     nota_interna: notaFinal,
   };
-  const campos = Object.keys(depois) as (keyof typeof depois)[];
-  const antes = Object.fromEntries(campos.map((c) => [c, alvo[c] ?? null]));
-  if (campos.every((c) => (alvo[c] ?? null) === depois[c])) {
-    return { ok: true, alterou: false, propostaId: proposta.id, versaoId: alvo.id };
-  }
-
-  db.transacao(() => {
-    const repo = repositorio(db, ctx);
-    repo.atualizar('proposta_versoes', alvo.id, { ...depois, atualizado_em: iso }, organizacao);
-    repo.atualizar('propostas', proposta.id, { atualizado_em: iso }, organizacao);
-    registrarAlteracao(
-      db,
-      {
-        ator: contexto.ator,
-        origem: contexto.origem,
-        organizationId: organizacao,
-        acao: ACAO_PROPOSTA.condicoesDefinidas,
-        entidade: 'proposta_versoes',
-        entidadeId: alvo.id,
-        antes,
-        depois,
-        campos,
-      },
-      agora,
-    );
-  });
-
-  return { ok: true, alterou: true, propostaId: proposta.id, versaoId: alvo.id };
+  return { depois, campos: Object.keys(depois) as CondicoesFinais['campos'] };
 }
 
 // ---------------------------------------------------------------------------
@@ -1080,36 +1302,48 @@ export function adicionarItem(
   const agora = contexto.agora ?? new Date();
   const iso = agora.toISOString();
 
-  const proposta = propostaDaEquipe(db, ctx, entrada.propostaId, organizacao);
-  if (!proposta) return { ok: false, motivo: 'proposta_inexistente' };
-  const alvo = versaoAbertaPara(db, ctx, proposta.id, organizacao);
-  if ('motivo' in alvo) return { ok: false, motivo: alvo.motivo };
-
   const item = validarItem(entrada);
   if ('motivo' in item) return { ok: false, motivo: item.motivo, campo: item.campo };
 
   const itemId = novoId('pit');
 
-  return db.transacao(() => {
+  return db.transacao((): ResultadoProposta => {
+    const proposta = propostaDaEquipe(db, ctx, entrada.propostaId, organizacao);
+    if (!proposta) return { ok: false, motivo: 'proposta_inexistente' };
+    const alvo = versaoAbertaPara(db, ctx, proposta.id, organizacao);
+    if ('motivo' in alvo) return { ok: false, motivo: alvo.motivo };
+
     const repo = repositorio(db, ctx);
-    // A contagem é relida dentro da transação, como a promoção a cliente faz:
-    // fora dela, duas inserções simultâneas passariam as duas pelo teto.
+    // A contagem é relida dentro da transação. Isto **não** é trava: o `BEGIN`
+    // do driver é *deferred*, então a leitura não bloqueia ninguém, e o que
+    // separa duas inserções simultâneas é o conflito de escrita do WAL. O teto
+    // é cobrado só aqui — não há `CHECK` no banco que o arbitre —, e a honestia
+    // de dizer isso vale mais que a promessa de uma garantia que o *deferred*
+    // não dá.
     const quantos = repo.contar('proposta_itens', {
       organizacao,
       onde: 'versao_id = ?',
       parametros: [alvo.id],
     });
     if (quantos >= ITENS_MAXIMOS_POR_VERSAO) {
-      return { ok: false, motivo: 'itens_demais', campo: 'descricao' } as const;
+      return { ok: false, motivo: 'itens_demais', campo: 'descricao' };
     }
 
-    const ordem =
-      item.ordem ??
+    // A posição automática respeita o mesmo teto que a posição enviada: sem
+    // isto, um item com `ordem` no teto fazia o seguinte nascer em
+    // `ORDEM_MAXIMA + 1` — valor que este módulo recusaria se viesse do
+    // formulário, e que deixava o item impossível de reeditar com a própria
+    // posição.
+    const seguinte =
       (db.one<{ maior: number | null }>(
         `SELECT MAX(ordem) AS maior FROM proposta_itens
           WHERE organization_id = ? AND versao_id = ?`,
         [organizacao, alvo.id],
       )?.maior ?? -1) + 1;
+    if (item.ordem === null && seguinte > ORDEM_MAXIMA) {
+      return { ok: false, motivo: 'ordem_invalida', campo: 'ordem' };
+    }
+    const ordem = item.ordem ?? seguinte;
 
     repo.inserir(
       'proposta_itens',
@@ -1129,8 +1363,7 @@ export function adicionarItem(
       },
       organizacao,
     );
-    repo.atualizar('proposta_versoes', alvo.id, { atualizado_em: iso }, organizacao);
-    repo.atualizar('propostas', proposta.id, { atualizado_em: iso }, organizacao);
+    tocar(repo, alvo.id, proposta.id, iso, organizacao);
 
     registrarEvento(
       db,
@@ -1180,42 +1413,62 @@ export function atualizarItem(
   const agora = contexto.agora ?? new Date();
   const iso = agora.toISOString();
 
-  const proposta = propostaDaEquipe(db, ctx, entrada.propostaId, organizacao);
-  if (!proposta) return { ok: false, motivo: 'proposta_inexistente' };
-  const alvo = versaoAbertaPara(db, ctx, proposta.id, organizacao);
-  if ('motivo' in alvo) return { ok: false, motivo: alvo.motivo };
-
-  const repo = repositorio(db, ctx);
-  const antigo = repo.um<ItemBruto>('proposta_itens', entrada.itemId, { organizacao });
-  // O item tem de ser desta versão, e não só desta empresa: id de item de uma
-  // versão congelada da mesma proposta chegaria até aqui, e o gatilho de 013 o
-  // recusaria com erro de banco. Com `versao_id` conferido, a resposta é "item
-  // inexistente", que é a verdade do ponto de vista desta versão.
-  if (!antigo || antigo.versao_id !== alvo.id) {
-    return { ok: false, motivo: 'item_inexistente', campo: 'itemId' };
-  }
-
   const item = validarItem(entrada);
   if ('motivo' in item) return { ok: false, motivo: item.motivo, campo: item.campo };
 
-  const depois = { ...item, ordem: item.ordem ?? antigo.ordem };
-  const campos = Object.keys(depois) as (keyof typeof depois)[];
-  const bruto = antigo as unknown as Record<string, unknown>;
-  const antes = Object.fromEntries(campos.map((c) => [c, bruto[c] ?? null]));
-  if (campos.every((c) => (antes[c] ?? null) === depois[c])) {
-    return {
-      ok: true,
-      alterou: false,
-      propostaId: proposta.id,
-      versaoId: alvo.id,
-      itemId: antigo.id,
-    };
-  }
+  return db.transacao((): ResultadoProposta => {
+    const proposta = propostaDaEquipe(db, ctx, entrada.propostaId, organizacao);
+    if (!proposta) return { ok: false, motivo: 'proposta_inexistente' };
+    const alvo = versaoAbertaPara(db, ctx, proposta.id, organizacao);
+    if ('motivo' in alvo) return { ok: false, motivo: alvo.motivo };
 
-  db.transacao(() => {
-    repo.atualizar('proposta_itens', antigo.id, { ...depois, atualizado_em: iso }, organizacao);
-    repo.atualizar('proposta_versoes', alvo.id, { atualizado_em: iso }, organizacao);
-    repo.atualizar('propostas', proposta.id, { atualizado_em: iso }, organizacao);
+    const repo = repositorio(db, ctx);
+    const antigo = repo.um<ItemBruto>('proposta_itens', entrada.itemId, { organizacao });
+    // O item tem de ser desta versão, e não só desta empresa: id de item de uma
+    // versão congelada da mesma proposta chegaria até aqui, e o gatilho de 013 o
+    // recusaria com erro de banco. Com `versao_id` conferido, a resposta é "item
+    // inexistente", que é a verdade do ponto de vista desta versão.
+    if (!antigo || antigo.versao_id !== alvo.id) {
+      return { ok: false, motivo: 'item_inexistente', campo: 'itemId' };
+    }
+
+    const depois = { ...item, ordem: item.ordem ?? antigo.ordem };
+    const campos = Object.keys(depois) as (keyof typeof depois)[];
+    const bruto = antigo as unknown as Record<string, unknown>;
+    const antes = Object.fromEntries(campos.map((c) => [c, bruto[c] ?? null]));
+    if (campos.every((c) => (antes[c] ?? null) === depois[c])) {
+      return {
+        ok: true,
+        alterou: false,
+        propostaId: proposta.id,
+        versaoId: alvo.id,
+        itemId: antigo.id,
+      };
+    }
+
+    // UPDATE escrito à mão, com os três vínculos no `WHERE`, igual ao `DELETE`
+    // de `removerItem`. `Repositorio.atualizar` condiciona só `id` e
+    // `organization_id`, e `trg_proposta_itens_vinculo_imutavel` congela
+    // `proposta_id` e `organization_id` mas **não** `versao_id` — então a
+    // conferência de versão feita acima não era reimposta na escrita. Agora é
+    // o banco que a impõe, no mesmo comando.
+    const atribuicoes = campos.map((c) => `${c} = ?`).join(', ');
+    exigirUmaLinha(
+      db.run(
+        `UPDATE proposta_itens SET ${atribuicoes}, atualizado_em = ?
+          WHERE id = ? AND organization_id = ? AND versao_id = ?`,
+        [
+          ...campos.map((c) => depois[c] as string | number | null),
+          iso,
+          antigo.id,
+          organizacao,
+          alvo.id,
+        ],
+      ).alteradas,
+      'proposta_itens',
+      antigo.id,
+    );
+    tocar(repo, alvo.id, proposta.id, iso, organizacao);
     registrarAlteracao(
       db,
       {
@@ -1231,15 +1484,15 @@ export function atualizarItem(
       },
       agora,
     );
-  });
 
-  return {
-    ok: true,
-    alterou: true,
-    propostaId: proposta.id,
-    versaoId: alvo.id,
-    itemId: antigo.id,
-  };
+    return {
+      ok: true,
+      alterou: true,
+      propostaId: proposta.id,
+      versaoId: alvo.id,
+      itemId: antigo.id,
+    };
+  });
 }
 
 /**
@@ -1263,31 +1516,33 @@ export function removerItem(
   const agora = contexto.agora ?? new Date();
   const iso = agora.toISOString();
 
-  const proposta = propostaDaEquipe(db, ctx, entrada.propostaId, organizacao);
-  if (!proposta) return { ok: false, motivo: 'proposta_inexistente' };
-  const alvo = versaoAbertaPara(db, ctx, proposta.id, organizacao);
-  if ('motivo' in alvo) return { ok: false, motivo: alvo.motivo };
+  return db.transacao((): ResultadoProposta => {
+    const proposta = propostaDaEquipe(db, ctx, entrada.propostaId, organizacao);
+    if (!proposta) return { ok: false, motivo: 'proposta_inexistente' };
+    const alvo = versaoAbertaPara(db, ctx, proposta.id, organizacao);
+    if ('motivo' in alvo) return { ok: false, motivo: alvo.motivo };
 
-  const repo = repositorio(db, ctx);
-  const antigo = repo.um<ItemBruto>('proposta_itens', entrada.itemId, { organizacao });
-  if (!antigo || antigo.versao_id !== alvo.id) {
-    return { ok: false, motivo: 'item_inexistente', campo: 'itemId' };
-  }
+    const repo = repositorio(db, ctx);
+    const antigo = repo.um<ItemBruto>('proposta_itens', entrada.itemId, { organizacao });
+    if (!antigo || antigo.versao_id !== alvo.id) {
+      return { ok: false, motivo: 'item_inexistente', campo: 'itemId' };
+    }
 
-  db.transacao(() => {
     // DELETE com os três vínculos no `WHERE`, e não só com o id: é a mesma
     // guarda que o repositório dá às outras escritas, e aqui ela é escrita à
     // mão porque o repositório não tem `apagar` — a exclusão é lógica em todo
     // o resto do projeto.
-    const apagadas = db.run(
-      `DELETE FROM proposta_itens
-        WHERE id = ? AND organization_id = ? AND versao_id = ?`,
-      [antigo.id, organizacao, alvo.id],
-    ).alteradas;
-    if (apagadas !== 1) throw new Error(`Item de proposta não apagado: ${antigo.id}`);
+    exigirUmaLinha(
+      db.run(
+        `DELETE FROM proposta_itens
+          WHERE id = ? AND organization_id = ? AND versao_id = ?`,
+        [antigo.id, organizacao, alvo.id],
+      ).alteradas,
+      'proposta_itens',
+      antigo.id,
+    );
 
-    repo.atualizar('proposta_versoes', alvo.id, { atualizado_em: iso }, organizacao);
-    repo.atualizar('propostas', proposta.id, { atualizado_em: iso }, organizacao);
+    tocar(repo, alvo.id, proposta.id, iso, organizacao);
     registrarEvento(
       db,
       {
@@ -1310,7 +1565,13 @@ export function removerItem(
       },
       agora,
     );
-  });
 
-  return { ok: true, alterou: true, propostaId: proposta.id, versaoId: alvo.id, itemId: antigo.id };
+    return {
+      ok: true,
+      alterou: true,
+      propostaId: proposta.id,
+      versaoId: alvo.id,
+      itemId: antigo.id,
+    };
+  });
 }
