@@ -183,18 +183,35 @@ export type VisaoAnalise = {
   podeVerSensivel: boolean;
 };
 
-function nomeDeQuemDecidiu(db: Banco, userId: string | null): string | null {
-  if (!userId) return null;
-  const linha = db.one<{ nome: string }>('SELECT nome FROM users WHERE id = ?', [userId]);
-  // Usuário desligado não apaga a autoria: fica o id, que a trilha resolve.
-  return linha?.nome ?? userId;
+/**
+ * Nome de quem decidiu, com memória por chamada.
+ *
+ * O mesmo analista decide várias versões do mesmo dossiê — num dossiê de 12
+ * versões a leitura sem memória faz 12 consultas iguais. O mapa vive só
+ * enquanto a montagem da visão dura, então não há cache a invalidar.
+ */
+function criarBuscaDeNome(db: Banco) {
+  const memoria = new Map<string, string>();
+  return (userId: string | null): string | null => {
+    if (!userId) return null;
+    const lembrado = memoria.get(userId);
+    if (lembrado !== undefined) return lembrado;
+    const linha = db.one<{ nome: string }>('SELECT nome FROM users WHERE id = ?', [userId]);
+    // Usuário desligado não apaga a autoria: fica o id, que a trilha resolve.
+    const nome = linha?.nome ?? userId;
+    memoria.set(userId, nome);
+    return nome;
+  };
 }
 
 function areaLegivel(area: string): string {
   return area === 'PAINEL' ? 'Painel' : 'Central do Cliente';
 }
 
-function versaoNaAnalise(db: Banco, versao: VersaoDocumento): VersaoNaAnalise {
+function versaoNaAnalise(
+  versao: VersaoDocumento,
+  nomeDeQuemDecidiu: (userId: string | null) => string | null,
+): VersaoNaAnalise {
   const decisao = decisaoDoBanco(versao.decisao);
   const status = statusDoDocumento({ decisao });
   const antivirus = versao.antivirus_status as StatusAntivirus;
@@ -212,7 +229,7 @@ function versaoNaAnalise(db: Banco, versao: VersaoDocumento): VersaoNaAnalise {
     rotuloStatus: rotuloInternoDocumento(status),
     decisao,
     decididoEm: versao.decidido_em ? dataHoraBR(versao.decidido_em) : null,
-    decididoPor: nomeDeQuemDecidiu(db, versao.decidido_por_user_id),
+    decididoPor: nomeDeQuemDecidiu(versao.decidido_por_user_id),
     motivo: versao.motivo,
     notaInterna: versao.nota_interna,
     antivirus,
@@ -253,6 +270,7 @@ export function visaoDaAnalise(
   leadId: string,
   organizacao: string,
 ): VisaoAnalise {
+  const nomeDeQuemDecidiu = criarBuscaDeNome(db);
   const podeAnalisar = pode(ctx, PERMISSAO_ANALISE);
   const podeVerSensivel = pode(ctx, PERMISSAO_SENSIVEL);
   const dossiesDaOrg = documentosDaOrganizacao(db, ctx, { organizacao });
@@ -273,7 +291,7 @@ export function visaoDaAnalise(
         const versoes = restrito
           ? []
           : versoesDoDocumento(db, ctx, item.documento.id, { organizacao }).map((v) =>
-              versaoNaAnalise(db, v),
+              versaoNaAnalise(v, nomeDeQuemDecidiu),
             );
         const atual = versoes.find((v) => v.atual) ?? null;
         return {
