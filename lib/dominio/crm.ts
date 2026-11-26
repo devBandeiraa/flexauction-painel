@@ -164,3 +164,14 @@ export const MOTIVOS_PERDA_INICIAIS = [
   'DOCUMENTACAO_INCOMPLETA',
   'OUTRO',
 ] as const;
+
+/**
+ * Limites dos campos de texto da interação (`lead_interacoes`, tarefa 3.4).
+ *
+ * O assunto é a linha que a tela do histórico mostra inteira; passar de 200
+ * caracteres não é assunto, é descrição. A descrição aceita o registro longo
+ * de uma reunião, e 4000 caracteres é folgado para isso sem permitir colar um
+ * contrato dentro da linha do tempo.
+ */
+export const LIMITE_ASSUNTO = 200;
+export const LIMITE_DESCRICAO = 4000;
