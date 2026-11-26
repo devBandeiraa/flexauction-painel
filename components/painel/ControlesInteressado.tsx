@@ -9,9 +9,11 @@ import { Radio } from '@/components/ui/Radio';
 import { Selecao } from '@/components/ui/Selecao';
 import { AreaTexto } from '@/components/ui/AreaTexto';
 import { cn } from '@/lib/utils';
+import { dataBR } from '@/lib/dominio/formato';
 import {
   CANAIS_ORIGEM,
   CLASSIFICACOES_LEAD,
+  LIMITE_ANOS_PREVISAO,
   LIMITE_CAMPANHA,
   LIMITE_INDICADO_POR,
   LIMITE_MOTIVO,
@@ -21,7 +23,20 @@ import {
   classificacaoRotulo,
   type ClassificacaoLead,
 } from '@/lib/dominio/crm';
-import { CAMPO, ESTADO_CONTROLE_INICIAL, type EstadoControleLead } from '@/lib/crm/estados';
+import {
+  eFechado,
+  entraNoFunil,
+  rotuloInterno,
+  rotuloPublico,
+  transicoesValidas,
+  type StatusLead,
+} from '@/lib/dominio/lead-status';
+import {
+  CAMPO,
+  CAMPO_FUNIL,
+  ESTADO_CONTROLE_INICIAL,
+  type EstadoControleLead,
+} from '@/lib/crm/estados';
 import type { FichaInteressado } from '@/lib/crm/ficha-interessado';
 
 export type AcaoControle = (
@@ -29,11 +44,26 @@ export type AcaoControle = (
   dados: FormData,
 ) => Promise<EstadoControleLead>;
 
+/** Motivo de perda do catálogo, do jeito que o seletor precisa. */
+export type MotivoDePerdaNaTela = { id: string; nome: string; exigeDetalhe: boolean };
+
 export type ControlesInteressadoProps = {
   ficha: FichaInteressado;
   responsaveis: readonly { id: string; nome: string }[];
+  /** Catálogo em uso. Motivo desativado não entra: o servidor o recusaria. */
+  motivosDePerda: readonly MotivoDePerdaNaTela[];
+  /**
+   * Hoje no fuso da operação, vindo do servidor.
+   *
+   * É o piso do campo de previsão. Calcular no navegador faria o limite
+   * depender do relógio da máquina de quem usa — e o servidor recusaria uma
+   * data que o próprio campo deixou escolher.
+   */
+  hoje: string;
   tokenCsrf: string;
   acoes: {
+    moverEtapa: AcaoControle;
+    definirPrevisao: AcaoControle;
     classificar: AcaoControle;
     atribuir: AcaoControle;
     registrarOrigem: AcaoControle;
@@ -144,6 +174,311 @@ function Resposta({
 /** Controle fechado por falta de permissão: diz o que falta, sem campo morto. */
 function Fechado({ children }: { children: React.ReactNode }) {
   return <p className="text-[0.8125rem] leading-relaxed text-muted">{children}</p>;
+}
+
+// ---------------------------------------------------------------------------
+// Etapa do funil
+// ---------------------------------------------------------------------------
+
+/**
+ * Soma anos a uma data `AAAA-MM-DD` sem passar por `Date`.
+ *
+ * `new Date('2026-11-26')` é meia-noite UTC, e somar três anos a isso e voltar
+ * para texto dá 2029-11-25 em fuso negativo. Teto de campo errado por um dia
+ * recusa no servidor a última data que o campo deixou escolher.
+ */
+function somarAnos(iso: string, anos: number): string {
+  const [ano, resto] = [iso.slice(0, 4), iso.slice(4)];
+  return `${String(Number(ano) + anos).padStart(4, '0')}${resto}`;
+}
+
+/**
+ * Controle de etapa: para onde este interessado pode ir a partir de onde está.
+ *
+ * A lista não é o catálogo de etapas, são as **transições válidas** do lead
+ * (D-006) mais a opção de ficar onde está. Oferecer todas as etapas e deixar o
+ * servidor recusar seria ensinar errado o que o funil permite — e obrigaria a
+ * pessoa a descobrir a regra por tentativa.
+ *
+ * Cada destino diz também o que a empresa passa a ver na Central. É a pergunta
+ * que aparece quando alguém do comercial move uma etapa e o interessado liga
+ * perguntando do status; ter a resposta no momento da decisão evita a surpresa.
+ */
+function ControleEtapa({
+  ficha,
+  motivosDePerda,
+  acao,
+  tokenCsrf,
+  pode,
+}: {
+  ficha: FichaInteressado;
+  motivosDePerda: readonly MotivoDePerdaNaTela[];
+  acao: AcaoControle;
+  tokenCsrf: string;
+  pode: boolean;
+}) {
+  const { estado, enviando, enviar } = useControle(acao, tokenCsrf, ficha.id);
+  const [destino, setDestino] = React.useState<StatusLead>(ficha.status);
+  // Motivo vem pré-escolhido quando o lead já está perdido: reenviar `PERDIDO`
+  // passa pela mesma cobrança de motivo, e abrir o seletor vazio obrigaria a
+  // redigitar o que já estava gravado.
+  const motivoGravado = ficha.motivoPerda?.ativo ? ficha.motivoPerda.id : '';
+  const [motivoId, setMotivoId] = React.useState(motivoGravado);
+
+  /**
+   * Depois de gravar, a escolha volta a ser "manter onde está".
+   *
+   * Sem isto a tela fica com **nenhum destino marcado**: o rádio escolhido era
+   * o do status que o lead acabou de assumir, e esse destino some da lista de
+   * transições na releitura. Medido no navegador: mover para Perdido deixava o
+   * grupo inteiro vazio, e o próximo envio ia sem etapa. Os rádios são
+   * controlados por este estado justamente para que a releitura mande neles.
+   */
+  React.useEffect(() => {
+    setDestino(ficha.status);
+    setMotivoId(motivoGravado);
+  }, [ficha.status, motivoGravado]);
+
+  const noFunil = entraNoFunil(ficha.status);
+  const destinos = transicoesValidas(ficha.status).filter((s) => entraNoFunil(s));
+  const pedeMotivo = destino === 'PERDIDO';
+  const motivoEscolhido = motivosDePerda.find((m) => m.id === motivoId) ?? null;
+
+  function corpo() {
+    if (!noFunil) {
+      return (
+        <Fechado>
+          Cadastro em rascunho não entra no funil: quem envia é a própria empresa, pela Central do
+          Cliente. Enquanto isso, o que a equipe pode fazer é classificar e acompanhar.
+        </Fechado>
+      );
+    }
+    if (!pode) {
+      return (
+        <Fechado>
+          Mover de etapa exige a permissão de editar interessados, que o seu perfil não tem. Hoje
+          este cadastro está em {rotuloInterno(ficha.status).toLowerCase()}.
+        </Fechado>
+      );
+    }
+    if (destinos.length === 0) {
+      return (
+        <Fechado>
+          Não há próxima etapa a partir de {rotuloInterno(ficha.status).toLowerCase()}. Este
+          cadastro saiu do funil comercial.
+        </Fechado>
+      );
+    }
+
+    return (
+      <form onSubmit={enviar} className="space-y-3.5">
+        <fieldset
+          className="space-y-2.5 [&_label]:-my-1 [&_label]:py-1.5"
+          disabled={enviando}
+        >
+          <legend className="sr-only">Etapa de destino</legend>
+
+          <Radio
+            id="destino-manter"
+            name={CAMPO_FUNIL.destino}
+            value={ficha.status}
+            checked={destino === ficha.status}
+            onChange={() => setDestino(ficha.status)}
+          >
+            <span className="text-muted">Manter em “{rotuloInterno(ficha.status)}”</span>
+          </Radio>
+
+          {destinos.map((valor) => (
+            <Radio
+              key={valor}
+              id={`destino-${valor}`}
+              name={CAMPO_FUNIL.destino}
+              value={valor}
+              checked={destino === valor}
+              onChange={() => setDestino(valor)}
+            >
+              <span className="block">{rotuloInterno(valor)}</span>
+              <span className="block text-xs text-muted">
+                A empresa passa a ver: {rotuloPublico(valor)}
+              </span>
+            </Radio>
+          ))}
+        </fieldset>
+
+        {/* Montado só quando `PERDIDO` está escolhido, e não escondido com
+            `hidden`: diferente dos UTM, aqui não há valor digitado a preservar
+            de um estado para o outro, e campo obrigatório dentro de bloco
+            escondido é o jeito clássico de travar o envio sem dizer por quê. */}
+        {pedeMotivo ? (
+          <div className="space-y-3.5 rounded-md border border-line bg-surface-sunken/50 p-3">
+            <Selecao
+              id="motivo-perda"
+              name={CAMPO_FUNIL.motivoPerda}
+              rotulo="Por que foi perdido"
+              vazio="Escolha o motivo"
+              value={motivoId}
+              onChange={(e) => setMotivoId(e.currentTarget.value)}
+              erro={estado.campos?.[CAMPO_FUNIL.motivoPerda] ?? null}
+              opcoes={motivosDePerda.map((m) => ({ valor: m.id, rotulo: m.nome }))}
+              ajuda={
+                motivosDePerda.length === 0
+                  ? 'O catálogo de motivos de perda está vazio. Sem motivo em uso, a etapa Perdido não pode ser gravada.'
+                  : // Sem este aviso, a tela abriria com o seletor vazio num
+                    // cadastro que **tem** motivo, e a pessoa pensaria que o
+                    // registro se perdeu. Ele está logo acima, e continua lá.
+                    ficha.motivoPerda && !ficha.motivoPerda.ativo
+                    ? 'O motivo registrado saiu do catálogo. Ele continua no histórico; para gravar de novo, escolha um dos que estão em uso.'
+                    : undefined
+              }
+            />
+            <AreaTexto
+              id="motivo-perda-detalhe"
+              name={CAMPO_FUNIL.motivoPerdaDetalhe}
+              rotulo={
+                motivoEscolhido?.exigeDetalhe ? 'Detalhe (obrigatório)' : 'Detalhe (opcional)'
+              }
+              ajuda={
+                motivoEscolhido?.exigeDetalhe
+                  ? 'Este motivo pede explicação: daqui a três meses “outro” não diz nada.'
+                  : 'Fica na trilha e no relatório de perda.'
+              }
+              limite={LIMITE_MOTIVO}
+              rows={2}
+              defaultValue={ficha.motivoPerda?.detalhe ?? ''}
+              erro={estado.campos?.[CAMPO_FUNIL.motivoPerdaDetalhe] ?? null}
+            />
+          </div>
+        ) : null}
+
+        {estado.campos?.[CAMPO_FUNIL.destino] ? (
+          <p className="text-xs font-medium text-danger" key={estado.tentativa}>
+            {estado.campos[CAMPO_FUNIL.destino]}
+          </p>
+        ) : null}
+
+        <Resposta
+          estado={estado}
+          textoSalvo="Etapa gravada. O status que a empresa vê foi atualizado."
+          textoSemMudanca="O cadastro já estava nesta etapa. Nada foi alterado."
+        />
+
+        <Botao type="submit" variante="primario" carregando={enviando} rotuloCarregando="Movendo">
+          Mover de etapa
+        </Botao>
+      </form>
+    );
+  }
+
+  return (
+    <Controle
+      titulo="Etapa do funil"
+      descricao="Onde a negociação está. Mudar aqui muda o que a empresa vê na Central."
+    >
+      {/* O motivo registrado aparece em cima do controle porque é a razão de o
+          cadastro estar onde está — e porque motivo tirado do catálogo precisa
+          continuar legível mesmo sem poder ser reescolhido. */}
+      {ficha.motivoPerda ? (
+        <p className="mb-3.5 text-[0.8125rem] leading-relaxed text-ink-soft">
+          <span className="text-muted">Perdido por</span> {ficha.motivoPerda.nome}
+          {ficha.motivoPerda.ativo ? null : (
+            <span className="text-muted"> (motivo fora do catálogo)</span>
+          )}
+          {ficha.motivoPerda.detalhe ? (
+            <span className="mt-1 block break-words text-muted">
+              {ficha.motivoPerda.detalhe}
+            </span>
+          ) : null}
+        </p>
+      ) : null}
+      {corpo()}
+    </Controle>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Previsão de fechamento
+// ---------------------------------------------------------------------------
+
+/**
+ * Previsão de fechamento: estimativa comercial, não compromisso.
+ *
+ * Formulário à parte do de etapa de propósito. Revisar a data prevista não é
+ * movimento de funil — não reordena a fila e a trilha a grava com outro verbo —
+ * e juntar os dois faria o erro do motivo de perda barrar a correção de uma
+ * data.
+ */
+function ControlePrevisao({
+  ficha,
+  hoje,
+  acao,
+  tokenCsrf,
+  pode,
+}: {
+  ficha: FichaInteressado;
+  hoje: string;
+  acao: AcaoControle;
+  tokenCsrf: string;
+  pode: boolean;
+}) {
+  const { estado, enviando, enviar } = useControle(acao, tokenCsrf, ficha.id);
+  // Etapa fechada não tem previsão vencida: a data ficou para trás porque o
+  // negócio acabou, e cobrar revisão de um cadastro ganho ou perdido manda a
+  // equipe trabalhar o que já foi decidido. Mesma regra de `funilDoCrm`.
+  const vencida =
+    ficha.previsaoFechamentoEm !== null &&
+    ficha.previsaoFechamentoEm < hoje &&
+    !eFechado(ficha.status);
+
+  return (
+    <Controle
+      titulo="Previsão de fechamento"
+      descricao="Quando a equipe espera decidir. Estimativa comercial, não prazo contratual."
+    >
+      {pode ? (
+        <form onSubmit={enviar} className="space-y-3.5">
+          <fieldset disabled={enviando}>
+            <legend className="sr-only">Previsão de fechamento</legend>
+            <Campo
+              id="previsao-fechamento"
+              name={CAMPO_FUNIL.previsao}
+              type="date"
+              rotulo="Data prevista"
+              defaultValue={ficha.previsaoFechamentoEm ?? ''}
+              min={hoje}
+              max={somarAnos(hoje, LIMITE_ANOS_PREVISAO)}
+              ajuda="Deixe em branco para tirar a previsão."
+              erro={estado.campos?.[CAMPO_FUNIL.previsao] ?? null}
+            />
+          </fieldset>
+
+          {/* Previsão que já passou é dito aqui, e não só na visão do funil: é
+              nesta tela que a pessoa tem como corrigir. */}
+          {vencida ? (
+            <p className="text-xs leading-relaxed text-warning">
+              A data prevista já passou. Revise para o funil parar de cobrar este cadastro.
+            </p>
+          ) : null}
+
+          <Resposta
+            estado={estado}
+            textoSalvo="Previsão gravada."
+            textoSemMudanca="A previsão já era esta. Nada foi alterado."
+          />
+
+          <Botao type="submit" variante="neutro" carregando={enviando} rotuloCarregando="Gravando">
+            Gravar previsão
+          </Botao>
+        </form>
+      ) : (
+        <Fechado>
+          Registrar previsão exige a permissão de editar interessados, que o seu perfil não tem.{' '}
+          {ficha.previsaoFechamentoEm
+            ? `A previsão registrada é ${dataBR(ficha.previsaoFechamentoEm)}.`
+            : 'Este cadastro está sem previsão de fechamento.'}
+        </Fechado>
+      )}
+    </Controle>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -460,12 +795,30 @@ function ControleOrigem({
 export function ControlesInteressado({
   ficha,
   responsaveis,
+  motivosDePerda,
+  hoje,
   tokenCsrf,
   acoes,
   permissoes,
 }: ControlesInteressadoProps) {
   return (
     <div className="space-y-4">
+      {/* Etapa primeiro: é o controle que a pessoa veio usar. Classificação e
+          origem alimentam relatório; etapa é a decisão comercial. */}
+      <ControleEtapa
+        ficha={ficha}
+        motivosDePerda={motivosDePerda}
+        acao={acoes.moverEtapa}
+        tokenCsrf={tokenCsrf}
+        pode={permissoes.editar}
+      />
+      <ControlePrevisao
+        ficha={ficha}
+        hoje={hoje}
+        acao={acoes.definirPrevisao}
+        tokenCsrf={tokenCsrf}
+        pode={permissoes.editar}
+      />
       <ControleClassificacao
         ficha={ficha}
         acao={acoes.classificar}

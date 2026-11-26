@@ -21,11 +21,15 @@ import { fichaDoInteressado } from '@/lib/crm/ficha-interessado';
 import { filtroDaUrl, responsaveisPossiveis, urlDoFiltro } from '@/lib/crm/interessados';
 import { historicoDoLead, resumoDeInteracoes } from '@/lib/crm/interacoes';
 import { HistoricoInteressado } from '@/components/painel/HistoricoInteressado';
+import { motivosDePerdaAtivos } from '@/lib/crm/funil';
+import { dataDoDia } from '@/lib/dominio/formato';
 import { sairDoPainel } from '../../acoes';
 import {
   atribuirInteressado,
   classificarInteressado,
+  definirPrevisaoDoInteressado,
   excluirInteracaoDoInteressado,
+  moverEtapaDoInteressado,
   mudarStatusDaTarefa,
   registrarInteracaoDoInteressado,
   registrarOrigemDoInteressado,
@@ -107,13 +111,26 @@ export default function FichaInteressadoPage({
     ? responsaveisPossiveis(db, ctx, 'lead.editar')
     : [];
 
+  // Só o catálogo em uso, e só quando o seletor vai existir: oferecer motivo
+  // desativado faria o servidor recusar uma opção que a tela mostrou. Cada
+  // linha é copiada para objeto novo — `node:sqlite` devolve protótipo `null`,
+  // que o React recusa na fronteira servidor/cliente.
+  const motivos = permissoes.editar
+    ? motivosDePerdaAtivos(db).map((m) => ({
+        id: m.id,
+        nome: m.nome,
+        exigeDetalhe: m.exigeDetalhe,
+      }))
+    : [];
+
+  const hoje = dataDoDia(new Date());
   const historico = historicoDoLead(db, ctx, ficha.id, ficha.organizationId);
   const resumo = resumoDeInteracoes(db, ctx, ficha.id, ficha.organizationId);
 
   return (
     <MolduraPainel {...moldura}>
       <div className="space-y-6">
-        <CabecalhoFicha ficha={ficha} voltarPara={voltarPara} />
+        <CabecalhoFicha ficha={ficha} voltarPara={voltarPara} hoje={hoje} />
 
         {/* `min-w-0` nas duas colunas não é enfeite: item de grid nasce com
             `min-width: auto`, e `break-words` **não** reduz a largura de
@@ -135,8 +152,12 @@ export default function FichaInteressadoPage({
             <ControlesInteressado
               ficha={ficha}
               responsaveis={responsaveis}
+              motivosDePerda={motivos}
+              hoje={hoje}
               tokenCsrf={tokenCsrf}
               acoes={{
+                moverEtapa: moverEtapaDoInteressado,
+                definirPrevisao: definirPrevisaoDoInteressado,
                 classificar: classificarInteressado,
                 atribuir: atribuirInteressado,
                 registrarOrigem: registrarOrigemDoInteressado,

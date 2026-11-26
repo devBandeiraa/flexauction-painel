@@ -80,6 +80,21 @@
     border-radius: 6px;
   }
 
+  /* O calendario de input[type=date] e datetime-local e desenhado pelo
+     navegador e nasce preto-puro, que nao pertence a esta paleta. Baixar a
+     opacidade e devolve-la no hover alinha o icone ao resto dos campos sem
+     trocar o seletor nativo, que e o que funciona com teclado e leitor. */
+  ::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.5;
+    transition: opacity 150ms ease-out;
+  }
+
+  ::-webkit-calendar-picker-indicator:hover,
+  input:focus-visible::-webkit-calendar-picker-indicator {
+    opacity: 1;
+  }
+
   /* A especificacao exige movimento discreto; quem pede menos movimento, recebe nenhum. */
   @media (prefers-reduced-motion: reduce) {
     *,

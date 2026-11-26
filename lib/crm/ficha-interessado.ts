@@ -109,6 +109,15 @@ export type FichaInteressado = {
   atualizadoEm: string;
   classificacao: ClassificacaoLead | null;
   previsaoFechamentoEm: string | null;
+  /**
+   * Por que o negócio foi perdido, quando foi.
+   *
+   * Vem com `ativo` porque motivo tirado do catálogo continua legível em lead
+   * já perdido (`009_crm.sql`) — e porque o controle de etapa precisa saber
+   * disso: oferecer no seletor um motivo desativado faria o servidor recusar
+   * uma opção que a própria tela mostrou.
+   */
+  motivoPerda: { id: string; nome: string; detalhe: string | null; ativo: boolean } | null;
   portaDeEntrada: PortaDeEntrada;
 
   razaoSocial: string;
@@ -163,6 +172,8 @@ type LeadBruto = {
   atualizado_em: string;
   classificacao: string | null;
   previsao_fechamento_em: string | null;
+  motivo_perda_id: string | null;
+  motivo_perda_detalhe: string | null;
   origem: string;
   razao_social: string;
   nome_fantasia: string | null;
@@ -226,7 +237,8 @@ export function fichaDoInteressado(
 
   const lead = db.one<LeadBruto>(
     `SELECT id, organization_id, protocolo, status, status_em, criado_em, enviado_em,
-            atualizado_em, classificacao, previsao_fechamento_em, origem,
+            atualizado_em, classificacao, previsao_fechamento_em,
+            motivo_perda_id, motivo_perda_detalhe, origem,
             razao_social, nome_fantasia, cnpj, inscricao_estadual, inscricao_municipal,
             situacao_cadastral, situacao_consultada_em,
             cep, logradouro, numero, complemento, bairro, cidade, uf,
@@ -249,6 +261,24 @@ export function fichaDoInteressado(
   // só não quebrou a tela porque a massa de teste não tinha
   // `representante_user_id` — que o cadastro público grava em todo lead.
   const conta = contaBruta ? { nome: contaBruta.nome, email: contaBruta.email } : null;
+
+  // Sem filtrar `ativo`: motivo tirado do catálogo precisa continuar legível
+  // em lead já perdido. Quem decide se ele pode ser **reusado** é a tela, pelo
+  // campo `ativo` que vai junto.
+  const motivoBruto = lead.motivo_perda_id
+    ? db.one<{ id: string; nome: string; ativo: number }>(
+        'SELECT id, nome, ativo FROM motivos_perda WHERE id = ?',
+        [lead.motivo_perda_id],
+      ) ?? null
+    : null;
+  const motivoRegistrado = motivoBruto
+    ? {
+        id: motivoBruto.id,
+        nome: motivoBruto.nome,
+        detalhe: lead.motivo_perda_detalhe,
+        ativo: motivoBruto.ativo === 1,
+      }
+    : null;
 
   const contatos = db.query<{
     id: string;
@@ -319,6 +349,7 @@ export function fichaDoInteressado(
     atualizadoEm: lead.atualizado_em,
     classificacao: eClassificacaoLead(lead.classificacao) ? lead.classificacao : null,
     previsaoFechamentoEm: lead.previsao_fechamento_em,
+    motivoPerda: motivoRegistrado,
     portaDeEntrada: (PORTAS_DE_ENTRADA as readonly string[]).includes(lead.origem)
       ? (lead.origem as PortaDeEntrada)
       : 'CADASTRO_PUBLICO',

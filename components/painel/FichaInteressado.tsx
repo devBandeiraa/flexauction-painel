@@ -7,7 +7,13 @@ import { cn } from '@/lib/utils';
 import { dataBR, dataHoraBR } from '@/lib/dominio/formato';
 import { formatarCep, formatarCnpj, formatarTelefone } from '@/lib/dominio/documentos-br';
 import { canalOrigemRotulo, classificacaoRotulo } from '@/lib/dominio/crm';
-import { etapaCrmRotulo, rotuloInterno, rotuloPublico, type StatusLead } from '@/lib/dominio/lead-status';
+import {
+  eFechado,
+  etapaCrmRotulo,
+  rotuloInterno,
+  rotuloPublico,
+  type StatusLead,
+} from '@/lib/dominio/lead-status';
 import {
   enderecoEmLinha,
   portaDeEntradaRotulo,
@@ -25,6 +31,15 @@ function tomDoStatus(status: StatusLead): TomEtiqueta {
   return 'informacao';
 }
 
+/** Previsão que já passou, e ainda importa: etapa fechada não é cobrada. */
+function previsaoVencida(ficha: Ficha, hoje: string): boolean {
+  return (
+    ficha.previsaoFechamentoEm !== null &&
+    ficha.previsaoFechamentoEm < hoje &&
+    !eFechado(ficha.status)
+  );
+}
+
 const PONTO_CLASSIFICACAO: Record<string, string> = {
   QUENTE: 'bg-danger',
   MORNO: 'bg-warning',
@@ -38,7 +53,16 @@ const PONTO_CLASSIFICACAO: Record<string, string> = {
  * voltar para uma lista sem o recorte que estava aplicado é perder o trabalho
  * de ter filtrado.
  */
-export function CabecalhoFicha({ ficha, voltarPara }: { ficha: Ficha; voltarPara: string }) {
+export function CabecalhoFicha({
+  ficha,
+  voltarPara,
+  hoje,
+}: {
+  ficha: Ficha;
+  voltarPara: string;
+  /** Hoje no fuso da operação, do servidor: é o que decide se a previsão venceu. */
+  hoje: string;
+}) {
   return (
     <div className="space-y-3">
       <Link
@@ -107,6 +131,25 @@ export function CabecalhoFicha({ ficha, voltarPara }: { ficha: Ficha; voltarPara
             {ficha.responsavel?.responsavelNome ?? 'Sem responsável'}
           </dd>
         </div>
+        {/* Só aparece quando existe: "Previsão —" em todo cadastro sem data
+            seria uma coluna de travessões na faixa que deveria dar o relance. */}
+        {ficha.previsaoFechamentoEm ? (
+          <div className="flex items-baseline gap-1.5">
+            <dt>Previsão</dt>
+            <dd
+              className={cn(
+                'tabular-nums',
+                // Vencida só conta em etapa aberta: em ganho, perdido ou
+                // arquivado a data ficou para trás porque o negócio acabou, e
+                // marcá-la mandaria cobrar o que já foi decidido.
+                previsaoVencida(ficha, hoje) ? 'font-medium text-warning' : 'text-ink-soft',
+              )}
+            >
+              {dataBR(ficha.previsaoFechamentoEm)}
+              {previsaoVencida(ficha, hoje) ? ' · vencida' : null}
+            </dd>
+          </div>
+        ) : null}
       </dl>
     </div>
   );
@@ -437,8 +480,8 @@ export function PainelCadastro({ ficha }: { ficha: Ficha }) {
 export function AvisoDoQueFalta() {
   return (
     <Aviso tom="informacao" titulo="O que ainda não existe nesta ficha">
-      Mudar a etapa do funil, abrir os documentos para análise, ler o questionário e montar
-      proposta são as tarefas seguintes da fase. Nada aqui mostra dado de exemplo.
+      Abrir os documentos para análise, ler as respostas do questionário e montar proposta são as
+      tarefas seguintes da fase. Nada aqui mostra dado de exemplo.
     </Aviso>
   );
 }

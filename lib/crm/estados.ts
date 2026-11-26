@@ -87,3 +87,24 @@ export const CAMPO_INTERACAO = {
 
 /** Valor do seletor de responsável da tarefa que significa "ninguém ainda". */
 export const SEM_RESPONSAVEL_DE_TAREFA = '';
+
+/**
+ * Nomes dos campos dos dois controles do funil (tarefa 3.5b).
+ *
+ * Separados de `CAMPO` porque são dois formulários próprios, com duas ações
+ * próprias: mover de etapa e revisar a previsão de fechamento são gestos
+ * diferentes, e a trilha os grava com verbos diferentes (`lead.etapa.alterada`
+ * e `lead.previsao.alterada`). Um formulário só faria o erro do motivo de
+ * perda barrar a correção de uma data.
+ */
+export const CAMPO_FUNIL = {
+  lead: 'leadId',
+  /** Status de destino. A etapa do funil é derivada dele (D-006). */
+  destino: 'destino',
+  motivoPerda: 'motivoPerda',
+  motivoPerdaDetalhe: 'motivoPerdaDetalhe',
+  previsao: 'previsaoFechamentoEm',
+} as const;
+
+/** Valor do campo de previsão que significa "apagar a previsão". */
+export const SEM_PREVISAO = '';

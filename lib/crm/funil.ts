@@ -57,7 +57,7 @@ import {
   type EtapaCrm,
   type StatusLead,
 } from '../dominio/lead-status.ts';
-import { LIMITE_MOTIVO } from '../dominio/crm.ts';
+import { LIMITE_MOTIVO, LIMITE_ANOS_PREVISAO } from '../dominio/crm.ts';
 import { dataDoDia } from '../dominio/formato.ts';
 import { leadDaEquipe } from './gestao-lead.ts';
 import { exigirAcessoDeBackoffice } from './interessados.ts';
@@ -70,14 +70,8 @@ export const ACAO_FUNIL = {
 
 const PERMISSAO = 'lead.editar';
 
-/**
- * Até quando uma previsão de fechamento pode apontar.
- *
- * Três anos é folgado para o ciclo comercial mais lento e pega o erro de
- * digitação que importa: o ano trocado (2206 em vez de 2026), que sem teto
- * entraria no banco e sumiria do relatório de previsão para sempre.
- */
-export const LIMITE_ANOS_PREVISAO = 3;
+/** Reexportado para quem já lia o limite daqui. A definição é do domínio. */
+export { LIMITE_ANOS_PREVISAO } from '../dominio/crm.ts';
 
 export type ContextoFunil = {
   ator: Ator;

@@ -226,6 +226,49 @@ describe('conteúdo da ficha', () => {
     );
   });
 
+  test('sem perda registrada, o motivo é nulo e não um objeto vazio', () => {
+    const { db, ctxFlex, orgA } = cenarioDuasEmpresas();
+    inserirLead(db, 'lead_a', orgA);
+
+    assert.equal(fichaDoInteressado(db, ctxFlex, 'lead_a')?.motivoPerda, null);
+  });
+
+  test('lead perdido traz o motivo, o detalhe e se ele ainda está em uso', () => {
+    const { db, ctxFlex, orgA } = cenarioDuasEmpresas();
+    inserirLead(db, 'lead_a', orgA);
+    db.run(
+      `UPDATE leads
+          SET status = 'PERDIDO', motivo_perda_id = 'mpd_concorrente',
+              motivo_perda_detalhe = 'Fechou com a plataforma do grupo.'
+        WHERE id = ?`,
+      ['lead_a'],
+    );
+
+    const ficha = fichaDoInteressado(db, ctxFlex, 'lead_a');
+    assert.deepEqual(ficha?.motivoPerda, {
+      id: 'mpd_concorrente',
+      nome: 'Escolheu outro fornecedor',
+      detalhe: 'Fechou com a plataforma do grupo.',
+      ativo: true,
+    });
+  });
+
+  test('motivo desativado continua legível, marcado como fora do catálogo', () => {
+    const { db, ctxFlex, orgA } = cenarioDuasEmpresas();
+    inserirLead(db, 'lead_a', orgA);
+    db.run(
+      "UPDATE leads SET status = 'PERDIDO', motivo_perda_id = 'mpd_preco' WHERE id = ?",
+      ['lead_a'],
+    );
+    // Motivo tirado de uso: o lead perdido precisa continuar sabendo por quê,
+    // e a tela precisa saber que ele não pode ser reescolhido.
+    db.run("UPDATE motivos_perda SET ativo = 0 WHERE id = 'mpd_preco'");
+
+    const motivo = fichaDoInteressado(db, ctxFlex, 'lead_a')?.motivoPerda;
+    assert.equal(motivo?.id, 'mpd_preco');
+    assert.equal(motivo?.ativo, false);
+  });
+
   test('cadastro excluído não abre', () => {
     const { db, ctxFlex, orgA } = cenarioDuasEmpresas();
     inserirLead(db, 'lead_a', orgA);

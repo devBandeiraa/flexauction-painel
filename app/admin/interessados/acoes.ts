@@ -11,6 +11,31 @@ import {
   processarRegistroDeInteracao,
   processarStatusDeTarefa,
 } from '@/lib/crm/fluxo-interacoes';
+import {
+  processarMovimentoDeEtapa,
+  processarPrevisaoDeFechamento,
+} from '@/lib/crm/fluxo-funil';
+
+/**
+ * Os dois controles do funil (tarefa 3.5b, seção 6.2, itens 7 e 8).
+ *
+ * Duas ações e não uma porque são dois gestos: mover de etapa reordena a fila e
+ * muda o que a empresa vê na Central; revisar a previsão é correção de
+ * estimativa, que a trilha grava com outro verbo.
+ */
+export async function moverEtapaDoInteressado(
+  _anterior: EstadoControleLead,
+  dados: FormData,
+): Promise<EstadoControleLead> {
+  return processarMovimentoDeEtapa(dados);
+}
+
+export async function definirPrevisaoDoInteressado(
+  _anterior: EstadoControleLead,
+  dados: FormData,
+): Promise<EstadoControleLead> {
+  return processarPrevisaoDeFechamento(dados);
+}
 
 /**
  * Os três controles da ficha do interessado (seção 6.2, item 3).

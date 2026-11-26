@@ -142,6 +142,20 @@ export function canalOrigemRotulo(valor: string | null | undefined): string {
  * no campo é conveniência, não validação.
  */
 export const LIMITE_MOTIVO = 500;
+
+/**
+ * Até quantos anos à frente uma previsão de fechamento pode apontar.
+ *
+ * Três anos é folgado para o ciclo comercial mais lento e pega o erro de
+ * digitação que importa: o ano trocado (2206 em vez de 2026), que sem teto
+ * entraria no banco e sumiria do relatório de previsão para sempre.
+ *
+ * Mora aqui, e não em `lib/crm/funil.ts`, pelo motivo medido em D-111: o
+ * controle da ficha é `'use client'`, e importar **o valor** de um módulo de
+ * regras arrasta `lib/db/driver.ts` e `node:crypto` para o pacote do navegador.
+ */
+export const LIMITE_ANOS_PREVISAO = 3;
+
 export const LIMITE_CAMPANHA = 160;
 export const LIMITE_INDICADO_POR = 160;
 export const LIMITE_OBSERVACAO = 1000;
