@@ -152,3 +152,15 @@ export const DIA_VENCIMENTO_MAXIMO = 28;
  * item de um bilhão de reais; se tiver, a conversa não é com um formulário.
  */
 export const VALOR_ITEM_MAXIMO_CENTAVOS = 100_000_000_000;
+
+/**
+ * Teto de quantidade por item: 1.000.000.
+ *
+ * Existe porque `quantidade` é o fator que multiplica dinheiro, e teto no
+ * valor unitário sem teto no produto é meia rede: acima de ~9,2 × 10¹⁸ o
+ * SQLite promove inteiro a ponto flutuante **em silêncio**, e aí "nenhum
+ * centavo se perde" deixa de ser verdade. O banco cobra os dois, no fator e
+ * no produto — e o produto usa o mesmo teto de `VALOR_ITEM_MAXIMO_CENTAVOS`,
+ * porque uma linha de proposta não passa de um bilhão de reais.
+ */
+export const QUANTIDADE_ITEM_MAXIMA = 1_000_000;

@@ -28,6 +28,7 @@ import {
   DECISOES_VERSAO_PROPOSTA,
   DIA_VENCIMENTO_MAXIMO,
   VALOR_ITEM_MAXIMO_CENTAVOS,
+  QUANTIDADE_ITEM_MAXIMA,
 } from '../../lib/dominio/proposta.ts';
 import { TABELAS_MULTI_TENANT } from '../../lib/db/repositorio.ts';
 
@@ -183,9 +184,13 @@ describe('013_propostas — a proposta e o cadastro são da mesma empresa', () =
       /mesma organizacao/i,
     );
     // Nem trocando a empresa da proposta para debaixo do cadastro certo.
+    // Quem barra aqui é `trg_propostas_organizacao_imutavel`, e não o gatilho
+    // do cadastro: o `WHEN` daquele começa em `NEW.lead_id IS NOT NULL`, e por
+    // isso a proposta de renovação, que nasce sem cadastro, atravessava a
+    // fronteira. O teste cobra o guarda que de fato age.
     assert.throws(
       () => db.run('UPDATE propostas SET organization_id = ? WHERE id = ?', ['org_b', 'prp_1']),
-      /mesma organizacao/i,
+      /nao muda de empresa/i,
     );
     db.close();
   });
@@ -227,7 +232,7 @@ describe('013_propostas — a proposta e o cadastro são da mesma empresa', () =
           criado_em: AGORA,
           atualizado_em: AGORA,
         }),
-      /UNIQUE|constraint/i,
+      /codigo nao se repete/i,
     );
     db.close();
   });
@@ -249,7 +254,7 @@ describe('013_propostas — o filho carrega o tenant do pai', () => {
           criado_em: AGORA,
           atualizado_em: AGORA,
         }),
-      /FOREIGN KEY|constraint/i,
+      /FOREIGN KEY constraint/i,
     );
     db.close();
   });
@@ -283,7 +288,7 @@ describe('013_propostas — o filho carrega o tenant do pai', () => {
     // da empresa B: o trio não existe em `proposta_versoes`.
     assert.throws(
       () => comItem(db, 'pit_x', { versao_id: 'pvr_b' }),
-      /FOREIGN KEY|constraint/i,
+      /FOREIGN KEY constraint/i,
     );
     // E o inverso: item honesto sobre a versão, mentindo sobre a proposta.
     assert.throws(
@@ -293,7 +298,7 @@ describe('013_propostas — o filho carrega o tenant do pai', () => {
           proposta_id: 'prp_b',
           organization_id: 'org_a',
         }),
-      /FOREIGN KEY|constraint/i,
+      /FOREIGN KEY constraint/i,
     );
     db.close();
   });
@@ -322,7 +327,7 @@ describe('013_propostas — versão', () => {
           criado_em: AGORA,
           atualizado_em: AGORA,
         }),
-      /UNIQUE|constraint/i,
+      /nao se substitui/i,
     );
     db.close();
   });
@@ -342,7 +347,7 @@ describe('013_propostas — versão', () => {
           criado_em: AGORA,
           atualizado_em: AGORA,
         }),
-      /UNIQUE|constraint/i,
+      /nao se substitui/i,
     );
     db.close();
   });
@@ -352,7 +357,7 @@ describe('013_propostas — versão', () => {
     comProposta(db);
     assert.throws(
       () => db.run('UPDATE proposta_versoes SET enviada_em = ? WHERE id = ?', [DEPOIS, 'pvr_1']),
-      /constraint/i,
+      /CHECK constraint/i,
       'enviar exige versão congelada',
     );
     assert.throws(
@@ -362,7 +367,7 @@ describe('013_propostas — versão', () => {
           DEPOIS,
           'pvr_1',
         ]),
-      /constraint/i,
+      /CHECK constraint/i,
       'decidir exige versão congelada e enviada',
     );
     db.close();
@@ -379,7 +384,7 @@ describe('013_propostas — versão', () => {
           DEPOIS,
           'pvr_1',
         ]),
-      /constraint/i,
+      /CHECK constraint/i,
       'ninguém aceita uma proposta que não recebeu',
     );
     db.close();
@@ -392,11 +397,11 @@ describe('013_propostas — versão', () => {
     db.run('UPDATE proposta_versoes SET enviada_em = ? WHERE id = ?', [DEPOIS, 'pvr_1']);
     assert.throws(
       () => db.run('UPDATE proposta_versoes SET decisao = ? WHERE id = ?', ['ACEITA', 'pvr_1']),
-      /constraint/i,
+      /CHECK constraint/i,
     );
     assert.throws(
       () => db.run('UPDATE proposta_versoes SET decidida_em = ? WHERE id = ?', [DEPOIS, 'pvr_1']),
-      /constraint/i,
+      /CHECK constraint/i,
     );
     db.close();
   });
@@ -413,7 +418,7 @@ describe('013_propostas — versão', () => {
           DEPOIS,
           'pvr_1',
         ]),
-      /constraint/i,
+      /CHECK constraint/i,
     );
     // Espaço em branco também não é motivo.
     assert.throws(
@@ -422,7 +427,7 @@ describe('013_propostas — versão', () => {
           'UPDATE proposta_versoes SET decisao = ?, decidida_em = ?, decisao_motivo = ? WHERE id = ?',
           ['RECUSADA', DEPOIS, '   ', 'pvr_1'],
         ),
-      /constraint/i,
+      /CHECK constraint/i,
     );
     db.run(
       'UPDATE proposta_versoes SET decisao = ?, decidida_em = ?, decisao_motivo = ? WHERE id = ?',
@@ -461,7 +466,7 @@ describe('013_propostas — versão', () => {
     comProposta(db);
     assert.throws(
       () => db.run("UPDATE proposta_versoes SET reajuste_indice = 'IPCA' WHERE id = 'pvr_1'"),
-      /constraint/i,
+      /CHECK constraint/i,
       'índice sem periodicidade é cláusula pela metade',
     );
     assert.throws(
@@ -469,7 +474,7 @@ describe('013_propostas — versão', () => {
         db.run('UPDATE proposta_versoes SET reajuste_periodicidade_meses = 12 WHERE id = ?', [
           'pvr_1',
         ]),
-      /constraint/i,
+      /CHECK constraint/i,
       'periodicidade sem índice é número sem significado',
     );
     assert.throws(
@@ -477,7 +482,7 @@ describe('013_propostas — versão', () => {
         db.run(
           "UPDATE proposta_versoes SET reajuste_indice = 'OUTRO', reajuste_periodicidade_meses = 12 WHERE id = 'pvr_1'",
         ),
-      /constraint/i,
+      /CHECK constraint/i,
       'OUTRO exige dizer qual',
     );
     db.run(
@@ -496,7 +501,7 @@ describe('013_propostas — versão', () => {
             dia,
             'pvr_1',
           ]),
-        /constraint/i,
+        /CHECK constraint/i,
         `dia ${dia} não devia entrar`,
       );
     }
@@ -513,7 +518,7 @@ describe('013_propostas — versão', () => {
     for (const valor of ['31/12/2026', '2026-12-31T00:00:00Z', '2026-12', 'amanhã']) {
       assert.throws(
         () => db.run('UPDATE proposta_versoes SET valida_ate = ? WHERE id = ?', [valor, 'pvr_1']),
-        /constraint/i,
+        /CHECK constraint/i,
         `"${valor}" não é data civil`,
       );
     }
@@ -525,11 +530,11 @@ describe('013_propostas — versão', () => {
     comProposta(db);
     assert.throws(
       () => db.run('UPDATE proposta_versoes SET prazo_meses = 0 WHERE id = ?', ['pvr_1']),
-      /constraint/i,
+      /CHECK constraint/i,
     );
     assert.throws(
       () => db.run('UPDATE proposta_versoes SET fidelidade_meses = -1 WHERE id = ?', ['pvr_1']),
-      /constraint/i,
+      /CHECK constraint/i,
     );
     db.run('UPDATE proposta_versoes SET fidelidade_meses = 0 WHERE id = ?', ['pvr_1']);
     db.close();
@@ -692,9 +697,9 @@ describe('013_propostas — versão congelada é imutável', () => {
       () =>
         db.run(
           `INSERT OR REPLACE INTO proposta_versoes
-             (id, organization_id, proposta_id, numero, atual, escopo, congelada_em, criado_em, atualizado_em)
-           VALUES (?,?,?,?,?,?,?,?,?)`,
-          ['pvr_1', 'org_a', 'prp_1', 1, 1, 'Escopo trocado por baixo', DEPOIS, AGORA, AGORA],
+             (id, organization_id, proposta_id, numero, atual, escopo, criado_em, atualizado_em)
+           VALUES (?,?,?,?,?,?,?,?)`,
+          ['pvr_1', 'org_a', 'prp_1', 1, 1, 'Escopo trocado por baixo', AGORA, AGORA],
         ),
       /nao se substitui/i,
     );
@@ -838,12 +843,12 @@ describe('013_propostas — item e dinheiro', () => {
           descricao: 'Desconto comercial',
           valor_unitario_centavos: 50_000,
         }),
-      /constraint/i,
+      /CHECK constraint/i,
       'desconto positivo somaria no total',
     );
     assert.throws(
       () => comItem(db, 'pit_y', { valor_unitario_centavos: -50_000 }),
-      /constraint/i,
+      /CHECK constraint/i,
       'mensalidade negativa seria reembolso silencioso',
     );
     comItem(db, 'pit_ok', {
@@ -860,17 +865,17 @@ describe('013_propostas — item e dinheiro', () => {
     comProposta(db);
     assert.throws(
       () => comItem(db, 'pit_zero', { valor_unitario_centavos: 0 }),
-      /constraint/i,
+      /CHECK constraint/i,
     );
-    assert.throws(() => comItem(db, 'pit_q', { quantidade: 0 }), /constraint/i);
-    assert.throws(() => comItem(db, 'pit_q2', { quantidade: -1 }), /constraint/i);
+    assert.throws(() => comItem(db, 'pit_q', { quantidade: 0 }), /CHECK constraint/i);
+    assert.throws(() => comItem(db, 'pit_q2', { quantidade: -1 }), /CHECK constraint/i);
     db.close();
   });
 
   test('descrição vazia não entra', () => {
     const db = bancoComDuasEmpresas();
     comProposta(db);
-    assert.throws(() => comItem(db, 'pit_d', { descricao: '   ' }), /constraint/i);
+    assert.throws(() => comItem(db, 'pit_d', { descricao: '   ' }), /CHECK constraint/i);
     db.close();
   });
 
@@ -883,7 +888,7 @@ describe('013_propostas — item e dinheiro', () => {
     );
     assert.throws(
       () => comItem(db, 'pit_max', { valor_unitario_centavos: VALOR_ITEM_MAXIMO_CENTAVOS + 1 }),
-      /constraint/i,
+      /CHECK constraint/i,
     );
     comItem(db, 'pit_no_teto', { valor_unitario_centavos: VALOR_ITEM_MAXIMO_CENTAVOS });
     db.close();
@@ -979,20 +984,25 @@ describe('013_propostas — as listas do banco são as do domínio', () => {
     const db = bancoComDuasEmpresas();
     comProposta(db);
     assert.throws(
-      () => db.run("UPDATE propostas SET status = 'NEGOCIANDO' WHERE id = 'prp_1'"),
-      /constraint/i,
+      // `status_em` anda para frente de propósito: sem isso o gatilho de
+      // estado barra antes, e o teste nunca chega ao CHECK que diz testar.
+      () =>
+        db.run("UPDATE propostas SET status = 'NEGOCIANDO', status_em = ? WHERE id = 'prp_1'", [
+          DEPOIS,
+        ]),
+      /CHECK constraint/i,
     );
     assert.throws(
       () => comItem(db, 'pit_c', { categoria: 'TREINAMENTO' }),
-      /constraint/i,
+      /CHECK constraint/i,
     );
     assert.throws(
       () => comItem(db, 'pit_r', { recorrencia: 'ANUAL' }),
-      /constraint/i,
+      /CHECK constraint/i,
     );
     assert.throws(
       () => db.run("UPDATE proposta_versoes SET pagamento_periodicidade = 'BIENAL' WHERE id = 'pvr_1'"),
-      /constraint/i,
+      /CHECK constraint/i,
     );
     db.close();
   });
@@ -1022,6 +1032,627 @@ describe('013_propostas — isolamento', () => {
         `${tabela} sem índice começando por organization_id`,
       );
     }
+    db.close();
+  });
+});
+
+// ===========================================================================
+// Os caminhos que a revisão independente apontou como abertos ou sem teste.
+//
+// A lição que gerou este bloco: gatilho de UPDATE não basta, e gatilho de
+// não-substituição que olha só a chave primária também não. A resolução
+// `REPLACE` do SQLite apaga a linha conflitante em **qualquer** chave única,
+// sem disparar gatilho de DELETE, e executa as ações de chave estrangeira —
+// então ela leva os itens da versão aceita por cascade, sem passar por gatilho
+// de item nenhum. `REPLACE` é estritamente pior que `DELETE`.
+// ===========================================================================
+
+/** Versão 1 congelada, enviada e ACEITA, com item; e a versão 2 aberta. */
+function comVersaoAceitaEOutraAberta(db: Banco): void {
+  comProposta(db);
+  comItem(db, 'pit_1');
+  congelar(db);
+  db.run('UPDATE proposta_versoes SET enviada_em = ? WHERE id = ?', [DEPOIS, 'pvr_1']);
+  db.run('UPDATE proposta_versoes SET decisao = ?, decidida_em = ? WHERE id = ?', [
+    'ACEITA',
+    DEPOIS,
+    'pvr_1',
+  ]);
+  db.run('UPDATE proposta_versoes SET atual = 0 WHERE id = ?', ['pvr_1']);
+  inserir(db, 'proposta_versoes', {
+    id: 'pvr_2',
+    organization_id: 'org_a',
+    proposta_id: 'prp_1',
+    numero: 2,
+    atual: 1,
+    criado_em: DEPOIS,
+    atualizado_em: DEPOIS,
+  });
+}
+
+function totalDaVersao(db: Banco, versao: string): number {
+  return (
+    db.one<{ t: number }>(
+      'SELECT COALESCE(SUM(quantidade * valor_unitario_centavos), 0) AS t' +
+        ' FROM proposta_itens WHERE versao_id = ?',
+      [versao],
+    )?.t ?? 0
+  );
+}
+
+const INSERIR_VERSAO_REPLACE =
+  'INSERT OR REPLACE INTO proposta_versoes' +
+  ' (id, organization_id, proposta_id, numero, atual, criado_em, atualizado_em)' +
+  ' VALUES (?,?,?,?,?,?,?)';
+
+describe('013_propostas — REPLACE em qualquer chave única', () => {
+  test('INSERT OR REPLACE com id novo e número repetido não apaga a versão aceita', () => {
+    const db = bancoComDuasEmpresas();
+    comVersaoAceitaEOutraAberta(db);
+    assert.throws(
+      () =>
+        db.run(INSERIR_VERSAO_REPLACE, [
+          'pvr_outro',
+          'org_a',
+          'prp_1',
+          1,
+          0,
+          AGORA,
+          AGORA,
+        ]),
+      /nao se substitui/i,
+    );
+    assert.equal(totalDaVersao(db, 'pvr_1'), 250_000, 'o item da versão aceita continua lá');
+    assert.equal(
+      db.one<{ decisao: string }>('SELECT decisao FROM proposta_versoes WHERE id = ?', ['pvr_1'])
+        ?.decisao,
+      'ACEITA',
+    );
+    db.close();
+  });
+
+  test('INSERT OR REPLACE colidindo no índice parcial de "versão atual" também não', () => {
+    const db = bancoComDuasEmpresas();
+    comVersaoAceitaEOutraAberta(db);
+    assert.throws(
+      () =>
+        db.run(INSERIR_VERSAO_REPLACE, ['pvr_outro', 'org_a', 'prp_1', 3, 1, AGORA, AGORA]),
+      /nao se substitui/i,
+    );
+    assert.equal(db.one<{ n: number }>('SELECT COUNT(*) AS n FROM proposta_versoes')?.n, 2);
+    db.close();
+  });
+
+  test('UPDATE OR REPLACE não destrói a versão aceita pela colisão de número', () => {
+    const db = bancoComDuasEmpresas();
+    comVersaoAceitaEOutraAberta(db);
+    assert.throws(
+      () => db.run('UPDATE OR REPLACE proposta_versoes SET numero = 1 WHERE id = ?', ['pvr_2']),
+      /nao se substitui/i,
+    );
+    assert.throws(
+      () =>
+        db.run('UPDATE OR REPLACE proposta_versoes SET id = ? WHERE id = ?', ['pvr_1', 'pvr_2']),
+      /nao se substitui/i,
+    );
+    assert.equal(totalDaVersao(db, 'pvr_1'), 250_000);
+    db.close();
+  });
+
+  test('UPDATE OR REPLACE não destrói a proposta pela colisão de código', () => {
+    const db = bancoComDuasEmpresas();
+    comVersaoAceitaEOutraAberta(db);
+    inserir(db, 'propostas', {
+      id: 'prp_2',
+      organization_id: 'org_a',
+      lead_id: 'led_a',
+      codigo: 'PROP-2026-0002',
+      titulo: 'Outra',
+      status: 'RASCUNHO',
+      status_em: AGORA,
+      criado_em: AGORA,
+      atualizado_em: AGORA,
+    });
+    assert.throws(
+      () =>
+        db.run('UPDATE OR REPLACE propostas SET codigo = ? WHERE id = ?', [
+          'PROP-2026-0001',
+          'prp_2',
+        ]),
+      /nao se substitui/i,
+    );
+    assert.equal(db.one<{ n: number }>('SELECT COUNT(*) AS n FROM proposta_versoes')?.n, 2);
+    assert.equal(totalDaVersao(db, 'pvr_1'), 250_000);
+    db.close();
+  });
+
+  test('REPLACE não tira o item da versão aceita levando-o para a versão aberta', () => {
+    const db = bancoComDuasEmpresas();
+    comVersaoAceitaEOutraAberta(db);
+    // Este é o furo de dinheiro puro: o destino é versão aberta, então o
+    // gatilho de "não recebe item" não vê nada, e o DELETE implícito do
+    // REPLACE levaria a linha de dentro da versão aceita sem passar pelo
+    // gatilho de DELETE.
+    assert.throws(
+      () =>
+        db.run(
+          'INSERT OR REPLACE INTO proposta_itens' +
+            ' (id, organization_id, proposta_id, versao_id, categoria, recorrencia,' +
+            '  descricao, quantidade, valor_unitario_centavos, criado_em, atualizado_em)' +
+            ' VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+          [
+            'pit_1',
+            'org_a',
+            'prp_1',
+            'pvr_2',
+            'MENSALIDADE',
+            'MENSAL',
+            'Mudado',
+            1,
+            1,
+            AGORA,
+            AGORA,
+          ],
+        ),
+      /nao se substitui/i,
+    );
+    assert.equal(totalDaVersao(db, 'pvr_1'), 250_000, 'o total da versão aceita não mudou');
+    assert.equal(totalDaVersao(db, 'pvr_2'), 0);
+    db.close();
+  });
+
+  test('UPDATE OR REPLACE de item também não', () => {
+    const db = bancoComDuasEmpresas();
+    comVersaoAceitaEOutraAberta(db);
+    comItem(db, 'pit_novo', { versao_id: 'pvr_2', valor_unitario_centavos: 1 });
+    assert.throws(
+      () =>
+        db.run('UPDATE OR REPLACE proposta_itens SET id = ? WHERE id = ?', ['pit_1', 'pit_novo']),
+      /nao se substitui/i,
+    );
+    assert.equal(totalDaVersao(db, 'pvr_1'), 250_000);
+    db.close();
+  });
+});
+
+describe('013_propostas — o estado da proposta fica amarrado à versão', () => {
+  test('proposta nasce RASCUNHO', () => {
+    const db = bancoComDuasEmpresas();
+    assert.throws(
+      () =>
+        inserir(db, 'propostas', {
+          id: 'prp_pronta',
+          organization_id: 'org_a',
+          lead_id: 'led_a',
+          codigo: 'PROP-2026-0009',
+          titulo: 'Nasce aceita',
+          status: 'ACEITA',
+          status_em: AGORA,
+          criado_em: AGORA,
+          atualizado_em: AGORA,
+        }),
+      /nasce RASCUNHO/i,
+    );
+    db.close();
+  });
+
+  test('nenhum estado se marca sem a versão que o justifica', () => {
+    const db = bancoComDuasEmpresas();
+    comProposta(db);
+    for (const destino of ['ENVIADA', 'ACEITA', 'RECUSADA', 'EXPIRADA']) {
+      assert.throws(
+        () =>
+          db.run('UPDATE propostas SET status = ?, status_em = ? WHERE id = ?', [
+            destino,
+            DEPOIS,
+            'prp_1',
+          ]),
+        /exige a versao/i,
+        `${destino} não devia passar com a versão em rascunho`,
+      );
+    }
+    db.close();
+  });
+
+  test('o caminho de verdade passa: enviar, aceitar, e voltar a rascunho na rodada nova', () => {
+    const db = bancoComDuasEmpresas();
+    comProposta(db);
+    congelar(db);
+    db.run('UPDATE proposta_versoes SET enviada_em = ? WHERE id = ?', [DEPOIS, 'pvr_1']);
+    db.run('UPDATE propostas SET status = ?, status_em = ? WHERE id = ?', [
+      'ENVIADA',
+      DEPOIS,
+      'prp_1',
+    ]);
+    db.run('UPDATE proposta_versoes SET decisao = ?, decidida_em = ? WHERE id = ?', [
+      'ACEITA',
+      DEPOIS,
+      'pvr_1',
+    ]);
+    db.run('UPDATE propostas SET status = ?, status_em = ? WHERE id = ?', [
+      'ACEITA',
+      '2026-11-26T14:00:00.000Z',
+      'prp_1',
+    ]);
+    assert.equal(
+      db.one<{ status: string }>('SELECT status FROM propostas WHERE id = ?', ['prp_1'])?.status,
+      'ACEITA',
+    );
+
+    // Rodada nova: a versão seguinte nasce aberta e a proposta volta a rascunho.
+    db.run('UPDATE proposta_versoes SET atual = 0 WHERE id = ?', ['pvr_1']);
+    inserir(db, 'proposta_versoes', {
+      id: 'pvr_2',
+      organization_id: 'org_a',
+      proposta_id: 'prp_1',
+      numero: 2,
+      atual: 1,
+      criado_em: DEPOIS,
+      atualizado_em: DEPOIS,
+    });
+    db.run('UPDATE propostas SET status = ?, status_em = ? WHERE id = ?', [
+      'RASCUNHO',
+      '2026-11-26T15:00:00.000Z',
+      'prp_1',
+    ]);
+    db.close();
+  });
+
+  test('o estado não recua no tempo, nem muda sem dizer quando', () => {
+    const db = bancoComDuasEmpresas();
+    comProposta(db);
+    congelar(db);
+    db.run('UPDATE proposta_versoes SET enviada_em = ? WHERE id = ?', [DEPOIS, 'pvr_1']);
+    assert.throws(
+      () =>
+        db.run('UPDATE propostas SET status = ?, status_em = ? WHERE id = ?', [
+          'ENVIADA',
+          '2020-01-01T00:00:00.000Z',
+          'prp_1',
+        ]),
+      /status_em posterior/i,
+    );
+    assert.throws(
+      () => db.run("UPDATE propostas SET status = 'ENVIADA' WHERE id = 'prp_1'"),
+      /status_em posterior/i,
+    );
+    db.close();
+  });
+});
+
+describe('013_propostas — autoria congelada, e o usuário ainda se apaga', () => {
+  function versaoDecidida(db: Banco): void {
+    comProposta(db);
+    congelar(db);
+    db.run(
+      'UPDATE proposta_versoes SET enviada_em = ?, enviada_por_user_id = ?,' +
+        ' enviada_por_nome = ? WHERE id = ?',
+      [DEPOIS, 'usr_flex', 'Bruno Comercial', 'pvr_1'],
+    );
+    db.run(
+      'UPDATE proposta_versoes SET decisao = ?, decidida_em = ?, decidida_por_user_id = ?,' +
+        ' decidida_por_nome = ?, auditoria_id = ? WHERE id = ?',
+      ['ACEITA', DEPOIS, 'usr_flex', 'Bruno Comercial', 'aud_1', 'pvr_1'],
+    );
+  }
+
+  test('o nome de quem enviou e decidiu, e o elo com a trilha, não se reescrevem', () => {
+    const db = bancoComDuasEmpresas();
+    versaoDecidida(db);
+    for (const coluna of ['enviada_por_nome', 'decidida_por_nome', 'auditoria_id']) {
+      assert.throws(
+        () => db.run(`UPDATE proposta_versoes SET ${coluna} = NULL WHERE id = ?`, ['pvr_1']),
+        /imutavel/i,
+        `${coluna} não devia poder ser apagada`,
+      );
+    }
+    db.close();
+  });
+
+  test('e o usuário continua podendo ser apagado, porque o id não está congelado', () => {
+    const db = bancoComDuasEmpresas();
+    versaoDecidida(db);
+    // Congelar a coluna de id barraria isto, porque ação de chave estrangeira
+    // dispara gatilho. Quem guarda a autoria contra o tempo é o nome ao lado.
+    db.run('DELETE FROM users WHERE id = ?', ['usr_flex']);
+    const v = db.one<{
+      enviada_por_user_id: string | null;
+      enviada_por_nome: string | null;
+      decidida_por_nome: string | null;
+    }>(
+      'SELECT enviada_por_user_id, enviada_por_nome, decidida_por_nome' +
+        ' FROM proposta_versoes WHERE id = ?',
+      ['pvr_1'],
+    );
+    assert.equal(v?.enviada_por_user_id, null);
+    assert.equal(v?.enviada_por_nome, 'Bruno Comercial');
+    assert.equal(v?.decidida_por_nome, 'Bruno Comercial');
+    db.close();
+  });
+});
+
+describe('013_propostas — o documento apresentado', () => {
+  const CONGELAR_COM_DOCUMENTO =
+    'UPDATE proposta_versoes SET congelada_em = ?, documento_storage_chave = ?,' +
+    ' documento_storage_adaptador = ?, documento_sha256 = ?, documento_tipo_mime = ?,' +
+    ' documento_gerado_em = ? WHERE id = ?';
+
+  test('entra no congelamento e depois é imutável', () => {
+    const db = bancoComDuasEmpresas();
+    comProposta(db);
+    db.run(CONGELAR_COM_DOCUMENTO, [
+      DEPOIS,
+      'propostas/org_a/prp_1/v1.pdf',
+      'dev',
+      'a'.repeat(64),
+      'application/pdf',
+      DEPOIS,
+      'pvr_1',
+    ]);
+    assert.throws(
+      () =>
+        db.run('UPDATE proposta_versoes SET documento_storage_chave = ? WHERE id = ?', [
+          'outro.pdf',
+          'pvr_1',
+        ]),
+      /imutavel/i,
+    );
+    db.close();
+  });
+
+  test('rascunho não tem documento apresentado', () => {
+    const db = bancoComDuasEmpresas();
+    comProposta(db);
+    assert.throws(
+      () =>
+        db.run(
+          'UPDATE proposta_versoes SET documento_storage_chave = ?,' +
+            ' documento_storage_adaptador = ?, documento_sha256 = ?,' +
+            ' documento_gerado_em = ? WHERE id = ?',
+          ['x.pdf', 'dev', 'a'.repeat(64), DEPOIS, 'pvr_1'],
+        ),
+      /CHECK constraint/i,
+    );
+    db.close();
+  });
+
+  test('a chave não é endereço nem travessia, e o pacote vem inteiro', () => {
+    const db = bancoComDuasEmpresas();
+    comProposta(db);
+    for (const chave of ['https://cdn/x.pdf', '../../etc/passwd', '   ']) {
+      assert.throws(
+        () =>
+          db.run(CONGELAR_COM_DOCUMENTO, [
+            DEPOIS,
+            chave,
+            'dev',
+            'a'.repeat(64),
+            'application/pdf',
+            DEPOIS,
+            'pvr_1',
+          ]),
+        /CHECK constraint/i,
+        chave,
+      );
+    }
+    // Hash do tamanho errado não entra.
+    assert.throws(
+      () =>
+        db.run(CONGELAR_COM_DOCUMENTO, [
+          DEPOIS,
+          'ok.pdf',
+          'dev',
+          'curto',
+          'application/pdf',
+          DEPOIS,
+          'pvr_1',
+        ]),
+      /CHECK constraint/i,
+    );
+    // Chave sem hash é arquivo sem prova de integridade.
+    assert.throws(
+      () =>
+        db.run(
+          'UPDATE proposta_versoes SET congelada_em = ?, documento_storage_chave = ?,' +
+            ' documento_storage_adaptador = ?, documento_gerado_em = ? WHERE id = ?',
+          [DEPOIS, 'ok.pdf', 'dev', DEPOIS, 'pvr_1'],
+        ),
+      /CHECK constraint/i,
+    );
+    db.close();
+  });
+});
+
+describe('013_propostas — a soma não escapa para ponto flutuante', () => {
+  test('quantidade tem teto, e o produto também', () => {
+    const db = bancoComDuasEmpresas();
+    comProposta(db);
+    assert.ok(
+      SQL.includes(String(QUANTIDADE_ITEM_MAXIMA)),
+      'o CHECK da migração e QUANTIDADE_ITEM_MAXIMA precisam ser o mesmo número',
+    );
+    assert.throws(
+      () => comItem(db, 'pit_q', { quantidade: QUANTIDADE_ITEM_MAXIMA + 1 }),
+      /CHECK constraint/i,
+    );
+    // Produto acima do teto da linha: cada fator cabe, o produto não.
+    assert.throws(
+      () =>
+        comItem(db, 'pit_p', {
+          quantidade: 1000,
+          valor_unitario_centavos: VALOR_ITEM_MAXIMO_CENTAVOS,
+        }),
+      /CHECK constraint/i,
+    );
+    db.close();
+  });
+
+  test('a soma do pior caso que o banco aceita continua inteira', () => {
+    const db = bancoComDuasEmpresas();
+    comProposta(db);
+    // Cem linhas no teto exato do produto. Sem o teto, a soma estouraria
+    // int64 e o SQLite devolveria 'real' em silêncio.
+    for (let i = 0; i < 100; i++) {
+      comItem(db, `pit_${i}`, {
+        quantidade: 1,
+        valor_unitario_centavos: VALOR_ITEM_MAXIMO_CENTAVOS,
+        ordem: i,
+      });
+    }
+    const linha = db.one<{ total: number; tipo: string }>(
+      'SELECT SUM(quantidade * valor_unitario_centavos) AS total,' +
+        ' typeof(SUM(quantidade * valor_unitario_centavos)) AS tipo' +
+        ' FROM proposta_itens WHERE versao_id = ?',
+      ['pvr_1'],
+    );
+    assert.equal(linha?.tipo, 'integer', 'a soma virou ponto flutuante');
+    assert.equal(linha?.total, 100 * VALOR_ITEM_MAXIMO_CENTAVOS);
+    db.close();
+  });
+});
+
+describe('013_propostas — validade é data de calendário', () => {
+  test('mês 13 e 31 de fevereiro não entram; 29/02 de ano bissexto entra', () => {
+    const db = bancoComDuasEmpresas();
+    comProposta(db);
+    for (const valor of ['2026-13-45', '2026-02-31', '2026-00-10', '2026-04-31']) {
+      assert.throws(
+        () => db.run('UPDATE proposta_versoes SET valida_ate = ? WHERE id = ?', [valor, 'pvr_1']),
+        /CHECK constraint/i,
+        `${valor} não é dia que existe`,
+      );
+    }
+    db.run('UPDATE proposta_versoes SET valida_ate = ? WHERE id = ?', ['2024-02-29', 'pvr_1']);
+    db.close();
+  });
+});
+
+describe('013_propostas — os índices que o cascade usa', () => {
+  test('cada tabela tem índice não parcial na ordem exata da chave que a aponta', () => {
+    const db = bancoComDuasEmpresas();
+    const esperados = [
+      // Lição de 012: o cascade precisa achar também a linha já excluída
+      // logicamente, então o índice da chave não pode ter WHERE. E a ordem das
+      // colunas é a da chave filha, senão o SQLite cai no índice de
+      // organization_id e apagar uma proposta varre a empresa inteira.
+      ['propostas', '(organization_id)'],
+      ['proposta_versoes', '(proposta_id, organization_id)'],
+      ['proposta_itens', '(versao_id, proposta_id, organization_id)'],
+    ] as const;
+    for (const [tabela, chave] of esperados) {
+      const indices = db.query<{ name: string; sql: string }>(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL",
+        [tabela],
+      );
+      assert.ok(
+        indices.some((i) => i.sql.includes(chave) && !/\bWHERE\b/i.test(i.sql)),
+        `${tabela} precisa de índice SEM WHERE em ${chave} para o ON DELETE CASCADE`,
+      );
+    }
+    db.close();
+  });
+});
+
+describe('013_propostas — as seis listas são as mesmas, nas duas direções', () => {
+  const CASOS = [
+    ['status IN', STATUS_PROPOSTA],
+    ['categoria IN', CATEGORIAS_ITEM_PROPOSTA],
+    ['recorrencia IN', RECORRENCIAS_ITEM_PROPOSTA],
+    ['pagamento_periodicidade IN', PERIODICIDADES_PAGAMENTO],
+    ['reajuste_indice IN', INDICES_REAJUSTE],
+    ['decisao IS NULL OR decisao IN', DECISOES_VERSAO_PROPOSTA],
+  ] as const;
+
+  for (const [marca, lista] of CASOS) {
+    test(`a lista de ${marca} bate com o módulo de domínio`, () => {
+      // Procura o CHECK de verdade, e não a ocorrência do valor em qualquer
+      // lugar do arquivo: `SQL.includes("'IPCA'")` passava com o valor só em
+      // comentário, e provava apenas TypeScript ⊆ SQL.
+      // O `CHECK` pode quebrar linha entre `IN` e a lista, então a busca é
+      // pela marca e depois pelo primeiro parêntese que vem dela.
+      const i = SQL.indexOf(`CHECK (${marca}`);
+      assert.ok(i >= 0, `CHECK de ${marca} não encontrado`);
+      const abre = SQL.indexOf('(', i + `CHECK (${marca}`.length);
+      const trecho = SQL.slice(abre, SQL.indexOf(')', abre));
+      const noBanco = [...trecho.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]);
+      assert.deepEqual(noBanco, [...lista], 'o CHECK e o módulo divergiram, nesta ordem');
+    });
+  }
+});
+
+describe('013_propostas — os dois guardas que as mutações mostraram sem teste', () => {
+  test('o teto de quantidade vale sozinho, com o produto abaixo do teto da linha', () => {
+    const db = bancoComDuasEmpresas();
+    comProposta(db);
+    // Separar os dois tetos importa: com valor unitário alto, o produto
+    // estourava primeiro e o teste passava sem nunca cobrar `quantidade`.
+    // Aqui o produto é 1.000.001 centavos — cabe folgado —, e o que recusa é
+    // o teto do fator.
+    assert.throws(
+      () =>
+        comItem(db, 'pit_qt', {
+          quantidade: QUANTIDADE_ITEM_MAXIMA + 1,
+          valor_unitario_centavos: 1,
+        }),
+      /CHECK constraint/i,
+    );
+    comItem(db, 'pit_qt_ok', {
+      quantidade: QUANTIDADE_ITEM_MAXIMA,
+      valor_unitario_centavos: 1,
+    });
+    db.close();
+  });
+
+  test('versão aberta e sem item não muda de proposta nem de empresa', () => {
+    const db = bancoComDuasEmpresas();
+    comProposta(db);
+    // A proposta da empresa B, destino do desvio.
+    inserir(db, 'propostas', {
+      id: 'prp_b',
+      organization_id: 'org_b',
+      lead_id: 'led_b',
+      codigo: 'PROP-2026-0777',
+      titulo: 'Proposta da empresa B',
+      status: 'RASCUNHO',
+      status_em: AGORA,
+      criado_em: AGORA,
+      atualizado_em: AGORA,
+    });
+    // A FK composta recusa o par incoerente, e com item a `NO ACTION` recusa
+    // o movimento — mas versão aberta e vazia passava inteira para a outra
+    // empresa, levando escopo, observações e nota interna escritos para a
+    // primeira. Quem barra é `trg_proposta_versoes_vinculo_imutavel`.
+    assert.throws(
+      () =>
+        db.run(
+          'UPDATE proposta_versoes SET proposta_id = ?, organization_id = ? WHERE id = ?',
+          ['prp_b', 'org_b', 'pvr_1'],
+        ),
+      /nao muda de proposta nem de empresa/i,
+    );
+    assert.equal(
+      db.one<{ organization_id: string }>(
+        'SELECT organization_id FROM proposta_versoes WHERE id = ?',
+        ['pvr_1'],
+      )?.organization_id,
+      'org_a',
+    );
+    db.close();
+  });
+
+  test('item aberto também não muda de proposta nem de empresa', () => {
+    const db = bancoComDuasEmpresas();
+    comProposta(db);
+    comItem(db, 'pit_1');
+    assert.throws(
+      () =>
+        db.run('UPDATE proposta_itens SET proposta_id = ?, organization_id = ? WHERE id = ?', [
+          'prp_b',
+          'org_b',
+          'pit_1',
+        ]),
+      /nao muda de proposta nem de empresa/i,
+    );
     db.close();
   });
 });
