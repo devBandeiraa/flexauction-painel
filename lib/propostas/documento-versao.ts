@@ -50,6 +50,13 @@ import {
 } from '../dominio/proposta.ts';
 import type { ItemMontado, TotaisDaVersao, VersaoBruta } from './montagem.ts';
 
+/**
+ * Separador das partes da impressão digital. Caractere de controle, que não
+ * aparece em texto digitado: sem ele, escopo "AB" com observação "C" teria a
+ * mesma impressão de "A" com "BC".
+ */
+const SEPARADOR = '\u001f';
+
 /** O tipo do instantâneo. Combina com a extensão que a chave recebe. */
 export const TIPO_MIME_DOCUMENTO_PROPOSTA = 'text/html';
 
@@ -104,16 +111,29 @@ function paragrafos(valor: string | null): string {
  * para recusar o congelamento em vez de gravar um arquivo que não corresponde
  * às colunas — a evidência errada é pior que evidência nenhuma.
  *
- * Entram os campos que o documento mostra. `atualizado_em` não entra: ele muda
- * por escrita que não altera nada do conteúdo.
+ * Entram **todos** os campos que o documento mostra, inclusive os do
+ * cabeçalho: número, título e identidade da empresa. O título é alterável por
+ * `atualizarProposta` sem tocar `status_em`, e o nome da empresa vem de outra
+ * tabela — deixá-los de fora produzia exatamente o que a conferência existe
+ * para impedir: documento imutável discordando do registro sobre qual proposta
+ * ele é. `atualizado_em` não entra: ele muda por escrita que não altera nada
+ * do conteúdo.
  */
 export function impressaoDaMontagem(dados: {
+  codigo: string;
+  titulo: string;
+  empresaNome: string;
+  empresaCnpj: string | null;
   versao: VersaoBruta;
   itens: readonly ItemMontado[];
   totais: TotaisDaVersao;
 }): string {
   const { versao, itens, totais } = dados;
   const partes = [
+    dados.codigo,
+    dados.titulo,
+    dados.empresaNome,
+    dados.empresaCnpj,
     versao.id,
     versao.numero,
     versao.prazo_meses,
@@ -140,10 +160,12 @@ export function impressaoDaMontagem(dados: {
         i.quantidade,
         i.valorUnitarioCentavos,
         i.ordem,
-      ].join(''),
+      ].join(SEPARADOR),
     ),
   ];
-  return createHash('sha256').update(partes.map((p) => String(p ?? '')).join('')).digest('hex');
+  return createHash('sha256')
+    .update(partes.map((parte) => String(parte ?? '')).join(SEPARADOR))
+    .digest('hex');
 }
 
 function linhaDeItem(item: ItemMontado): string {

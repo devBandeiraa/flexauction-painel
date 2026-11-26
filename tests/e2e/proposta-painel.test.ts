@@ -1144,8 +1144,11 @@ describe('ciclo da proposta pela tela', () => {
       congelada_em: string | null;
       enviada_por_user_id: string | null;
       enviada_por_nome: string | null;
+      documento_storage_chave: string | null;
+      documento_sha256: string | null;
     }>(
-      `SELECT p.status, v.congelada_em, v.enviada_por_user_id, v.enviada_por_nome
+      `SELECT p.status, v.congelada_em, v.enviada_por_user_id, v.enviada_por_nome,
+              v.documento_storage_chave, v.documento_sha256
          FROM propostas p
          JOIN proposta_versoes v ON v.proposta_id = p.id AND v.atual = 1
         WHERE p.id = ?`,
@@ -1155,6 +1158,11 @@ describe('ciclo da proposta pela tela', () => {
     assert.ok(linha!.congelada_em);
     assert.equal(linha!.enviada_por_user_id, alvo.op.userId);
     assert.ok(linha!.enviada_por_nome);
+    // O documento da versão apresentada (3.12b) também pelo caminho de
+    // verdade: aqui quem monta a porta de armazenamento é o contexto real da
+    // ação de servidor, e não o teste.
+    assert.ok(linha!.documento_storage_chave?.includes('/propostas/'));
+    assert.equal(linha!.documento_sha256?.length, 64);
 
     // Enviar não muda a etapa do cadastro nem o estado da empresa.
     const lead = db.one<{ status: string }>('SELECT status FROM leads WHERE id = ?', [alvo.leadId]);

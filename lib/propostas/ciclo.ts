@@ -176,10 +176,12 @@ export type ContextoCiclo = ContextoMontagem & { armazenamento?: PortaArmazename
 /**
  * Quem é a empresa, para o cabeçalho do documento.
  *
- * Nome pelo cadastro da organização (fantasia, com a razão social como
- * reserva); CNPJ pelo cadastro de origem, que é onde ele está. Empresa
- * excluída com proposta viva diz o que houve, como a tela já faz — o documento
- * não pode deixar de ser gerado por causa de um cadastro apagado depois.
+ * **Razão social**, que é como o contratante se identifica num documento
+ * comercial; o nome fantasia entra ao lado quando existe e difere. O CNPJ sai
+ * do cadastro de origem e, na falta dele — proposta de renovação nasce sem
+ * lead —, da própria organização. Empresa excluída com proposta viva diz o que
+ * houve, como a tela já faz: o documento não pode deixar de ser gerado por
+ * causa de um cadastro apagado depois.
  *
  * Só estes dois campos. Nada do representante: CPF e documento pessoal não têm
  * papel nenhum no que este arquivo prova.
@@ -189,8 +191,8 @@ function identidadeDaEmpresa(
   orgId: string,
   leadId: string | null,
 ): { empresaNome: string; empresaCnpj: string | null } {
-  const empresa = db.one<{ nome: string }>(
-    `SELECT COALESCE(NULLIF(nome_fantasia, ''), razao_social) AS nome
+  const empresa = db.one<{ razao_social: string; nome_fantasia: string | null; cnpj: string | null }>(
+    `SELECT razao_social, nome_fantasia, cnpj
        FROM organizations WHERE id = ? AND excluido_em IS NULL`,
     [orgId],
   );
@@ -200,10 +202,14 @@ function identidadeDaEmpresa(
         [leadId, orgId],
       )
     : null;
-  return {
-    empresaNome: empresa?.nome ?? 'Empresa sem cadastro ativo',
-    empresaCnpj: lead?.cnpj ?? null,
-  };
+  const fantasia = empresa?.nome_fantasia?.trim();
+  const razao = empresa?.razao_social?.trim();
+  const nome = razao
+    ? fantasia && fantasia !== razao
+      ? `${razao} (${fantasia})`
+      : razao
+    : 'Empresa sem cadastro ativo';
+  return { empresaNome: nome, empresaCnpj: lead?.cnpj ?? empresa?.cnpj ?? null };
 }
 
 /**
@@ -269,12 +275,18 @@ export async function enviarProposta(
   const agora = instanteDoAto(previa.proposta.status_em, relogio);
   const iso = agora.toISOString();
 
-  const impressao = impressaoDaMontagem({ ...previa, versao: versaoPrevia });
+  // O cabeçalho do documento entra na impressão digital junto com as
+  // condições: o título é alterável sem tocar `status_em`, e a identidade da
+  // empresa vem de outras tabelas.
+  const cabecalho = {
+    codigo: previa.proposta.codigo,
+    titulo: previa.proposta.titulo,
+    ...identidadeDaEmpresa(db, organizacao, previa.proposta.lead_id),
+  };
+  const impressao = impressaoDaMontagem({ ...cabecalho, ...previa, versao: versaoPrevia });
   const documento = documentoDaVersao(
     {
-      codigo: previa.proposta.codigo,
-      titulo: previa.proposta.titulo,
-      ...identidadeDaEmpresa(db, organizacao, previa.proposta.lead_id),
+      ...cabecalho,
       versao: versaoPrevia,
       itens: previa.itens,
       totais: previa.totais,
@@ -288,6 +300,7 @@ export async function enviarProposta(
     propostaId: previa.proposta.id,
     numero: versaoPrevia.numero,
     tipoMime: documento.tipoMime,
+    sha256: documento.sha256,
   });
   const armazenamento = contexto.armazenamento ?? portaArmazenamento();
   const gravado = await armazenamento.gravar({
@@ -323,7 +336,16 @@ export async function enviarProposta(
     if (
       versao.id !== versaoPrevia.id ||
       proposta.status_em !== previa.proposta.status_em ||
-      impressaoDaMontagem({ ...montagem, versao }) !== impressao
+      impressaoDaMontagem({
+        // Tudo relido dentro da transação, inclusive a identidade da empresa:
+        // ela mora em outras tabelas, e sem reler a conferência não a
+        // alcançaria.
+        ...identidadeDaEmpresa(db, organizacao, proposta.lead_id),
+        codigo: proposta.codigo,
+        titulo: proposta.titulo,
+        ...montagem,
+        versao,
+      }) !== impressao
     ) {
       return { ok: false, motivo: 'montagem_mudou' };
     }
@@ -357,10 +379,10 @@ export async function enviarProposta(
           // Que o documento existe, e o bastante para reconhecê-lo numa
           // leitura da trilha. Dois nomes ficam de fora de propósito: a
           // **chave** do objeto, porque `chave` é redigida pelo filtro de
-          // segredos, e o **hash inteiro**, porque hexadecimal longo também é
-          // (o filtro não sabe distinguir hash de token). O valor completo
-          // está na coluna e no par de valores da alteração, que não passa
-          // pela redação de valor.
+          // segredos — ela vive só na coluna —, e o **hash inteiro**, porque
+          // hexadecimal longo também é redigido (o filtro não distingue hash
+          // de token). O hash completo está na coluna e no par de valores da
+          // alteração, logo abaixo, que não passa pela redação de valor.
           documentoSha256Inicio: documento.sha256.slice(0, 12),
           documentoTipo: documento.tipoMime,
         },
@@ -440,9 +462,25 @@ export async function enviarProposta(
           congelada_em: versao.congelada_em,
           enviada_em: versao.enviada_em,
           documento_sha256: null,
+          documento_storage_adaptador: null,
+          documento_gerado_em: null,
         },
-        depois: { congelada_em: iso, enviada_em: iso, documento_sha256: documento.sha256 },
-        campos: ['congelada_em', 'enviada_em', 'documento_sha256'],
+        depois: {
+          congelada_em: iso,
+          enviada_em: iso,
+          documento_sha256: documento.sha256,
+          // Adaptador e instante entram porque é deles que uma investigação de
+          // retenção precisa, e nenhum dos dois é redigido por nome.
+          documento_storage_adaptador: gravado.adaptador,
+          documento_gerado_em: documento.geradoEm,
+        },
+        campos: [
+          'congelada_em',
+          'enviada_em',
+          'documento_sha256',
+          'documento_storage_adaptador',
+          'documento_gerado_em',
+        ],
       },
       agora,
     );

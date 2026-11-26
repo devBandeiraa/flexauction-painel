@@ -160,23 +160,42 @@ export function chaveDaVersao(entrada: {
  * ids opacos, extensão derivada do MIME, e a mesma validação. O que muda em
  * relação ao dossiê é o prefixo — `propostas/` e não `documentos/` —, para que
  * uma retenção futura possa tratar os dois conjuntos por caminho.
+ *
+ * **E o hash entra no nome do arquivo**, o que `chaveDaVersao` não faz. A
+ * razão é a ordem de escrita do envio: o objeto é gravado **antes** da
+ * transação que congela, e duas tentativas simultâneas da mesma versão — dois
+ * cliques, duas abas — chegariam à mesma chave. A que perdesse a corrida
+ * sobrescreveria, depois do congelamento, o arquivo que a vencedora acabou de
+ * registrar: a coluna `documento_sha256` passaria a resumir bytes que não
+ * estão mais lá, e o gatilho de imutabilidade impede corrigir. Com o hash no
+ * nome, cada tentativa escreve o próprio objeto e a perdedora deixa só um
+ * órfão.
+ *
+ * O `organizationId` é minusculizado, e isso só é seguro porque `novoId`
+ * gera hexadecimal minúsculo: ids que diferissem apenas na caixa
+ * compartilhariam prefixo.
  */
 export function chaveDaVersaoDeProposta(entrada: {
   organizationId: string;
   propostaId: string;
   numero: number;
   tipoMime: string;
+  /** sha256 do conteúdo. Entra no nome para que a chave não se repita. */
+  sha256: string;
 }): string {
-  const { organizationId, propostaId, numero, tipoMime } = entrada;
+  const { organizationId, propostaId, numero, tipoMime, sha256 } = entrada;
   if (!Number.isInteger(numero) || numero < 1) {
     throw new ChaveInvalidaError(String(numero), 'número de versão inválido');
+  }
+  if (!/^[0-9a-f]{64}$/.test(sha256)) {
+    throw new ChaveInvalidaError(sha256, 'sha256 inválido');
   }
   const chave = [
     'organizacoes',
     organizationId.toLowerCase(),
     'propostas',
     propostaId.toLowerCase(),
-    `v${numero}.${extensaoDoMime(tipoMime)}`,
+    `v${numero}-${sha256.slice(0, 16)}.${extensaoDoMime(tipoMime)}`,
   ].join('/');
   validarChave(chave);
   return chave;

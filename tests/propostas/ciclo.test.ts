@@ -22,7 +22,11 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { criarArmazenamentoLocal } from '../../lib/integracoes/armazenamento/index.ts';
+import {
+  chaveDaVersaoDeProposta,
+  criarArmazenamentoLocal,
+} from '../../lib/integracoes/armazenamento/index.ts';
+import { documentoDaVersao } from '../../lib/propostas/documento-versao.ts';
 import { cenarioDuasEmpresas, ctxComPapel, T0, type Cenario } from '../ajuda/cenario.ts';
 import {
   abrirVersaoNova,
@@ -33,6 +37,7 @@ import {
 } from '../../lib/propostas/ciclo.ts';
 import {
   adicionarItem,
+  atualizarProposta,
   criarProposta,
   definirCondicoes,
   montagemDaProposta,
@@ -990,9 +995,14 @@ describe('documento da versão apresentada', () => {
     assert.equal(r.ok, true, JSON.stringify(r));
 
     const linha = documentoDaLinha(c, versaoId);
+    // A chave carrega o início do hash: duas tentativas da mesma versão não
+    // disputam o mesmo nome de arquivo (achado 1 da revisão da 3.12b).
     assert.equal(
       linha?.documento_storage_chave,
-      `organizacoes/org_a/propostas/${propostaId.toLowerCase()}/v1.html`,
+      `organizacoes/org_a/propostas/${propostaId.toLowerCase()}/v1-${linha?.documento_sha256?.slice(
+        0,
+        16,
+      )}.html`,
     );
     assert.equal(linha?.documento_storage_adaptador, 'local');
     assert.equal(linha?.documento_tipo_mime, 'text/html');
@@ -1085,9 +1095,10 @@ describe('documento da versão apresentada', () => {
     assert.equal(envio.ok, true, JSON.stringify(envio));
 
     const segundo = documentoDaLinha(c, segundaId);
-    assert.equal(
-      segundo?.documento_storage_chave,
-      `organizacoes/org_a/propostas/${propostaId.toLowerCase()}/v2.html`,
+    assert.ok(
+      segundo?.documento_storage_chave?.startsWith(
+        `organizacoes/org_a/propostas/${propostaId.toLowerCase()}/v2-`,
+      ),
     );
     // A da versão 1 ficou intacta: o histórico guarda o que cada rodada
     // apresentou, e não só a última.
@@ -1182,6 +1193,226 @@ describe('documento da versão apresentada', () => {
     // E o valor completo está no par, que é a evidência que a seção 8 cobra.
     assert.equal(porCampo.get('documento_sha256')?.valor_novo, sha);
     assert.equal(sha?.length, 64);
+    c.db.close();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A janela entre renderizar e congelar (D-222), caso a caso
+// ---------------------------------------------------------------------------
+
+describe('a janela entre o documento e o congelamento', () => {
+  /**
+   * Um armazenamento que executa `interferir` durante a gravação.
+   *
+   * É a encenação fiel da janela: a porta é assíncrona e a transação é
+   * síncrona, então o que acontecer aqui acontece depois de o documento estar
+   * renderizado e antes de a versão congelar.
+   */
+  const intrometido = (interferir: () => void) => ({
+    ...armazenamento,
+    async gravar(arquivo: Parameters<typeof armazenamento.gravar>[0]) {
+      interferir();
+      return armazenamento.gravar(arquivo);
+    },
+  });
+
+  const enviarCom = (c: Cenario, propostaId: string, interferir: () => void) =>
+    enviarProposta(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId },
+      { ...em(MAIS_TARDE), armazenamento: intrometido(interferir) },
+    );
+
+  const congelada = (c: Cenario, versaoId: string) =>
+    c.db.one<{ congelada_em: string | null }>(
+      'SELECT congelada_em FROM proposta_versoes WHERE id = ?',
+      [versaoId],
+    )?.congelada_em;
+
+  test('condição alterada na janela recusa o envio', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = propostaPronta(c);
+
+    const r = await enviarCom(c, propostaId, () => {
+      const alterada = definirCondicoes(
+        c.db,
+        c.ctxFlex,
+        { organizacao: 'org_a', propostaId, escopo: 'Escopo trocado durante a gravação' },
+        em(DEPOIS),
+      );
+      assert.equal(alterada.ok, true, JSON.stringify(alterada));
+    });
+
+    assert.deepEqual(r, { ok: false, motivo: 'montagem_mudou' });
+    assert.equal(congelada(c, versaoId), null);
+    c.db.close();
+  });
+
+  test('título alterado na janela recusa o envio', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = propostaPronta(c);
+
+    // O título entra no cabeçalho do documento e `atualizarProposta` não toca
+    // `status_em`: sem o cabeçalho na impressão digital, a versão congelaria
+    // com um documento imutável que diz outro nome.
+    const r = await enviarCom(c, propostaId, () => {
+      const alterada = atualizarProposta(
+        c.db,
+        c.ctxFlex,
+        { organizacao: 'org_a', propostaId, titulo: 'Outro título, trocado na janela' },
+        em(DEPOIS),
+      );
+      assert.equal(alterada.ok, true, JSON.stringify(alterada));
+    });
+
+    assert.deepEqual(r, { ok: false, motivo: 'montagem_mudou' });
+    assert.equal(congelada(c, versaoId), null);
+    c.db.close();
+  });
+
+  test('o nome da empresa alterado na janela recusa o envio', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = propostaPronta(c);
+
+    const r = await enviarCom(c, propostaId, () => {
+      c.db.run("UPDATE organizations SET razao_social = 'Outra Razão Social Ltda' WHERE id = ?", [
+        'org_a',
+      ]);
+    });
+
+    assert.deepEqual(r, { ok: false, motivo: 'montagem_mudou' });
+    assert.equal(congelada(c, versaoId), null);
+    c.db.close();
+  });
+
+  test('dois envios simultâneos não sobrescrevem o documento do vencedor', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = propostaPronta(c);
+
+    // O documento da tentativa **vencedora**, gerado e gravado pelos mesmos
+    // caminhos do envio, com outro instante — o que basta para o conteúdo, e
+    // portanto o hash, diferirem.
+    const montagem = montagemDaProposta(c.db, c.ctxFlex, propostaId, 'org_a', MAIS_TARDE)!;
+    const vencedor = documentoDaVersao(
+      {
+        codigo: montagem.proposta.codigo,
+        titulo: montagem.proposta.titulo,
+        empresaNome: 'Alfa Leilões e Gestão Patrimonial Ltda',
+        empresaCnpj: '11111111000191',
+        versao: montagem.versao!,
+        itens: montagem.itens,
+        totais: montagem.totais,
+        apresentadaPor: 'Outra pessoa',
+      },
+      OUTRO_DIA,
+    );
+    const chaveVencedora = chaveDaVersaoDeProposta({
+      organizationId: 'org_a',
+      propostaId,
+      numero: 1,
+      tipoMime: vencedor.tipoMime,
+      sha256: vencedor.sha256,
+    });
+    await armazenamento.gravar({
+      chave: chaveVencedora,
+      conteudo: vencedor.conteudo,
+      tipoMime: vencedor.tipoMime,
+    });
+
+    // A tentativa perdedora é a que está gravando quando a vencedora congela:
+    // o `await` da porta é exatamente a janela em que isso cabe.
+    let chavePerdedora = '';
+    const r = await enviarProposta(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId },
+      {
+        ...em(MAIS_TARDE),
+        armazenamento: {
+          ...armazenamento,
+          async gravar(arquivo: Parameters<typeof armazenamento.gravar>[0]) {
+            chavePerdedora = arquivo.chave;
+            c.db.run(
+              `UPDATE proposta_versoes
+                  SET congelada_em = ?, enviada_em = ?, enviada_por_nome = 'Outra pessoa',
+                      documento_storage_chave = ?, documento_storage_adaptador = 'local',
+                      documento_sha256 = ?, documento_tipo_mime = ?,
+                      documento_gerado_em = ?, atualizado_em = ?
+                WHERE id = ?`,
+              [
+                OUTRO_DIA.toISOString(),
+                OUTRO_DIA.toISOString(),
+                chaveVencedora,
+                vencedor.sha256,
+                vencedor.tipoMime,
+                vencedor.geradoEm,
+                OUTRO_DIA.toISOString(),
+                versaoId,
+              ],
+            );
+            return armazenamento.gravar(arquivo);
+          },
+        },
+      },
+    );
+
+    assert.deepEqual(r, { ok: false, motivo: 'versao_congelada' });
+    // O que a perdedora gravou foi para outro nome, e o objeto que a coluna
+    // imutável resume continua sendo o da vencedora, byte por byte. Com a
+    // chave sem hash, a perdedora pousaria em cima dele e a coluna passaria a
+    // provar um arquivo que não existe mais — sem correção possível.
+    assert.notEqual(chavePerdedora, chaveVencedora);
+    const guardado = await armazenamento.ler(chaveVencedora);
+    assert.equal(
+      createHash('sha256').update(guardado.conteudo).digest('hex'),
+      vencedor.sha256,
+    );
+  });
+
+  test('texto livre de item também sai escapado no documento', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = propostaPronta(c);
+
+    const item = adicionarItem(
+      c.db,
+      c.ctxFlex,
+      {
+        organizacao: 'org_a',
+        propostaId,
+        categoria: 'SERVICO',
+        recorrencia: 'UNICA',
+        descricao: '"><img src=x onerror=alert(1)>',
+        detalhe: "Detalhe com 'aspas' & sinal <b>",
+        valorUnitarioCentavos: 50_000,
+      },
+      em(DEPOIS),
+    );
+    assert.equal(item.ok, true, JSON.stringify(item));
+
+    const r = await enviarProposta(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId },
+      em(MAIS_TARDE),
+    );
+    assert.equal(r.ok, true, JSON.stringify(r));
+
+    const chave = c.db.one<{ documento_storage_chave: string }>(
+      'SELECT documento_storage_chave FROM proposta_versoes WHERE id = ?',
+      [versaoId],
+    )!.documento_storage_chave;
+    const html = new TextDecoder().decode((await armazenamento.ler(chave)).conteudo);
+    assert.equal(html.includes('<img src=x'), false);
+    assert.equal(html.includes('<b>'), false);
+    assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
+    assert.ok(html.includes('&#39;aspas&#39;'));
     c.db.close();
   });
 });
