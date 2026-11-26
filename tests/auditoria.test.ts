@@ -165,6 +165,49 @@ describe('auditoria', () => {
     c.db.close();
   });
 
+  test('alteração depois do caractere 2.000 de um campo longo ainda gera trilha', () => {
+    const c = cenarioDuasEmpresas();
+    // O cenário real: a cláusula de escopo de uma proposta (limite de 10.000
+    // caracteres) editada no meio do texto. Os dois valores truncados em 2.000
+    // são idênticos — se a comparação usar o truncado, a alteração vai para o
+    // banco sem autor, sem data e sem par de valores, contra a seção 8.
+    const base = 'a'.repeat(3000);
+    const alterado = `${base.slice(0, 2500)}rescisão sem multa${base.slice(2500)}`;
+
+    const ids = registrarAlteracao(c.db, {
+      ator: ATOR_SISTEMA,
+      origem: ORIGEM_SISTEMA,
+      acao: 'teste.escopo',
+      entidade: 'teste',
+      entidadeId: 't1',
+      antes: { escopo: base },
+      depois: { escopo: alterado },
+    });
+    assert.equal(ids.length, 1, 'a alteração tem de deixar exatamente uma linha');
+
+    // E a linha gravada continua truncada: a correção separa "mudou?" de
+    // "quanto cabe na coluna", sem desfazer a segunda.
+    const linha = c.db.one<LinhaAuditoria>('SELECT * FROM audit_log WHERE id = ?', [ids[0] ?? '']);
+    assert.match(String(linha?.valor_novo), /\[truncado\]$/);
+    c.db.close();
+  });
+
+  test('campo longo que não mudou continua sem gerar linha', () => {
+    const c = cenarioDuasEmpresas();
+    const mesmo = 'b'.repeat(5000);
+    const ids = registrarAlteracao(c.db, {
+      ator: ATOR_SISTEMA,
+      origem: ORIGEM_SISTEMA,
+      acao: 'teste.escopo',
+      entidade: 'teste',
+      entidadeId: 't2',
+      antes: { escopo: mesmo },
+      depois: { escopo: mesmo },
+    });
+    assert.deepEqual(ids, [], 'trilha cheia de "mudou de X para X" esconde o que importa');
+    c.db.close();
+  });
+
   test('objeto vira JSON e número vira texto, sem perder o valor', () => {
     const c = cenarioDuasEmpresas();
     const id = registrarEvento(c.db, {

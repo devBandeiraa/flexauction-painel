@@ -63,19 +63,40 @@ export const ORIGEM_SISTEMA: Origem = { area: 'SISTEMA' };
 
 /**
  * Serializa valor para a coluna TEXT. `undefined` e `null` viram NULL; objeto
- * vira JSON; o resto vira texto. Valor longo é truncado para que um documento
- * colado em campo de texto não inche a trilha.
+ * vira JSON; o resto vira texto.
+ *
+ * **Serializar e truncar são duas coisas, e misturá-las custou uma alteração
+ * sem trilha.** Até a tarefa 3.11 havia uma função só, que serializava e
+ * truncava em 2.000 caracteres, e `registrarAlteracao` comparava o resultado
+ * dela para decidir se o campo mudou. Nenhum campo auditado passava do limite,
+ * então o defeito era teórico; a proposta trouxe `escopo` (10.000),
+ * `observacoes` (5.000) e mais dois que encostam no limite.
+ *
+ * O que acontecia: editar a cláusula de escopo no caractere 2.500 — inserir
+ * "rescisão sem multa" no meio do texto contratual — produzia dois valores
+ * truncados **idênticos**. A comparação dizia "não mudou", o `continue` pulava
+ * o campo, e a alteração ia para o banco **sem autor, sem data e sem par de
+ * valores**, contra a seção 8.
+ *
+ * Agora `serializar` devolve o texto inteiro e é ele que a comparação usa;
+ * `paraTexto` trunca, e só o que vai para a coluna passa por ele. A truncagem
+ * continua existindo pelo motivo de sempre — documento colado em campo de
+ * texto não deve inchar a trilha —, mas ela nunca mais decide se algo mudou.
  */
 const LIMITE_VALOR = 2000;
 
-function paraTexto(valor: unknown): string | null {
+function serializar(valor: unknown): string | null {
   if (valor === undefined || valor === null) return null;
-  const texto =
-    typeof valor === 'string'
-      ? valor
-      : typeof valor === 'object'
-        ? JSON.stringify(valor)
-        : String(valor);
+  return typeof valor === 'string'
+    ? valor
+    : typeof valor === 'object'
+      ? JSON.stringify(valor)
+      : String(valor);
+}
+
+function paraTexto(valor: unknown): string | null {
+  const texto = serializar(valor);
+  if (texto === null) return null;
   return texto.length > LIMITE_VALOR ? `${texto.slice(0, LIMITE_VALOR)}…[truncado]` : texto;
 }
 
@@ -157,7 +178,10 @@ export function registrarAlteracao(db: Banco, alteracao: Alteracao, agora = new 
   for (const campo of nomes) {
     const anterior = antes[campo];
     const novo = depois[campo];
-    if (paraTexto(anterior) === paraTexto(novo)) continue;
+    // `serializar`, e não `paraTexto`: comparar o valor **truncado** deixava
+    // passar sem trilha toda alteração feita depois do caractere 2.000 de um
+    // campo longo. Ver o comentário de `serializar`.
+    if (serializar(anterior) === serializar(novo)) continue;
     ids.push(
       registrarEvento(
         db,
