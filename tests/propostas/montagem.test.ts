@@ -38,7 +38,7 @@ import {
   QUANTIDADE_ITEM_MAXIMA,
   VALOR_ITEM_MAXIMO_CENTAVOS,
 } from '../../lib/dominio/proposta.ts';
-import { AcessoCruzadoError } from '../../lib/tenant/contexto.ts';
+import { AcessoCruzadoError, SemOrganizacaoError } from '../../lib/tenant/contexto.ts';
 import { PermissaoNegadaError } from '../../lib/auth/rbac.ts';
 import { eventosDaEntidade } from '../../lib/auditoria.ts';
 import { definirEscritor } from '../../lib/log.ts';
@@ -363,20 +363,33 @@ describe('identidade — título e responsável, e só eles', () => {
     c.db.close();
   });
 
-  test('o código não é editável por esta porta', () => {
+  test('código, estado e cadastro de origem não saem por esta porta', () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
     const { propostaId } = comProposta(c);
+    // O que o formulário manda além do título e do responsável é ignorado: o
+    // `as never` aqui representa requisição adulterada, que é de onde esses
+    // campos extras viriam de verdade.
     atualizarProposta(
       c.db,
       c.ctxFlex,
-      { organizacao: 'org_a', propostaId, titulo: 'Outro' } as never,
+      {
+        organizacao: 'org_a',
+        propostaId,
+        titulo: 'Outro',
+        codigo: 'PROP-2026-9999',
+        status: 'ACEITA',
+        lead_id: null,
+      } as never,
       CTX,
     );
-    const codigo = c.db.one<{ codigo: string }>('SELECT codigo FROM propostas WHERE id = ?', [
-      propostaId,
-    ])?.codigo;
-    assert.equal(codigo, 'PROP-2026-0001');
+    const linha = c.db.one<{ codigo: string; status: string; lead_id: string | null }>(
+      'SELECT codigo, status, lead_id FROM propostas WHERE id = ?',
+      [propostaId],
+    );
+    assert.equal(linha?.codigo, 'PROP-2026-0001');
+    assert.equal(linha?.status, 'RASCUNHO', 'estado é da 3.12, não desta porta');
+    assert.equal(linha?.lead_id, 'led_1');
     c.db.close();
   });
 
@@ -1134,7 +1147,16 @@ describe('isolamento — nenhuma empresa alcança a proposta da outra', () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
     const { propostaId } = comProposta(c);
-    assert.throws(() => propostaDaEquipe(c.db, c.ctxFlex, propostaId, null), /organiza/i);
+    // O tipo exato, e não `/organiza/i`: a lição da revisão da 3.10 é que
+    // matcher genérico deixa o teste passar pelo motivo errado.
+    assert.throws(
+      () => propostaDaEquipe(c.db, c.ctxFlex, propostaId, null),
+      SemOrganizacaoError,
+    );
+    assert.throws(
+      () => montagemDaProposta(c.db, c.ctxFlex, propostaId, null),
+      SemOrganizacaoError,
+    );
     c.db.close();
   });
 
