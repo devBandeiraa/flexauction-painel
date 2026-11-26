@@ -50,6 +50,13 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   // acima pela chave primária.
   organization_contatos: 'organization_id',
   organization_status_transicoes: 'organization_id',
+  // Propostas (013_propostas.sql). As três carregam o tenant, e nas duas
+  // filhas ele é exigido pelo banco por chave estrangeira composta — o que não
+  // dispensa o filtro aqui, porque a FK garante a quem a linha pertence, não
+  // que a consulta tenha perguntado pela empresa certa.
+  propostas: 'organization_id',
+  proposta_versoes: 'organization_id',
+  proposta_itens: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {

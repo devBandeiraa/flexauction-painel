@@ -1,0 +1,154 @@
+/**
+ * Vocabulário único da proposta comercial (seção 6.4).
+ *
+ * Este módulo é a **única** lista de cada conjunto fechado que
+ * `013_propostas.sql` declara em `CHECK`: os cinco estados da proposta, as
+ * categorias de item, a recorrência, a periodicidade de pagamento, o índice de
+ * reajuste e a decisão sobre a versão enviada. O teste de schema compara as
+ * duas listas, pelo mesmo motivo de D-006 — duas definições da mesma verdade
+ * esperam para divergir.
+ *
+ * O que **não** está aqui: quais transições de estado são permitidas, e o que
+ * cada estado permite fazer. Isso é a tarefa 3.12 (ciclo da proposta), e entra
+ * neste módulo quando houver código que a cumpra. Lista de valores é o que a
+ * migração precisa agora; mapa de transição sem fluxo que o use seria código
+ * sem leitor.
+ *
+ * Nenhum import de servidor aqui, como em `cliente-status.ts` e
+ * `lib/crm/estados.ts`: componente de cliente precisa destes rótulos e não
+ * pode alcançar `next/headers`, o banco nem `node:crypto` (defeito D-111).
+ *
+ * ---------------------------------------------------------------------------
+ * Dinheiro é inteiro de centavos
+ * ---------------------------------------------------------------------------
+ * `valor_unitario_centavos` é `INTEGER`, nunca `REAL`. Ponto flutuante binário
+ * não representa 0,10 exatamente, e a soma de uma proposta é o número que a
+ * empresa vai pagar todo mês: `0.1 + 0.2 !== 0.3` dentro de um total contratual
+ * é defeito que ninguém encontra a tempo. O sufixo `_centavos` está no nome da
+ * coluna de propósito, para que nenhuma leitura confunda a unidade.
+ *
+ * E **nenhum total é gravado**. O total de uma versão é a soma dos itens dela,
+ * e a versão congelada é imutável no banco — então a soma de hoje é a mesma de
+ * dois anos atrás, sem uma segunda cópia do número esperando divergir da
+ * primeira.
+ */
+
+/** Estados da proposta (seção 6.4: "registrar envio, aceite, recusa ou expiração"). */
+export const STATUS_PROPOSTA = [
+  'RASCUNHO',
+  'ENVIADA',
+  'ACEITA',
+  'RECUSADA',
+  'EXPIRADA',
+] as const;
+
+export type StatusProposta = (typeof STATUS_PROPOSTA)[number];
+
+export function eStatusProposta(valor: unknown): valor is StatusProposta {
+  return typeof valor === 'string' && (STATUS_PROPOSTA as readonly string[]).includes(valor);
+}
+
+/**
+ * Categorias de item, uma por linha da seção 6.4: "implantação, mensalidade,
+ * módulos, integrações, infraestrutura, serviços adicionais e descontos".
+ *
+ * `DESCONTO` é categoria e não sinal à parte: o item de desconto carrega valor
+ * **negativo**, e todos os outros, positivo (o `CHECK` da migração amarra os
+ * dois). Assim `SUM(quantidade * valor_unitario_centavos)` — a consulta óbvia —
+ * já é o total certo, em vez de depender de quem lê saber subtrair uma
+ * categoria.
+ */
+export const CATEGORIAS_ITEM_PROPOSTA = [
+  'IMPLANTACAO',
+  'MENSALIDADE',
+  'MODULO',
+  'INTEGRACAO',
+  'INFRAESTRUTURA',
+  'SERVICO',
+  'DESCONTO',
+] as const;
+
+export type CategoriaItemProposta = (typeof CATEGORIAS_ITEM_PROPOSTA)[number];
+
+export function eCategoriaItemProposta(valor: unknown): valor is CategoriaItemProposta {
+  return (
+    typeof valor === 'string' && (CATEGORIAS_ITEM_PROPOSTA as readonly string[]).includes(valor)
+  );
+}
+
+/**
+ * Recorrência do item, e ela **não** é derivável da categoria: um módulo pode
+ * ser cobrado uma vez ou por mês, um serviço também, e um desconto pode
+ * incidir sobre a implantação ou sobre a mensalidade. Por isso são dois
+ * campos, e é desta coluna que saem os dois totais da proposta — o de entrada
+ * e o recorrente.
+ */
+export const RECORRENCIAS_ITEM_PROPOSTA = ['UNICA', 'MENSAL'] as const;
+
+export type RecorrenciaItemProposta = (typeof RECORRENCIAS_ITEM_PROPOSTA)[number];
+
+export function eRecorrenciaItemProposta(valor: unknown): valor is RecorrenciaItemProposta {
+  return (
+    typeof valor === 'string' && (RECORRENCIAS_ITEM_PROPOSTA as readonly string[]).includes(valor)
+  );
+}
+
+/** Periodicidade da cobrança recorrente (seção 6.4: "condições de pagamento"). */
+export const PERIODICIDADES_PAGAMENTO = ['MENSAL', 'TRIMESTRAL', 'SEMESTRAL', 'ANUAL'] as const;
+
+export type PeriodicidadePagamento = (typeof PERIODICIDADES_PAGAMENTO)[number];
+
+export function ePeriodicidadePagamento(valor: unknown): valor is PeriodicidadePagamento {
+  return (
+    typeof valor === 'string' && (PERIODICIDADES_PAGAMENTO as readonly string[]).includes(valor)
+  );
+}
+
+/**
+ * Índice de reajuste (seção 6.4: "reajuste"). `NENHUM` é estado honesto de
+ * proposta sem cláusula de reajuste, e `OUTRO` exige a observação escrita —
+ * mesma ideia de `motivos_perda.exige_detalhe`.
+ */
+export const INDICES_REAJUSTE = ['NENHUM', 'IPCA', 'IGPM', 'INPC', 'OUTRO'] as const;
+
+export type IndiceReajuste = (typeof INDICES_REAJUSTE)[number];
+
+export function eIndiceReajuste(valor: unknown): valor is IndiceReajuste {
+  return typeof valor === 'string' && (INDICES_REAJUSTE as readonly string[]).includes(valor);
+}
+
+/**
+ * Decisão sobre a versão enviada (coluna `proposta_versoes.decisao`). `NULL` é
+ * "ainda sem decisão", no mesmo desenho de `documento_versoes.decisao`: o
+ * estado da proposta sai da decisão da versão atual, e não de uma segunda
+ * coluna de estado por versão.
+ */
+export const DECISOES_VERSAO_PROPOSTA = ['ACEITA', 'RECUSADA', 'EXPIRADA'] as const;
+
+export type DecisaoVersaoProposta = (typeof DECISOES_VERSAO_PROPOSTA)[number];
+
+export function eDecisaoVersaoProposta(valor: unknown): valor is DecisaoVersaoProposta {
+  return (
+    typeof valor === 'string' && (DECISOES_VERSAO_PROPOSTA as readonly string[]).includes(valor)
+  );
+}
+
+/**
+ * Dia de vencimento aceito: 1 a 28.
+ *
+ * O teto é 28 e não 31 porque fevereiro existe: vencimento 31 numa cobrança
+ * mensal é uma data que não acontece em sete meses do ano, e cada sistema a
+ * resolve de um jeito diferente. O limite fica no banco (`CHECK`) e aqui, para
+ * que a tela saiba o que oferecer.
+ */
+export const DIA_VENCIMENTO_MINIMO = 1;
+export const DIA_VENCIMENTO_MAXIMO = 28;
+
+/**
+ * Teto de sanidade por item: R$ 1.000.000.000,00 em centavos.
+ *
+ * Não é regra de negócio, é rede contra dedo escorregado e contra valor que
+ * chegou em reais onde se esperava centavos. Uma proposta de leilão não tem
+ * item de um bilhão de reais; se tiver, a conversa não é com um formulário.
+ */
+export const VALOR_ITEM_MAXIMO_CENTAVOS = 100_000_000_000;
