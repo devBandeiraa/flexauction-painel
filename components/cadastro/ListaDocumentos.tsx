@@ -8,7 +8,11 @@ import { Botao } from '@/components/ui/Botao';
 import { Campo } from '@/components/ui/Campo';
 import { Etiqueta, type TomEtiqueta } from '@/components/ui/Etiqueta';
 import { cn } from '@/lib/utils';
-import { ESTADO_DOCUMENTOS_INICIAL, type EstadoDocumentos } from '@/lib/cadastro/estados';
+import {
+  ESTADO_DOCUMENTOS_INICIAL,
+  MENSAGEM_ENVIO_SEM_RESPOSTA,
+  type EstadoDocumentos,
+} from '@/lib/cadastro/estados';
 import type {
   DossieNaTela,
   GrupoDocumento,
@@ -349,12 +353,10 @@ function LinhaDocumento({
         roteador.refresh();
       }
     } catch {
-      setEstado({
-        chaveTipo: grupo.chave,
-        erro:
-          'Não foi possível enviar o arquivo. Verifique a conexão e tente de novo; se o nome do ' +
-          'arquivo for muito longo, renomeie-o antes.',
-      });
+      // Falha de transporte: o servidor não viu a requisição, então não há
+      // resposta de ação para desenhar. O texto mora em `estados.ts`, junto
+      // com a medição que achou a causa.
+      setEstado({ chaveTipo: grupo.chave, erro: MENSAGEM_ENVIO_SEM_RESPOSTA });
     } finally {
       setEnviando(false);
     }

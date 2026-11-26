@@ -68,6 +68,27 @@ export type EstadoDocumentos = {
 
 export const ESTADO_DOCUMENTOS_INICIAL: EstadoDocumentos = {};
 
+/**
+ * Mensagem de quando a requisição do envio não chega ao servidor.
+ *
+ * Mora aqui, e não solta dentro do componente, porque o texto é a única coisa
+ * que a pessoa recebe de uma falha que o servidor nunca vê: ele não registra
+ * nada, e não há resposta de ação para contar a história.
+ *
+ * A causa foi medida no navegador (tarefa 2.21) e não é o nome do arquivo. No
+ * Windows, caminho de arquivo acima de 260 caracteres (o MAX_PATH) não pode ser
+ * aberto pelo navegador: a requisição morre no transporte, com erro de rede,
+ * antes de sair da máquina. A medição isolou as duas variáveis: o mesmo nome de
+ * 176 caracteres passa em caminho de 258 e falha em caminho de 278, e um nome
+ * de 9 caracteres falha igual quando o caminho tem 280. Conexão caindo no meio
+ * de um arquivo grande dá nesta mesma tela, então o texto cobre as duas causas
+ * e diz o que fazer em cada uma.
+ */
+export const MENSAGEM_ENVIO_SEM_RESPOSTA =
+  'O envio não chegou ao servidor. Costuma ser a conexão caindo no meio do envio, ou a pasta ' +
+  'onde o arquivo está: com caminho muito longo, o navegador não consegue abrir o arquivo. ' +
+  'Copie o arquivo para uma pasta mais curta, como a área de trabalho, e tente de novo.';
+
 /** Passo 4: questionário de dimensionamento (seção 4.5). Uma resposta por bloco salvo. */
 export type EstadoQuestionario = {
   /** `true` quando as respostas do bloco foram gravadas. */
