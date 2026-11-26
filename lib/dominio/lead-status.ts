@@ -219,3 +219,32 @@ export function exigirTransicaoValida(de: StatusLead, para: StatusLead): void {
  * produto: a liberação depende de contrato e provisionamento.
  */
 export const STATUS_ORGANIZACAO_AO_GANHAR = 'PROSPECT' as const;
+
+/**
+ * Rótulo que a equipe da Flex lê no Painel.
+ *
+ * Por que não serve `etapaCrmRotulo`: duas situações caem na etapa "Em
+ * análise" — `EM_ANALISE`, que está com a Flex, e `AGUARDANDO_DOCUMENTOS`, que
+ * está com a empresa. Na fila do backoffice essa é a diferença entre trabalhar
+ * a linha e cobrar o interessado, e a etiqueta precisa dizer qual é.
+ *
+ * E por que não serve `rotuloPublico`: ele esconde o estágio interno de
+ * propósito (D-006), que é justamente o que o Painel precisa ver.
+ */
+const ROTULO_INTERNO: Record<StatusLead, string> = {
+  RASCUNHO: 'Rascunho',
+  ENVIADO: 'Novo',
+  EM_ANALISE: 'Em análise',
+  AGUARDANDO_DOCUMENTOS: 'Aguardando a empresa',
+  QUALIFICADO: 'Qualificado',
+  REUNIAO: 'Reunião',
+  PROPOSTA: 'Proposta',
+  NEGOCIACAO: 'Negociação',
+  GANHO: 'Ganho',
+  PERDIDO: 'Perdido',
+  ARQUIVADO: 'Arquivado',
+};
+
+export function rotuloInterno(status: StatusLead): string {
+  return ROTULO_INTERNO[status];
+}

@@ -30,7 +30,12 @@ export type PrefixoId =
   | 'dvs'
   | 'dac'
   // Envio pela porta de WhatsApp (seção 4.6).
-  | 'wpp';
+  | 'wpp'
+  // CRM comercial (009_crm.sql): atribuição de responsável, origem/campanha e
+  // interação (contato, reunião, nota, tarefa).
+  | 'lat'
+  | 'lor'
+  | 'lin';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;
