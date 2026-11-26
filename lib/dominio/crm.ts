@@ -140,6 +140,20 @@ export function canalOrigemRotulo(valor: string | null | undefined): string {
  * existir. A constante serve ao teste de schema, que compara o que a migração
  * semeia com o que o código espera.
  */
+/**
+ * Limites de tamanho dos campos de texto do CRM.
+ *
+ * Moram no domínio, e não em `lib/crm/gestao-lead.ts`, porque a tela também
+ * precisa deles — e a tela é `'use client'`, que não pode importar o módulo de
+ * regras (ele puxa o banco). O servidor continua sendo quem recusa: `maxLength`
+ * no campo é conveniência, não validação.
+ */
+export const LIMITE_MOTIVO = 500;
+export const LIMITE_CAMPANHA = 160;
+export const LIMITE_INDICADO_POR = 160;
+export const LIMITE_OBSERVACAO = 1000;
+export const LIMITE_UTM = 200;
+
 export const MOTIVOS_PERDA_INICIAIS = [
   'PRECO',
   'SEM_ORCAMENTO',

@@ -40,7 +40,17 @@ import { exigirPermissao } from '../auth/rbac.ts';
 import { registrarEvento, registrarAlteracao, type Ator, type Origem } from '../auditoria.ts';
 import { novoId } from '../dominio/id.ts';
 import { eStatusLead, type StatusLead } from '../dominio/lead-status.ts';
-import { eClassificacaoLead, eCanalOrigem, type ClassificacaoLead, type CanalOrigem } from '../dominio/crm.ts';
+import {
+  eClassificacaoLead,
+  eCanalOrigem,
+  LIMITE_CAMPANHA,
+  LIMITE_INDICADO_POR,
+  LIMITE_MOTIVO,
+  LIMITE_OBSERVACAO,
+  LIMITE_UTM,
+  type ClassificacaoLead,
+  type CanalOrigem,
+} from '../dominio/crm.ts';
 
 /** Verbos da trilha. Um por operação, no padrão `entidade.acao` da auditoria. */
 export const ACAO_CRM = {
@@ -54,11 +64,16 @@ export const ACAO_CRM = {
 const PERMISSAO_EDITAR = 'lead.editar';
 const PERMISSAO_ATRIBUIR = 'lead.atribuir';
 
-export const LIMITE_MOTIVO = 500;
-export const LIMITE_CAMPANHA = 160;
-export const LIMITE_INDICADO_POR = 160;
-export const LIMITE_OBSERVACAO = 1000;
-export const LIMITE_UTM = 200;
+// Os limites passaram para `lib/dominio/crm.ts` quando a tela da tarefa 3.3b
+// precisou deles: componente de cliente não pode importar este módulo, que puxa
+// o banco. Continuam exportados daqui para quem já os importava.
+export {
+  LIMITE_MOTIVO,
+  LIMITE_CAMPANHA,
+  LIMITE_INDICADO_POR,
+  LIMITE_OBSERVACAO,
+  LIMITE_UTM,
+} from '../dominio/crm.ts';
 
 export type ContextoCrm = {
   ator: Ator;
