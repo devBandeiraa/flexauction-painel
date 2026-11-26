@@ -29,6 +29,8 @@ export type PrefixoId =
   // O dossiê usa `doc`, que já existia.
   | 'dvs'
   | 'dac'
+  // Tipo do catálogo de documentos exigidos (008_documentos.sql, tarefa 3.7).
+  | 'tpd'
   // Envio pela porta de WhatsApp (seção 4.6).
   | 'wpp'
   // CRM comercial (009_crm.sql): atribuição de responsável, origem/campanha e

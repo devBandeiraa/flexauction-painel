@@ -23,6 +23,7 @@ export const CATALOGO_PERMISSOES = {
   'documento.ler': 'AMBAS',
   'documento.sensivel.ler': 'PAINEL',
   'documento.analisar': 'PAINEL',
+  'catalogo_documento.gerenciar': 'PAINEL',
   'documento.enviar': 'CENTRAL',
   'preco.ler': 'PAINEL',
   'proposta.ler': 'PAINEL',

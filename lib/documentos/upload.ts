@@ -83,6 +83,8 @@ export type TipoDocumento = {
   ativo: number;
   condicao: string | null;
   descricao: string | null;
+  /** Quem configurou o tipo pela última vez (tarefa 3.7). */
+  atualizado_por_user_id: string | null;
 };
 
 export type VersaoDocumento = {
