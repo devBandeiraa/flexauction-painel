@@ -166,6 +166,8 @@ export function mensagemRecusaProposta(motivo: MotivoFalhaProposta): string {
       return `Esta versão já tem ${ITENS_MAXIMOS_POR_VERSAO} itens, que é o teto. Agrupe linhas parecidas ou abra uma versão nova.`;
     case 'montagem_pendente':
       return 'Esta versão ainda não está pronta para ser apresentada: o quadro “O que falta” ao lado lista o que impede. Congelar é definitivo, então a conferência é antes.';
+    case 'montagem_mudou':
+      return 'Alguém mexeu nesta versão enquanto a tela estava aberta, e o documento que íamos guardar já não é o dela. Recarregue a página e confira antes de enviar.';
     case 'versao_nao_enviada':
       return 'Esta versão ainda não foi apresentada à empresa, então não há resposta para registrar. Envie-a primeiro.';
     case 'decisao_ja_registrada':
@@ -563,7 +565,7 @@ export async function processarEnvioDaProposta(
   const aberta = abrirProposta(dados, tentativa);
   if (!aberta.ok) return aberta.estado;
 
-  const resultado = enviarProposta(
+  const resultado = await enviarProposta(
     aberta.db,
     aberta.ctx,
     { organizacao: aberta.organizacao, propostaId: aberta.propostaId },

@@ -58,6 +58,12 @@ import {
   type ResultadoProposta,
   type VersaoBruta,
 } from './montagem.ts';
+import {
+  chaveDaVersaoDeProposta,
+  portaArmazenamento,
+  type PortaArmazenamento,
+} from '../integracoes/armazenamento/index.ts';
+import { documentoDaVersao, impressaoDaMontagem } from './documento-versao.ts';
 
 /** Verbos da trilha, no padrão `entidade.acao` da auditoria. */
 export const ACAO_CICLO = {
@@ -159,6 +165,48 @@ export type EntradaEnvio = {
 };
 
 /**
+ * O contexto da montagem mais a porta de armazenamento, que só o envio usa.
+ *
+ * Campo opcional, e por isso tudo o que hoje passa `ContextoMontagem` continua
+ * passando: em produção a porta é a do processo, e o teste injeta a dele —
+ * mesmo arranjo de `ContextoEnvio`, em `upload.ts`.
+ */
+export type ContextoCiclo = ContextoMontagem & { armazenamento?: PortaArmazenamento };
+
+/**
+ * Quem é a empresa, para o cabeçalho do documento.
+ *
+ * Nome pelo cadastro da organização (fantasia, com a razão social como
+ * reserva); CNPJ pelo cadastro de origem, que é onde ele está. Empresa
+ * excluída com proposta viva diz o que houve, como a tela já faz — o documento
+ * não pode deixar de ser gerado por causa de um cadastro apagado depois.
+ *
+ * Só estes dois campos. Nada do representante: CPF e documento pessoal não têm
+ * papel nenhum no que este arquivo prova.
+ */
+function identidadeDaEmpresa(
+  db: Banco,
+  orgId: string,
+  leadId: string | null,
+): { empresaNome: string; empresaCnpj: string | null } {
+  const empresa = db.one<{ nome: string }>(
+    `SELECT COALESCE(NULLIF(nome_fantasia, ''), razao_social) AS nome
+       FROM organizations WHERE id = ? AND excluido_em IS NULL`,
+    [orgId],
+  );
+  const lead = leadId
+    ? db.one<{ cnpj: string | null }>(
+        `SELECT cnpj FROM leads WHERE id = ? AND organization_id = ? AND excluido_em IS NULL`,
+        [leadId, orgId],
+      )
+    : null;
+  return {
+    empresaNome: empresa?.nome ?? 'Empresa sem cadastro ativo',
+    empresaCnpj: lead?.cnpj ?? null,
+  };
+}
+
+/**
  * Congela a versão aberta, marca o envio e leva a proposta a `ENVIADA`.
  *
  * **Recusa versão com pendência de montagem.** Proposta sem item, sem escopo,
@@ -173,22 +221,26 @@ export type EntradaEnvio = {
  * documento à empresa é o adaptador de e-mail transacional, que é fornecedor
  * em aberto (pendência humana).
  *
- * **E ainda não guarda o documento, que é dívida aberta e tem prazo.** A
- * decisão 6 da migração 013 diz que o lugar do arquivo apresentado são as
- * colunas `documento_*` desta versão, e que gerá-lo é trabalho das tarefas
- * 3.11 e 3.12. As colunas só aceitam escrita **neste** UPDATE: depois dele
- * `trg_proposta_versoes_congelada_imutavel` recusa, então toda versão
- * congelada antes de a geração existir fica sem a evidência do que a empresa
- * recebeu — e isso não se corrige depois. É a tarefa **3.12b**, aberta na fase
- * 3 por causa dessa irreversibilidade (D-219); enquanto ela não entrar, o
- * banco reproduz as condições e não o documento.
+ * **Guarda o documento da versão apresentada** (tarefa 3.12b). O instantâneo
+ * HTML sai de `documentoDaVersao`, vai para o armazenamento privado e as
+ * colunas `documento_*` entram neste mesmo UPDATE — o único que as aceita,
+ * porque depois dele `trg_proposta_versoes_congelada_imutavel` recusa (decisão
+ * 6 de 013 e D-219).
+ *
+ * A ordem é a de `enviarDocumento`: gravar o objeto **antes** da transação,
+ * porque a porta de armazenamento é assíncrona e a transação é síncrona. Isso
+ * abre uma janela entre a renderização e o congelamento, e a janela é fechada
+ * por conferência: a transação recompara a impressão digital da montagem e
+ * recusa com `montagem_mudou` se algo mudou no meio. O custo de recusar é um
+ * objeto órfão no armazenamento, que não aparece em tela nenhuma; o custo de
+ * não conferir seria uma versão congelada cujo documento diz outro preço.
  */
-export function enviarProposta(
+export async function enviarProposta(
   db: Banco,
   ctx: Contexto,
   entrada: EntradaEnvio,
-  contexto: ContextoMontagem,
-): ResultadoProposta {
+  contexto: ContextoCiclo,
+): Promise<ResultadoProposta> {
   // `exigirEscopo` antes das permissões: movimentar o ciclo é ato da Flex. Hoje
   // nenhum papel de cliente tem `proposta.editar`, então o RBAC já barraria —
   // mas a regra não deve depender de qual permissão um papel futuro receba, e
@@ -198,10 +250,65 @@ export function enviarProposta(
   const organizacao = escopoDeDados(ctx, entrada.organizacao);
   const relogio = contexto.agora ?? new Date();
 
-  // Leitura e escrita na mesma transação: ver `LEITURA_DENTRO_DA_TRANSACAO`,
-  // em `montagem.ts`. Aqui a leitura decide se pode congelar, e congelar é
-  // irreversível — a releitura fora da transação deixaria passar a versão que
-  // ganhou um item entre a conferência e o congelamento.
+  // --- passo 1: a prévia, que só existe para gerar o documento --------------
+  // Nenhuma escrita depende dela: a transação relê tudo e refaz as mesmas
+  // conferências. Recusar aqui é só não gerar arquivo para quem já não poderia
+  // congelar.
+  const previa = montagemDaProposta(db, ctx, entrada.propostaId, organizacao, relogio);
+  if (!previa) return { ok: false, motivo: 'proposta_inexistente' };
+  if (!previa.versao) return { ok: false, motivo: 'versao_inexistente' };
+  const versaoPrevia = previa.versao;
+  if (versaoPrevia.congelada_em) return { ok: false, motivo: 'versao_congelada' };
+  if (previa.pendencias.length > 0) return { ok: false, motivo: 'montagem_pendente' };
+
+  // O instante do ato sai da prévia e vale para tudo — inclusive para
+  // `documento_gerado_em`, que precisa ser o mesmo de `congelada_em`: duas
+  // marcas de tempo diferentes no mesmo ato fazem a evidência duvidar de si.
+  // A transação confere que `status_em` não mudou, que é o que tornaria este
+  // instante mentira.
+  const agora = instanteDoAto(previa.proposta.status_em, relogio);
+  const iso = agora.toISOString();
+
+  const impressao = impressaoDaMontagem({ ...previa, versao: versaoPrevia });
+  const documento = documentoDaVersao(
+    {
+      codigo: previa.proposta.codigo,
+      titulo: previa.proposta.titulo,
+      ...identidadeDaEmpresa(db, organizacao, previa.proposta.lead_id),
+      versao: versaoPrevia,
+      itens: previa.itens,
+      totais: previa.totais,
+      apresentadaPor: contexto.ator.nome ?? null,
+    },
+    agora,
+  );
+
+  const chave = chaveDaVersaoDeProposta({
+    organizationId: organizacao,
+    propostaId: previa.proposta.id,
+    numero: versaoPrevia.numero,
+    tipoMime: documento.tipoMime,
+  });
+  const armazenamento = contexto.armazenamento ?? portaArmazenamento();
+  const gravado = await armazenamento.gravar({
+    chave,
+    conteudo: documento.conteudo,
+    tipoMime: documento.tipoMime,
+  });
+  // O hash que vai para a coluna é o do objeto gravado, e ele tem de ser o do
+  // que renderizamos. Divergência aqui é adaptador transformando conteúdo —
+  // levantar é melhor que gravar prova de um arquivo que não é este.
+  if (gravado.sha256 !== documento.sha256) {
+    throw new Error(
+      `Armazenamento devolveu sha256 diferente do documento gerado para a versão ${versaoPrevia.id}`,
+    );
+  }
+
+  // --- passo 2: leitura e escrita na mesma transação ------------------------
+  // Ver `LEITURA_DENTRO_DA_TRANSACAO`, em `montagem.ts`. Aqui a leitura decide
+  // se pode congelar, e congelar é irreversível — a releitura fora da transação
+  // deixaria passar a versão que ganhou um item entre a conferência e o
+  // congelamento.
   return db.transacao((): ResultadoProposta => {
     const montagem = montagemDaProposta(db, ctx, entrada.propostaId, organizacao, relogio);
     if (!montagem) return { ok: false, motivo: 'proposta_inexistente' };
@@ -211,9 +318,15 @@ export function enviarProposta(
     if (montagem.pendencias.length > 0) {
       return { ok: false, motivo: 'montagem_pendente' };
     }
-
-    const agora = instanteDoAto(proposta.status_em, relogio);
-    const iso = agora.toISOString();
+    // O documento já está gravado: ele só pode ser o documento desta versão se
+    // nada do que ele mostra mudou, e se o ato ainda nasce do mesmo instante.
+    if (
+      versao.id !== versaoPrevia.id ||
+      proposta.status_em !== previa.proposta.status_em ||
+      impressaoDaMontagem({ ...montagem, versao }) !== impressao
+    ) {
+      return { ok: false, motivo: 'montagem_mudou' };
+    }
     const repo = repositorio(db, ctx);
 
     // A trilha da versão é gravada **antes** das escritas, e é o único lugar do
@@ -241,6 +354,15 @@ export function enviarProposta(
           mensalCentavos: montagem.totais.mensalCentavos,
           itens: montagem.totais.itens,
           validaAte: versao.valida_ate,
+          // Que o documento existe, e o bastante para reconhecê-lo numa
+          // leitura da trilha. Dois nomes ficam de fora de propósito: a
+          // **chave** do objeto, porque `chave` é redigida pelo filtro de
+          // segredos, e o **hash inteiro**, porque hexadecimal longo também é
+          // (o filtro não sabe distinguir hash de token). O valor completo
+          // está na coluna e no par de valores da alteração, que não passa
+          // pela redação de valor.
+          documentoSha256Inicio: documento.sha256.slice(0, 12),
+          documentoTipo: documento.tipoMime,
         },
       },
       agora,
@@ -259,6 +381,14 @@ export function enviarProposta(
           // sair da Flex — `ON DELETE SET NULL` apaga o vínculo, não o fato.
           enviada_por_nome: contexto.ator.nome ?? null,
           auditoria_id: auditoriaId,
+          // As cinco colunas do documento apresentado, e é aqui ou nunca
+          // (decisão 6 de 013): o gatilho de imutabilidade recusa qualquer
+          // UPDATE posterior nelas.
+          documento_storage_chave: gravado.chave,
+          documento_storage_adaptador: gravado.adaptador,
+          documento_sha256: gravado.sha256,
+          documento_tipo_mime: documento.tipoMime,
+          documento_gerado_em: documento.geradoEm,
           atualizado_em: iso,
         },
         organizacao,
@@ -306,9 +436,13 @@ export function enviarProposta(
         acao: ACAO_CICLO.enviada,
         entidade: 'proposta_versoes',
         entidadeId: versao.id,
-        antes: { congelada_em: versao.congelada_em, enviada_em: versao.enviada_em },
-        depois: { congelada_em: iso, enviada_em: iso },
-        campos: ['congelada_em', 'enviada_em'],
+        antes: {
+          congelada_em: versao.congelada_em,
+          enviada_em: versao.enviada_em,
+          documento_sha256: null,
+        },
+        depois: { congelada_em: iso, enviada_em: iso, documento_sha256: documento.sha256 },
+        campos: ['congelada_em', 'enviada_em', 'documento_sha256'],
       },
       agora,
     );

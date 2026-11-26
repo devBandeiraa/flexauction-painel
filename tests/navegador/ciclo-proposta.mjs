@@ -245,7 +245,7 @@ const enviada = propostaMontada({
   escopo: ESCOPO,
 });
 exigir(
-  enviarProposta(db, ctx, { organizacao: enviada.organizacao, propostaId: enviada.propostaId }, contextoEm(ANTES)),
+  await enviarProposta(db, ctx, { organizacao: enviada.organizacao, propostaId: enviada.propostaId }, contextoEm(ANTES)),
   'enviar a proposta',
 );
 
@@ -259,7 +259,7 @@ const aceita = propostaMontada({
   escopo: ESCOPO,
 });
 exigir(
-  enviarProposta(db, ctx, { organizacao: aceita.organizacao, propostaId: aceita.propostaId }, contextoEm(ANTES)),
+  await enviarProposta(db, ctx, { organizacao: aceita.organizacao, propostaId: aceita.propostaId }, contextoEm(ANTES)),
   'enviar a aceita',
 );
 exigir(
@@ -283,7 +283,7 @@ const recusada = propostaMontada({
   escopo: `${'Escopo extenso sem quebra: '}${'e'.repeat(400)} ${'palavra '.repeat(1150)}`.slice(0, 10_000),
 });
 exigir(
-  enviarProposta(db, ctx, { organizacao: recusada.organizacao, propostaId: recusada.propostaId }, contextoEm(ANTES)),
+  await enviarProposta(db, ctx, { organizacao: recusada.organizacao, propostaId: recusada.propostaId }, contextoEm(ANTES)),
   'enviar a recusada',
 );
 exigir(
@@ -311,7 +311,7 @@ const expirada = propostaMontada({
   escopo: ESCOPO,
 });
 exigir(
-  enviarProposta(db, ctx, { organizacao: expirada.organizacao, propostaId: expirada.propostaId }, contextoEm(ANTES)),
+  await enviarProposta(db, ctx, { organizacao: expirada.organizacao, propostaId: expirada.propostaId }, contextoEm(ANTES)),
   'enviar a expirada',
 );
 exigir(
@@ -334,7 +334,7 @@ const revisada = propostaMontada({
   escopo: ESCOPO,
 });
 exigir(
-  enviarProposta(db, ctx, { organizacao: revisada.organizacao, propostaId: revisada.propostaId }, contextoEm(ANTES)),
+  await enviarProposta(db, ctx, { organizacao: revisada.organizacao, propostaId: revisada.propostaId }, contextoEm(ANTES)),
   'enviar a revisada',
 );
 exigir(

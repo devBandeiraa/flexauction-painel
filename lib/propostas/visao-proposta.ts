@@ -90,6 +90,14 @@ export type CicloDaVersao = {
   decididaPorNome: string | null;
   decisaoMotivo: string | null;
   validaAte: string | null;
+  /**
+   * O documento da versão apresentada (tarefa 3.12b): quando foi gerado e o
+   * sha256 do arquivo guardado. A **chave** do objeto não sai daqui: ela é
+   * caminho de armazenamento privado, e nenhuma tela precisa dela — abrir o
+   * arquivo será rota própria, com link assinado.
+   */
+  documentoGeradoEm: string | null;
+  documentoSha256: string | null;
 };
 
 /**
@@ -105,8 +113,11 @@ function cicloDaVersao(db: Banco, orgId: string, versao: VersaoBruta): CicloDaVe
     decidida_em: string | null;
     decidida_por_nome: string | null;
     decisao_motivo: string | null;
+    documento_gerado_em: string | null;
+    documento_sha256: string | null;
   }>(
-    `SELECT enviada_por_nome, decidida_em, decidida_por_nome, decisao_motivo
+    `SELECT enviada_por_nome, decidida_em, decidida_por_nome, decisao_motivo,
+            documento_gerado_em, documento_sha256
        FROM proposta_versoes WHERE id = ? AND organization_id = ?`,
     [versao.id, orgId],
   );
@@ -127,6 +138,8 @@ function cicloDaVersao(db: Banco, orgId: string, versao: VersaoBruta): CicloDaVe
     decididaPorNome: linha?.decidida_por_nome ?? null,
     decisaoMotivo: linha?.decisao_motivo ?? null,
     validaAte: versao.valida_ate,
+    documentoGeradoEm: linha?.documento_gerado_em ?? null,
+    documentoSha256: linha?.documento_sha256 ?? null,
   };
 }
 

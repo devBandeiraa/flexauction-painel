@@ -115,6 +115,9 @@ const EXTENSAO_POR_MIME: Record<string, string> = {
   'application/pdf': 'pdf',
   'image/jpeg': 'jpg',
   'image/png': 'png',
+  // O instantâneo da versão de proposta (tarefa 3.12b). Não é arquivo que
+  // alguém envia: é documento que a aplicação gera no congelamento.
+  'text/html': 'html',
 };
 
 export function extensaoDoMime(tipoMime: string): string {
@@ -144,6 +147,35 @@ export function chaveDaVersao(entrada: {
     organizationId.toLowerCase(),
     'documentos',
     documentoId.toLowerCase(),
+    `v${numero}.${extensaoDoMime(tipoMime)}`,
+  ].join('/');
+  validarChave(chave);
+  return chave;
+}
+
+/**
+ * Monta a chave do documento de uma versão de proposta (tarefa 3.12b).
+ *
+ * Mora aqui, ao lado de `chaveDaVersao`, porque a regra da chave é da porta: só
+ * ids opacos, extensão derivada do MIME, e a mesma validação. O que muda em
+ * relação ao dossiê é o prefixo — `propostas/` e não `documentos/` —, para que
+ * uma retenção futura possa tratar os dois conjuntos por caminho.
+ */
+export function chaveDaVersaoDeProposta(entrada: {
+  organizationId: string;
+  propostaId: string;
+  numero: number;
+  tipoMime: string;
+}): string {
+  const { organizationId, propostaId, numero, tipoMime } = entrada;
+  if (!Number.isInteger(numero) || numero < 1) {
+    throw new ChaveInvalidaError(String(numero), 'número de versão inválido');
+  }
+  const chave = [
+    'organizacoes',
+    organizationId.toLowerCase(),
+    'propostas',
+    propostaId.toLowerCase(),
     `v${numero}.${extensaoDoMime(tipoMime)}`,
   ].join('/');
   validarChave(chave);

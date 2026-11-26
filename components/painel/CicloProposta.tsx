@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { CircleCheck, CircleSlash, Clock, Send } from 'lucide-react';
+import { CircleCheck, CircleSlash, Clock, FileCheck2, Send } from 'lucide-react';
 import { Botao } from '@/components/ui/Botao';
 import { AreaTexto } from '@/components/ui/AreaTexto';
 import { dataBR, dataHoraBR } from '@/lib/dominio/formato';
@@ -174,6 +174,28 @@ function Evidencia({ visao }: { visao: VisaoProposta }) {
           ) : (
             ', sem prazo de resposta'
           )}
+          .
+        </>
+      ),
+    });
+  }
+
+  // O documento da versão apresentada (tarefa 3.12b). A linha existe para que
+  // a equipe saiba que a evidência foi guardada, e com qual impressão digital:
+  // é o que se confere depois, se alguém perguntar qual arquivo a empresa
+  // recebeu. O painel não oferece abrir: isso é rota própria, com link
+  // assinado, e prometer um botão que não existe seria pior que a ausência.
+  if (c.documentoGeradoEm && c.documentoSha256) {
+    linhas.push({
+      icone: <FileCheck2 className="h-4 w-4 text-muted" aria-hidden="true" />,
+      texto: (
+        <>
+          Documento da versão guardado em{' '}
+          <span className="tabular-nums">{dataHoraBR(c.documentoGeradoEm)}</span>, com impressão
+          digital{' '}
+          <span className="font-mono text-xs" title={c.documentoSha256}>
+            {c.documentoSha256.slice(0, 12)}
+          </span>
           .
         </>
       ),

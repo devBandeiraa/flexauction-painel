@@ -18,6 +18,11 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { criarArmazenamentoLocal } from '../../lib/integracoes/armazenamento/index.ts';
 import { cenarioDuasEmpresas, ctxComPapel, T0, type Cenario } from '../ajuda/cenario.ts';
 import {
   abrirVersaoNova,
@@ -48,10 +53,19 @@ const DEPOIS = new Date('2026-11-26T15:00:00.000Z');
 const MAIS_TARDE = new Date('2026-11-27T10:00:00.000Z');
 const OUTRO_DIA = new Date('2026-11-28T10:00:00.000Z');
 
+/**
+ * Armazenamento em pasta temporária: o envio grava o documento da versão
+ * (tarefa 3.12b), e teste não escreve na raiz de desenvolvimento.
+ */
+const armazenamento = criarArmazenamentoLocal({
+  raiz: mkdtempSync(join(tmpdir(), 'flex-ciclo-')),
+});
+
 const CTX = {
   ator: { tipo: 'USUARIO' as const, userId: 'usr_f', nome: 'Caio (Flex)', email: 'caio@flex.test' },
   origem: { area: 'PAINEL' as const, ip: '203.0.113.7', userAgent: 'teste' },
   agora: DEPOIS,
+  armazenamento,
 };
 
 const em = (quando: Date) => ({ ...CTX, agora: quando });
@@ -145,9 +159,9 @@ function propostaPronta(
 }
 
 /** Proposta pronta e já enviada: o ponto de partida de toda decisão. */
-function propostaEnviada(c: Cenario, opcoes: Parameters<typeof propostaPronta>[1] = {}) {
+async function propostaEnviada(c: Cenario, opcoes: Parameters<typeof propostaPronta>[1] = {}) {
   const alvo = propostaPronta(c, opcoes);
-  const envio = enviarProposta(
+  const envio = await enviarProposta(
     c.db,
     c.ctxFlex,
     { organizacao: opcoes.organizacao ?? 'org_a', propostaId: alvo.propostaId },
@@ -163,12 +177,12 @@ const status = (c: Cenario, propostaId: string) =>
 // ---------------------------------------------------------------------------
 
 describe('envio — congelar é o ato que torna a versão registro', () => {
-  test('envia: congela a versão, marca autor e data, e leva a proposta a ENVIADA', () => {
+  test('envia: congela a versão, marca autor e data, e leva a proposta a ENVIADA', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
     const { propostaId, versaoId } = propostaPronta(c);
 
-    const r = enviarProposta(
+    const r = await enviarProposta(
       c.db,
       c.ctxFlex,
       { organizacao: 'org_a', propostaId },
@@ -203,7 +217,7 @@ describe('envio — congelar é o ato que torna a versão registro', () => {
     c.db.close();
   });
 
-  test('enviar não contrata, não libera acesso e não cria cobrança', () => {
+  test('enviar não contrata, não libera acesso e não cria cobrança', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
     const { propostaId } = propostaPronta(c);
@@ -211,7 +225,7 @@ describe('envio — congelar é o ato que torna a versão registro', () => {
       'org_a',
     ]);
 
-    enviarProposta(c.db, c.ctxFlex, { organizacao: 'org_a', propostaId }, em(MAIS_TARDE));
+    await enviarProposta(c.db, c.ctxFlex, { organizacao: 'org_a', propostaId }, em(MAIS_TARDE));
 
     const depois = c.db.one<{ status: string }>('SELECT status FROM organizations WHERE id = ?', [
       'org_a',
@@ -232,7 +246,7 @@ describe('envio — congelar é o ato que torna a versão registro', () => {
     c.db.close();
   });
 
-  test('versão com pendência de montagem não é enviada', () => {
+  test('versão com pendência de montagem não é enviada', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
     // Proposta recém-criada: sem item, sem escopo, sem prazo, sem vencimento.
@@ -245,7 +259,7 @@ describe('envio — congelar é o ato que torna a versão registro', () => {
     assert.equal(criada.ok, true);
     if (!criada.ok) throw new Error('inalcançável');
 
-    const r = enviarProposta(
+    const r = await enviarProposta(
       c.db,
       c.ctxFlex,
       { organizacao: 'org_a', propostaId: criada.propostaId },
@@ -259,12 +273,12 @@ describe('envio — congelar é o ato que torna a versão registro', () => {
     c.db.close();
   });
 
-  test('versão já congelada não é enviada de novo', () => {
+  test('versão já congelada não é enviada de novo', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId } = propostaEnviada(c);
+    const { propostaId } = await propostaEnviada(c);
 
-    const r = enviarProposta(
+    const r = await enviarProposta(
       c.db,
       c.ctxFlex,
       { organizacao: 'org_a', propostaId },
@@ -274,10 +288,10 @@ describe('envio — congelar é o ato que torna a versão registro', () => {
     c.db.close();
   });
 
-  test('depois do envio, condição e item não mudam mais', () => {
+  test('depois do envio, condição e item não mudam mais', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId } = propostaEnviada(c);
+    const { propostaId } = await propostaEnviada(c);
 
     const condicoes = definirCondicoes(
       c.db,
@@ -304,10 +318,10 @@ describe('envio — congelar é o ato que torna a versão registro', () => {
     c.db.close();
   });
 
-  test('o envio deixa trilha com o par de valores do estado e com os totais', () => {
+  test('o envio deixa trilha com o par de valores do estado e com os totais', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId, versaoId } = propostaEnviada(c);
+    const { propostaId, versaoId } = await propostaEnviada(c);
 
     const daProposta = eventosDaEntidade(c.db, 'propostas', propostaId).filter(
       (e) => e.acao === ACAO_CICLO.enviada,
@@ -350,10 +364,10 @@ describe('envio — congelar é o ato que torna a versão registro', () => {
 });
 
 describe('decisão — aceite, recusa e expiração', () => {
-  test('aceite registra desfecho, autor e data, e não libera nada', () => {
+  test('aceite registra desfecho, autor e data, e não libera nada', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId, versaoId } = propostaEnviada(c);
+    const { propostaId, versaoId } = await propostaEnviada(c);
     const antesDaEmpresa = c.db.one<{ status: string }>(
       'SELECT status FROM organizations WHERE id = ?',
       ['org_a'],
@@ -396,10 +410,10 @@ describe('decisão — aceite, recusa e expiração', () => {
     c.db.close();
   });
 
-  test('recusa sem motivo é recusada; com motivo, grava o motivo', () => {
+  test('recusa sem motivo é recusada; com motivo, grava o motivo', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId, versaoId } = propostaEnviada(c);
+    const { propostaId, versaoId } = await propostaEnviada(c);
 
     const sem = registrarDecisaoDaProposta(
       c.db,
@@ -432,10 +446,10 @@ describe('decisão — aceite, recusa e expiração', () => {
     c.db.close();
   });
 
-  test('motivo acima do limite é recusado antes de tocar o banco', () => {
+  test('motivo acima do limite é recusado antes de tocar o banco', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId } = propostaEnviada(c);
+    const { propostaId } = await propostaEnviada(c);
 
     const r = registrarDecisaoDaProposta(
       c.db,
@@ -453,10 +467,10 @@ describe('decisão — aceite, recusa e expiração', () => {
     c.db.close();
   });
 
-  test('expirar exige validade vencida: proposta que ainda vale não expira', () => {
+  test('expirar exige validade vencida: proposta que ainda vale não expira', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId } = propostaEnviada(c, { validaAte: '2026-12-31' });
+    const { propostaId } = await propostaEnviada(c, { validaAte: '2026-12-31' });
 
     const r = registrarDecisaoDaProposta(
       c.db,
@@ -479,10 +493,10 @@ describe('decisão — aceite, recusa e expiração', () => {
     c.db.close();
   });
 
-  test('proposta sem validade nunca expira: o desfecho dela é recusa, com motivo', () => {
+  test('proposta sem validade nunca expira: o desfecho dela é recusa, com motivo', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId } = propostaEnviada(c, { validaAte: null as unknown as string });
+    const { propostaId } = await propostaEnviada(c, { validaAte: null as unknown as string });
 
     const r = registrarDecisaoDaProposta(
       c.db,
@@ -510,10 +524,10 @@ describe('decisão — aceite, recusa e expiração', () => {
     c.db.close();
   });
 
-  test('desfecho registrado não se reescreve', () => {
+  test('desfecho registrado não se reescreve', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId, versaoId } = propostaEnviada(c);
+    const { propostaId, versaoId } = await propostaEnviada(c);
     registrarDecisaoDaProposta(
       c.db,
       c.ctxFlex,
@@ -537,10 +551,10 @@ describe('decisão — aceite, recusa e expiração', () => {
     c.db.close();
   });
 
-  test('desfecho fora do catálogo é recusado com motivo legível', () => {
+  test('desfecho fora do catálogo é recusado com motivo legível', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId } = propostaEnviada(c);
+    const { propostaId } = await propostaEnviada(c);
 
     const r = registrarDecisaoDaProposta(
       c.db,
@@ -552,10 +566,10 @@ describe('decisão — aceite, recusa e expiração', () => {
     c.db.close();
   });
 
-  test('cada desfecho tem o seu verbo na trilha, com motivo no detalhe', () => {
+  test('cada desfecho tem o seu verbo na trilha, com motivo no detalhe', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId, versaoId } = propostaEnviada(c);
+    const { propostaId, versaoId } = await propostaEnviada(c);
     registrarDecisaoDaProposta(
       c.db,
       c.ctxFlex,
@@ -588,14 +602,14 @@ describe('decisão — aceite, recusa e expiração', () => {
     c.db.close();
   });
 
-  test('dois passos no mesmo instante continuam ordenados', () => {
+  test('dois passos no mesmo instante continuam ordenados', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
     const { propostaId } = propostaPronta(c);
 
     // Mesmo relógio nas duas transições: o gatilho exige `status_em` crescente,
     // e a proposta respondida por telefone no mesmo minuto é caminho legítimo.
-    const envio = enviarProposta(c.db, c.ctxFlex, { organizacao: 'org_a', propostaId }, em(DEPOIS));
+    const envio = await enviarProposta(c.db, c.ctxFlex, { organizacao: 'org_a', propostaId }, em(DEPOIS));
     assert.equal(envio.ok, true, JSON.stringify(envio));
     const aceite = registrarDecisaoDaProposta(
       c.db,
@@ -625,10 +639,10 @@ describe('decisão — aceite, recusa e expiração', () => {
 });
 
 describe('revisão — a versão seguinte, com o que a anterior dizia', () => {
-  test('copia condições e itens, numera a seguinte e volta a RASCUNHO', () => {
+  test('copia condições e itens, numera a seguinte e volta a RASCUNHO', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId, versaoId } = propostaEnviada(c);
+    const { propostaId, versaoId } = await propostaEnviada(c);
     registrarDecisaoDaProposta(
       c.db,
       c.ctxFlex,
@@ -668,10 +682,10 @@ describe('revisão — a versão seguinte, com o que a anterior dizia', () => {
     c.db.close();
   });
 
-  test('a versão anterior fica inteira, com a decisão e os itens dela', () => {
+  test('a versão anterior fica inteira, com a decisão e os itens dela', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId, versaoId } = propostaEnviada(c);
+    const { propostaId, versaoId } = await propostaEnviada(c);
     registrarDecisaoDaProposta(
       c.db,
       c.ctxFlex,
@@ -713,10 +727,10 @@ describe('revisão — a versão seguinte, com o que a anterior dizia', () => {
     c.db.close();
   });
 
-  test('proposta aceita não se revisa: mudar o aceito é aditivo de contrato', () => {
+  test('proposta aceita não se revisa: mudar o aceito é aditivo de contrato', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId } = propostaEnviada(c);
+    const { propostaId } = await propostaEnviada(c);
     registrarDecisaoDaProposta(
       c.db,
       c.ctxFlex,
@@ -750,10 +764,10 @@ describe('revisão — a versão seguinte, com o que a anterior dizia', () => {
     c.db.close();
   });
 
-  test('revisar proposta enviada e ainda sem resposta vale: a negociação andou', () => {
+  test('revisar proposta enviada e ainda sem resposta vale: a negociação andou', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId } = propostaEnviada(c);
+    const { propostaId } = await propostaEnviada(c);
 
     const r = abrirVersaoNova(
       c.db,
@@ -766,10 +780,10 @@ describe('revisão — a versão seguinte, com o que a anterior dizia', () => {
     c.db.close();
   });
 
-  test('a revisão deixa trilha com a versão de origem e os totais copiados', () => {
+  test('a revisão deixa trilha com a versão de origem e os totais copiados', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId, versaoId } = propostaEnviada(c);
+    const { propostaId, versaoId } = await propostaEnviada(c);
     const r = abrirVersaoNova(
       c.db,
       c.ctxFlex,
@@ -799,10 +813,10 @@ describe('revisão — a versão seguinte, com o que a anterior dizia', () => {
 });
 
 describe('alcance — empresa, permissão e papel', () => {
-  test('sessão de empresa não movimenta o ciclo, nem o da própria proposta', () => {
+  test('sessão de empresa não movimenta o ciclo, nem o da própria proposta', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId } = propostaEnviada(c);
+    const { propostaId } = await propostaEnviada(c);
 
     // Decidir proposta é ato da Flex: o aceite do cliente é a assinatura do
     // contrato (3.14). O escopo é conferido antes da permissão, então a recusa
@@ -820,7 +834,10 @@ describe('alcance — empresa, permissão e papel', () => {
           ),
         EscopoIncorretoError,
       );
-      assert.throws(
+      // `enviarProposta` é assíncrona desde a 3.12b: a guarda levanta na
+      // promessa, e `assert.throws` não a veria. O erro exigido continua
+      // sendo **este**, e não "um dos dois".
+      await assert.rejects(
         () => enviarProposta(c.db, alvo, { organizacao: 'org_a', propostaId }, em(OUTRO_DIA)),
         EscopoIncorretoError,
       );
@@ -833,10 +850,10 @@ describe('alcance — empresa, permissão e papel', () => {
     c.db.close();
   });
 
-  test('pedir a proposta da Alfa com a organização da Beta não acha nada', () => {
+  test('pedir a proposta da Alfa com a organização da Beta não acha nada', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId } = propostaEnviada(c);
+    const { propostaId } = await propostaEnviada(c);
 
     const r = registrarDecisaoDaProposta(
       c.db,
@@ -849,7 +866,7 @@ describe('alcance — empresa, permissão e papel', () => {
     c.db.close();
   });
 
-  test('papel da Flex com proposta e sem preço não movimenta o ciclo', () => {
+  test('papel da Flex com proposta e sem preço não movimenta o ciclo', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
     const { propostaId } = propostaPronta(c);
@@ -861,8 +878,11 @@ describe('alcance — empresa, permissão e papel', () => {
     );
     const comercial = ctxComPapel(c.db, 'COMERCIAL');
 
-    for (const chamada of [
+    await assert.rejects(
       () => enviarProposta(c.db, comercial, { organizacao: 'org_a', propostaId }, em(MAIS_TARDE)),
+      PermissaoNegadaError,
+    );
+    for (const chamada of [
       () =>
         registrarDecisaoDaProposta(
           c.db,
@@ -878,10 +898,10 @@ describe('alcance — empresa, permissão e papel', () => {
     c.db.close();
   });
 
-  test('o teto de versões recusa com motivo, e não com erro de banco', () => {
+  test('o teto de versões recusa com motivo, e não com erro de banco', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
-    const { propostaId, versaoId } = propostaEnviada(c);
+    const { propostaId, versaoId } = await propostaEnviada(c);
 
     // Versões intermediárias escritas à mão: o que se exercita é o teto, e
     // montar cinquenta rodadas pelo caminho de verdade levaria minutos sem
@@ -908,14 +928,17 @@ describe('alcance — empresa, permissão e papel', () => {
     c.db.close();
   });
 
-  test('papel sem nenhuma das permissões não envia, não decide e não revisa', () => {
+  test('papel sem nenhuma das permissões não envia, não decide e não revisa', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
     const { propostaId } = propostaPronta(c);
     const suporte = ctxComPapel(c.db, 'SUPORTE');
 
-    for (const chamada of [
+    await assert.rejects(
       () => enviarProposta(c.db, suporte, { organizacao: 'org_a', propostaId }, em(MAIS_TARDE)),
+      PermissaoNegadaError,
+    );
+    for (const chamada of [
       () =>
         registrarDecisaoDaProposta(
           c.db,
@@ -928,6 +951,237 @@ describe('alcance — empresa, permissão e papel', () => {
       assert.throws(chamada, PermissaoNegadaError);
     }
     assert.equal(status(c, propostaId), 'RASCUNHO');
+    c.db.close();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// O documento da versão apresentada (tarefa 3.12b, D-219)
+// ---------------------------------------------------------------------------
+
+describe('documento da versão apresentada', () => {
+  /** As cinco colunas de evidência, como o banco as guarda. */
+  const documentoDaLinha = (c: Cenario, versaoId: string) =>
+    c.db.one<{
+      documento_storage_chave: string | null;
+      documento_storage_adaptador: string | null;
+      documento_sha256: string | null;
+      documento_tipo_mime: string | null;
+      documento_gerado_em: string | null;
+      congelada_em: string | null;
+    }>(
+      `SELECT documento_storage_chave, documento_storage_adaptador, documento_sha256,
+              documento_tipo_mime, documento_gerado_em, congelada_em
+         FROM proposta_versoes WHERE id = ?`,
+      [versaoId],
+    );
+
+  test('o envio grava as cinco colunas, e o objeto está no armazenamento', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = propostaPronta(c);
+
+    const r = await enviarProposta(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId },
+      em(MAIS_TARDE),
+    );
+    assert.equal(r.ok, true, JSON.stringify(r));
+
+    const linha = documentoDaLinha(c, versaoId);
+    assert.equal(
+      linha?.documento_storage_chave,
+      `organizacoes/org_a/propostas/${propostaId.toLowerCase()}/v1.html`,
+    );
+    assert.equal(linha?.documento_storage_adaptador, 'local');
+    assert.equal(linha?.documento_tipo_mime, 'text/html');
+    assert.equal(linha?.documento_sha256?.length, 64);
+    // O instante do documento é o do ato: duas marcas de tempo diferentes no
+    // mesmo congelamento fariam a evidência duvidar de si.
+    assert.equal(linha?.documento_gerado_em, linha?.congelada_em);
+
+    // E o arquivo existe, com o conteúdo cujo hash foi gravado.
+    const lido = await armazenamento.ler(linha!.documento_storage_chave!);
+    assert.equal(lido.tipoMime, 'text/html');
+    assert.equal(createHash('sha256').update(lido.conteudo).digest('hex'), linha?.documento_sha256);
+    const html = new TextDecoder().decode(lido.conteudo);
+    // O que o documento tem de provar: qual proposta, qual versão, de quem, e
+    // os valores apresentados.
+    const proposta = propostaDaEquipe(c.db, c.ctxFlex, propostaId, 'org_a');
+    assert.ok(html.includes(proposta!.codigo), 'o número da proposta');
+    assert.ok(html.includes('Versão 1'), 'o número da versão');
+    assert.ok(html.includes('Alfa Leilões'), 'a empresa');
+    assert.ok(html.includes('R$ 2.500,00'), 'a mensalidade');
+    assert.ok(html.includes('R$ 8.000,00'), 'a implantação');
+    assert.ok(html.includes('Caio (Flex)'), 'quem apresentou');
+    c.db.close();
+  });
+
+  test('a nota interna não entra no documento, e o escopo sai escapado', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = propostaPronta(c);
+
+    const condicoes = definirCondicoes(
+      c.db,
+      c.ctxFlex,
+      {
+        organizacao: 'org_a',
+        propostaId,
+        escopo: 'Plataforma <script>alert(1)</script> & dois ambientes',
+        notaInterna: 'Desconto aprovado por telefone, NAO MOSTRAR AO CLIENTE',
+      },
+      em(DEPOIS),
+    );
+    assert.equal(condicoes.ok, true, JSON.stringify(condicoes));
+
+    const r = await enviarProposta(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId },
+      em(MAIS_TARDE),
+    );
+    assert.equal(r.ok, true, JSON.stringify(r));
+
+    const chave = documentoDaLinha(c, versaoId)!.documento_storage_chave!;
+    const html = new TextDecoder().decode((await armazenamento.ler(chave)).conteudo);
+    // A nota interna não sai do Painel, e este arquivo é justamente o que sai.
+    assert.equal(html.includes('NAO MOSTRAR AO CLIENTE'), false);
+    // Texto livre da equipe entra escapado: sem isto o primeiro `<script>`
+    // colado no escopo seria XSS armazenado no dia em que uma rota servir este
+    // arquivo.
+    assert.equal(html.includes('<script>alert(1)</script>'), false);
+    assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+    assert.ok(html.includes('&amp; dois ambientes'));
+    c.db.close();
+  });
+
+  test('cada versão tem o seu documento, e a anterior continua com o dela', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = await propostaEnviada(c);
+    const primeiro = documentoDaLinha(c, versaoId);
+
+    const revisao = abrirVersaoNova(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId },
+      em(OUTRO_DIA),
+    );
+    assert.equal(revisao.ok, true, JSON.stringify(revisao));
+    if (!revisao.ok) throw new Error('inalcançável');
+    const segundaId = revisao.versaoId!;
+
+    // Versão aberta nasce sem documento: documento é de versão apresentada.
+    assert.equal(documentoDaLinha(c, segundaId)?.documento_storage_chave, null);
+
+    const envio = await enviarProposta(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId },
+      em(new Date('2026-11-29T10:00:00.000Z')),
+    );
+    assert.equal(envio.ok, true, JSON.stringify(envio));
+
+    const segundo = documentoDaLinha(c, segundaId);
+    assert.equal(
+      segundo?.documento_storage_chave,
+      `organizacoes/org_a/propostas/${propostaId.toLowerCase()}/v2.html`,
+    );
+    // A da versão 1 ficou intacta: o histórico guarda o que cada rodada
+    // apresentou, e não só a última.
+    assert.deepEqual(documentoDaLinha(c, versaoId), primeiro);
+    assert.notEqual(segundo?.documento_sha256, primeiro?.documento_sha256);
+    assert.equal(await armazenamento.existe(primeiro!.documento_storage_chave!), true);
+    c.db.close();
+  });
+
+  test('o documento da versão congelada não se reescreve', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { versaoId } = await propostaEnviada(c);
+
+    // Pela porta dos fundos, que é onde a garantia tem de estar: o gatilho de
+    // imutabilidade recusa, e é por isso que gerar o documento no congelamento
+    // é "agora ou nunca" (D-219).
+    assert.throws(
+      () =>
+        c.db.run('UPDATE proposta_versoes SET documento_sha256 = ? WHERE id = ?', [
+          'f'.repeat(64),
+          versaoId,
+        ]),
+      /congelada e imutavel/,
+    );
+    c.db.close();
+  });
+
+  test('montagem alterada entre o documento e o congelamento recusa o envio', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = propostaPronta(c);
+
+    // A janela real: a porta de armazenamento é assíncrona e a transação é
+    // síncrona, então entre renderizar e congelar alguém pode mexer na versão.
+    // O dublê encena exatamente isso, acrescentando um item durante a gravação.
+    const intrometido = {
+      ...armazenamento,
+      async gravar(arquivo: Parameters<typeof armazenamento.gravar>[0]) {
+        const item = adicionarItem(
+          c.db,
+          c.ctxFlex,
+          {
+            organizacao: 'org_a',
+            propostaId,
+            categoria: 'SERVICO',
+            recorrencia: 'UNICA',
+            descricao: 'Item que entrou depois do documento',
+            valorUnitarioCentavos: 100_000,
+          },
+          em(DEPOIS),
+        );
+        assert.equal(item.ok, true, JSON.stringify(item));
+        return armazenamento.gravar(arquivo);
+      },
+    };
+
+    const r = await enviarProposta(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId },
+      { ...em(MAIS_TARDE), armazenamento: intrometido },
+    );
+    assert.deepEqual(r, { ok: false, motivo: 'montagem_mudou' });
+    // Nada foi congelado: evidência errada é pior que evidência nenhuma.
+    const linha = documentoDaLinha(c, versaoId);
+    assert.equal(linha?.congelada_em, null);
+    assert.equal(linha?.documento_storage_chave, null);
+    assert.equal(status(c, propostaId), 'RASCUNHO');
+    c.db.close();
+  });
+
+  test('a trilha do envio registra o hash do documento, e não a chave', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = propostaPronta(c);
+    await enviarProposta(c.db, c.ctxFlex, { organizacao: 'org_a', propostaId }, em(MAIS_TARDE));
+
+    const sha = documentoDaLinha(c, versaoId)?.documento_sha256;
+    const daVersao = eventosDaEntidade(c.db, 'proposta_versoes', versaoId);
+    const evento = daVersao.find((e) => e.acao === ACAO_CICLO.enviada && e.detalhe);
+    // No detalhe entra o início do hash: hexadecimal longo é redigido pelo
+    // filtro de segredos, que não distingue hash de token.
+    assert.ok(evento?.detalhe?.includes((sha ?? '').slice(0, 12)), 'o início do hash no detalhe');
+    assert.equal(evento?.detalhe?.includes('[redigido]'), false);
+    // A chave do objeto não entra: o nome `chave` é redigido, e o detalhe
+    // guardaria `[redigido]` no lugar de informação.
+    assert.equal(evento?.detalhe?.includes('organizacoes/org_a/propostas'), false);
+    // E o par de valores da alteração anuncia o documento que passou a existir.
+    const porCampo = new Map(daVersao.filter((e) => e.campo).map((e) => [e.campo, e]));
+    assert.equal(porCampo.get('documento_sha256')?.valor_anterior, null);
+    // E o valor completo está no par, que é a evidência que a seção 8 cobra.
+    assert.equal(porCampo.get('documento_sha256')?.valor_novo, sha);
+    assert.equal(sha?.length, 64);
     c.db.close();
   });
 });

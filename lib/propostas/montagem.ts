@@ -160,6 +160,7 @@ export type MotivoFalhaProposta =
   // mesma e `mensagemRecusaProposta` é o único tradutor de motivo do módulo:
   // duas uniões obrigariam a tela a saber de qual delas veio a recusa.
   | 'montagem_pendente'
+  | 'montagem_mudou'
   | 'versao_nao_enviada'
   | 'decisao_ja_registrada'
   | 'decisao_invalida'

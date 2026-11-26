@@ -37,6 +37,10 @@ import { join } from 'node:path';
 Object.assign(process.env, { NODE_ENV: 'test' });
 const PASTA = mkdtempSync(join(tmpdir(), 'flex-e2e-proposta-'));
 process.env.DATABASE_FILE_TEST = join(PASTA, 'e2e-proposta.sqlite');
+// O envio congela a versão e grava o documento dela (tarefa 3.12b): a raiz do
+// armazenamento também vai para a pasta temporária, nunca para a de
+// desenvolvimento.
+process.env.ARMAZENAMENTO_LOCAL_RAIZ = join(PASTA, 'arquivos');
 
 import '../ajuda/next-falso.ts';
 import { cookieGravado, prepararRequisicao } from '../ajuda/contexto-next.ts';
