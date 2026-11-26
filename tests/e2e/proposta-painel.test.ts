@@ -50,6 +50,7 @@ const { rotacionarCsrfParaSessao } = await import('../../lib/auth/servidor.ts');
 const { contextoDaSessao } = await import('../../lib/tenant/contexto.ts');
 const { CAMPO } = await import('../../lib/crm/estados.ts');
 const {
+  CAMPO_CICLO,
   CAMPO_CONDICOES,
   CAMPO_ITEM,
   CAMPO_NOVA_PROPOSTA,
@@ -94,8 +95,11 @@ beforeEach(() => {
   // Ordem importa: filha antes de mãe, por causa das chaves estrangeiras.
   for (const tabela of [
     'audit_log',
-    'proposta_itens',
-    'proposta_versoes',
+    // Só `propostas`: versão e item saem por `ON DELETE CASCADE`, e a cascata
+    // **não** dispara gatilho (`recursive_triggers` vem desligado no SQLite).
+    // Apagar `proposta_itens` direto esbarra em
+    // `trg_proposta_itens_congelada_delete` assim que um teste congela uma
+    // versão com item — que é o que a tarefa 3.12 passou a fazer.
     'propostas',
     'organization_status_transicoes',
     'lead_contatos',
@@ -253,7 +257,7 @@ async function criar({
 
 /** Invoca uma das quatro ações da tela, com o id da proposta no formulário. */
 async function agir(
-  qual: 'identidade' | 'condicoes' | 'item' | 'remover',
+  qual: 'identidade' | 'condicoes' | 'item' | 'remover' | 'enviar' | 'decidir' | 'revisar',
   {
     op,
     propostaId,
@@ -278,6 +282,9 @@ async function agir(
     condicoes: acoesProposta.gravarCondicoesDaProposta,
     item: acoesProposta.gravarItemDaProposta,
     remover: acoesProposta.removerItemDaProposta,
+    enviar: acoesProposta.enviarPropostaAEmpresa,
+    decidir: acoesProposta.registrarRespostaDaProposta,
+    revisar: acoesProposta.abrirVersaoNovaDaProposta,
   }[qual];
   return (await acao({}, dados)) as Estado;
 }
@@ -1085,5 +1092,303 @@ describe('versão congelada', () => {
       campos: { [CAMPO_PROPOSTA.titulo]: 'Plano Gama 2026, versão final' },
     });
     assert.equal(titulo.salvo, true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ciclo da versão (tarefa 3.12)
+// ---------------------------------------------------------------------------
+
+/** Proposta montada ao ponto de poder ser enviada, pelo caminho das telas. */
+async function prontaParaEnviar(validaAte: string | null = '2026-12-31') {
+  const alvo = await proposta();
+  const condicoes = await agir('condicoes', {
+    op: alvo.op,
+    propostaId: alvo.propostaId,
+    campos: {
+      [CAMPO_CONDICOES.prazoMeses]: '24',
+      [CAMPO_CONDICOES.diaVencimento]: '10',
+      [CAMPO_CONDICOES.escopo]: 'Plataforma de leilões judiciais, com dois ambientes.',
+      [CAMPO_CONDICOES.validaAte]: validaAte ?? '',
+    },
+  });
+  assert.equal(condicoes.salvo, true, `a massa não gravou as condições: ${String(condicoes.erro)}`);
+  const item = await agir('item', {
+    op: alvo.op,
+    propostaId: alvo.propostaId,
+    campos: ITEM_MENSAL,
+  });
+  assert.equal(item.salvo, true, `a massa não gravou o item: ${String(item.erro)}`);
+  return alvo;
+}
+
+describe('ciclo da proposta pela tela', () => {
+  test('envia: congela a versão, registra autor e data, e diz que nada foi liberado', async () => {
+    const alvo = await prontaParaEnviar();
+
+    const estado = await agir('enviar', { op: alvo.op, propostaId: alvo.propostaId });
+
+    assert.equal(estado.salvo, true, String(estado.erro));
+    // A frase de consequência é parte da entrega: sem ela a tela deixaria supor
+    // que enviar contratou algo.
+    assert.match(String(estado.observacao), /Nada foi contratado/i);
+    assert.match(String(estado.observacao), /acesso ao sistema de leilões/i);
+
+    const db = banco();
+    const linha = db.one<{
+      status: string;
+      congelada_em: string | null;
+      enviada_por_user_id: string | null;
+      enviada_por_nome: string | null;
+    }>(
+      `SELECT p.status, v.congelada_em, v.enviada_por_user_id, v.enviada_por_nome
+         FROM propostas p
+         JOIN proposta_versoes v ON v.proposta_id = p.id AND v.atual = 1
+        WHERE p.id = ?`,
+      [alvo.propostaId],
+    );
+    assert.equal(linha!.status, 'ENVIADA');
+    assert.ok(linha!.congelada_em);
+    assert.equal(linha!.enviada_por_user_id, alvo.op.userId);
+    assert.ok(linha!.enviada_por_nome);
+
+    // Enviar não muda a etapa do cadastro nem o estado da empresa.
+    const lead = db.one<{ status: string }>('SELECT status FROM leads WHERE id = ?', [alvo.leadId]);
+    assert.equal(lead!.status, 'NEGOCIACAO');
+    const org = db.one<{ status: string }>('SELECT status FROM organizations WHERE id = ?', [
+      alvo.organizacao,
+    ]);
+    assert.equal(org!.status, 'PROSPECT');
+  });
+
+  test('proposta com pendência não é enviada, e a tela diz onde olhar', async () => {
+    const alvo = await proposta();
+
+    const estado = await agir('enviar', { op: alvo.op, propostaId: alvo.propostaId });
+
+    assert.equal(estado.salvo, undefined);
+    assert.equal(estado.erro, mensagemRecusaProposta('montagem_pendente'));
+    const db = banco();
+    const linha = db.one<{ status: string; congelada_em: string | null }>(
+      `SELECT p.status, v.congelada_em FROM propostas p
+         JOIN proposta_versoes v ON v.proposta_id = p.id AND v.atual = 1
+        WHERE p.id = ?`,
+      [alvo.propostaId],
+    );
+    assert.equal(linha!.status, 'RASCUNHO');
+    assert.equal(linha!.congelada_em, null);
+  });
+
+  test('aceite registra o sim e não libera acesso nenhum', async () => {
+    const alvo = await prontaParaEnviar();
+    await agir('enviar', { op: alvo.op, propostaId: alvo.propostaId });
+
+    const estado = await agir('decidir', {
+      op: alvo.op,
+      propostaId: alvo.propostaId,
+      campos: { [CAMPO_CICLO.decisao]: 'ACEITA' },
+    });
+
+    assert.equal(estado.salvo, true, String(estado.erro));
+    assert.match(String(estado.observacao), /Contrato, assinatura e liberação de acesso/i);
+
+    const db = banco();
+    const linha = db.one<{ status: string; decisao: string; nome: string | null }>(
+      `SELECT p.status, v.decisao, v.decidida_por_nome AS nome FROM propostas p
+         JOIN proposta_versoes v ON v.proposta_id = p.id AND v.atual = 1
+        WHERE p.id = ?`,
+      [alvo.propostaId],
+    );
+    assert.equal(linha!.status, 'ACEITA');
+    assert.equal(linha!.decisao, 'ACEITA');
+    assert.ok(linha!.nome);
+
+    const org = db.one<{ status: string }>('SELECT status FROM organizations WHERE id = ?', [
+      alvo.organizacao,
+    ]);
+    assert.equal(org!.status, 'PROSPECT');
+    const transicoes = db.one<{ total: number }>(
+      'SELECT COUNT(*) AS total FROM organization_status_transicoes WHERE organization_id = ?',
+      [alvo.organizacao],
+    );
+    assert.equal(transicoes!.total, 0);
+  });
+
+  test('recusa sem motivo volta o aviso no campo do motivo', async () => {
+    const alvo = await prontaParaEnviar();
+    await agir('enviar', { op: alvo.op, propostaId: alvo.propostaId });
+
+    const estado = await agir('decidir', {
+      op: alvo.op,
+      propostaId: alvo.propostaId,
+      campos: { [CAMPO_CICLO.decisao]: 'RECUSADA', [CAMPO_CICLO.motivo]: '' },
+    });
+
+    assert.equal(estado.salvo, undefined);
+    assert.equal(
+      estado.campos?.[CAMPO_CICLO.motivo],
+      mensagemRecusaProposta('decisao_motivo_obrigatorio'),
+    );
+  });
+
+  /**
+   * Aqui só a recusa. O caminho em que a expiração **passa** mora em
+   * `tests/propostas/ciclo.test.ts`, que injeta o relógio: nesta borda o
+   * relógio é o do sistema, e não há como fazer uma data futura virar passado.
+   * Antedatar a validade no banco também não serve — a versão congelada é
+   * imutável, e o gatilho de 013 recusa, o que é justamente o certo.
+   */
+  test('expiração é recusada enquanto a validade não passa', async () => {
+    const alvo = await prontaParaEnviar('2099-12-31');
+    await agir('enviar', { op: alvo.op, propostaId: alvo.propostaId });
+
+    const estado = await agir('decidir', {
+      op: alvo.op,
+      propostaId: alvo.propostaId,
+      campos: { [CAMPO_CICLO.decisao]: 'EXPIRADA' },
+    });
+
+    // Mensagem geral, e não aviso no campo: `decisao` é campo escondido, que
+    // cada botão preenche — aviso pendurado nele ninguém veria.
+    assert.equal(estado.erro, mensagemRecusaProposta('validade_nao_vencida'));
+    assert.equal(estado.campos, undefined);
+    const linha = banco().one<{ status: string }>('SELECT status FROM propostas WHERE id = ?', [
+      alvo.propostaId,
+    ]);
+    assert.equal(linha!.status, 'ENVIADA');
+  });
+
+  test('revisão abre a versão 2 com os itens da 1, e a 1 fica inteira', async () => {
+    const alvo = await prontaParaEnviar();
+    await agir('enviar', { op: alvo.op, propostaId: alvo.propostaId });
+    await agir('decidir', {
+      op: alvo.op,
+      propostaId: alvo.propostaId,
+      campos: { [CAMPO_CICLO.decisao]: 'RECUSADA', [CAMPO_CICLO.motivo]: 'Preço' },
+    });
+
+    const estado = await agir('revisar', { op: alvo.op, propostaId: alvo.propostaId });
+    assert.equal(estado.salvo, true, String(estado.erro));
+
+    const visao = visaoDaProposta(banco(), contexto(alvo.op), alvo.propostaId);
+    assert.ok(visao);
+    assert.equal(visao.proposta.status, 'RASCUNHO');
+    assert.equal(visao.versao?.numero, 2);
+    assert.equal(visao.versao?.congelada_em, null);
+    assert.equal(visao.versao?.prazo_meses, 24);
+    // Validade não é herdada: a nova versão nasceria vencida.
+    assert.equal(visao.versao?.valida_ate, null);
+    assert.equal(visao.itens.length, 1);
+    assert.equal(visao.totais.mensalCentavos, 120_000);
+    // A versão 1 aparece no histórico, com a decisão dela.
+    assert.equal(visao.anteriores.length, 1);
+    assert.equal(visao.anteriores[0]?.numero, 1);
+    assert.equal(visao.anteriores[0]?.decisao, 'RECUSADA');
+    // E o painel do ciclo já fala da versão 2, sem envio e sem decisão.
+    assert.equal(visao.ciclo?.numero, 2);
+    assert.equal(visao.ciclo?.enviadaEm, null);
+    assert.equal(visao.ciclo?.decisao, null);
+
+    // Com a versão aberta de novo, condição e item voltam a ser editáveis.
+    const condicao = await agir('condicoes', {
+      op: alvo.op,
+      propostaId: alvo.propostaId,
+      campos: { [CAMPO_CONDICOES.prazoMeses]: '36' },
+    });
+    assert.equal(condicao.salvo, true, String(condicao.erro));
+  });
+
+  test('proposta aceita não se revisa pela tela', async () => {
+    const alvo = await prontaParaEnviar();
+    await agir('enviar', { op: alvo.op, propostaId: alvo.propostaId });
+    await agir('decidir', {
+      op: alvo.op,
+      propostaId: alvo.propostaId,
+      campos: { [CAMPO_CICLO.decisao]: 'ACEITA' },
+    });
+
+    const estado = await agir('revisar', { op: alvo.op, propostaId: alvo.propostaId });
+    assert.equal(estado.erro, mensagemRecusaProposta('proposta_aceita'));
+    const versoes = banco().one<{ total: number }>(
+      'SELECT COUNT(*) AS total FROM proposta_versoes WHERE proposta_id = ?',
+      [alvo.propostaId],
+    );
+    assert.equal(versoes!.total, 1);
+  });
+
+  test('a visão do ciclo traz quem apresentou e a resposta, para o painel', async () => {
+    const alvo = await prontaParaEnviar();
+    await agir('enviar', { op: alvo.op, propostaId: alvo.propostaId });
+    await agir('decidir', {
+      op: alvo.op,
+      propostaId: alvo.propostaId,
+      campos: { [CAMPO_CICLO.decisao]: 'RECUSADA', [CAMPO_CICLO.motivo]: 'Orçamento de 2027' },
+    });
+
+    const visao = visaoDaProposta(banco(), contexto(alvo.op), alvo.propostaId);
+    assert.ok(visao?.ciclo);
+    assert.ok(visao.ciclo.enviadaEm);
+    assert.ok(visao.ciclo.enviadaPorNome);
+    assert.equal(visao.ciclo.decisao, 'RECUSADA');
+    assert.equal(visao.ciclo.decisaoMotivo, 'Orçamento de 2027');
+    assert.ok(visao.ciclo.decididaPorNome);
+    assert.ok(visao.ciclo.congeladaEm);
+  });
+
+  test('sem CSRF nenhuma das três passa', async () => {
+    const alvo = await prontaParaEnviar();
+
+    for (const qual of ['enviar', 'decidir', 'revisar'] as const) {
+      const estado = await agir(qual, {
+        op: alvo.op,
+        propostaId: alvo.propostaId,
+        campos: { [CAMPO_CICLO.decisao]: 'ACEITA' },
+        csrf: null,
+      });
+      assert.equal(estado.salvo, undefined, `${qual} passou sem CSRF`);
+      assert.ok(estado.erro, `${qual} não explicou a recusa`);
+    }
+    const linha = banco().one<{ status: string }>('SELECT status FROM propostas WHERE id = ?', [
+      alvo.propostaId,
+    ]);
+    assert.equal(linha!.status, 'RASCUNHO');
+  });
+
+  test('sessão da Central não movimenta o ciclo de proposta nenhuma', async () => {
+    const alvo = await prontaParaEnviar();
+    await agir('enviar', { op: alvo.op, propostaId: alvo.propostaId });
+
+    // Cookie de cliente não é cookie de Painel, e o alvo é a proposta da
+    // **própria** empresa dessa sessão: nem assim ela decide. Decidir proposta
+    // é ato da Flex, e o aceite do cliente é a assinatura do contrato (3.14).
+    const sessaoDaEmpresa = cliente(alvo.organizacao);
+    const negada = await agir('decidir', {
+      op: sessaoDaEmpresa,
+      propostaId: alvo.propostaId,
+      campos: { [CAMPO_CICLO.decisao]: 'ACEITA' },
+    });
+    assert.equal(negada.salvo, undefined);
+    assert.ok(negada.erro);
+    const linha = banco().one<{ status: string }>('SELECT status FROM propostas WHERE id = ?', [
+      alvo.propostaId,
+    ]);
+    assert.equal(linha!.status, 'ENVIADA');
+  });
+
+  test('quem vê proposta e não vê preço não movimenta o ciclo', async () => {
+    const alvo = await prontaParaEnviar();
+    banco().run(
+      "DELETE FROM role_permissions WHERE role_id = 'rol_comercial' AND permission_id = 'per_preco_ler'",
+    );
+    const comercial = operador(`comercial_${sequencia}`, 'rol_comercial');
+
+    for (const qual of ['enviar', 'decidir', 'revisar'] as const) {
+      const estado = await agir(qual, {
+        op: comercial,
+        propostaId: alvo.propostaId,
+        campos: { [CAMPO_CICLO.decisao]: 'ACEITA' },
+      });
+      assert.equal(estado.erro, MENSAGEM_SEM_PRECO, `${qual} não cobrou preço.ler`);
+    }
   });
 });

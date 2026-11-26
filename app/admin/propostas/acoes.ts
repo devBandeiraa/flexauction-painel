@@ -2,9 +2,12 @@
 
 import {
   processarCondicoesDaProposta,
+  processarDecisaoDaProposta,
+  processarEnvioDaProposta,
   processarIdentidadeDaProposta,
   processarItemDaProposta,
   processarRemocaoDeItem,
+  processarRevisaoDaProposta,
   type EstadoProposta,
 } from '@/lib/propostas/fluxo-proposta';
 
@@ -52,4 +55,32 @@ export async function removerItemDaProposta(
   dados: FormData,
 ): Promise<EstadoProposta> {
   return processarRemocaoDeItem(dados);
+}
+
+// ---------------------------------------------------------------------------
+// Ciclo da versão (tarefa 3.12)
+// ---------------------------------------------------------------------------
+
+/** Congela a versão aberta e registra que ela foi apresentada à empresa. */
+export async function enviarPropostaAEmpresa(
+  _anterior: EstadoProposta,
+  dados: FormData,
+): Promise<EstadoProposta> {
+  return processarEnvioDaProposta(dados);
+}
+
+/** Registra a resposta da empresa: aceite, recusa ou expiração. */
+export async function registrarRespostaDaProposta(
+  _anterior: EstadoProposta,
+  dados: FormData,
+): Promise<EstadoProposta> {
+  return processarDecisaoDaProposta(dados);
+}
+
+/** Abre a versão seguinte, com as condições e os itens da atual. */
+export async function abrirVersaoNovaDaProposta(
+  _anterior: EstadoProposta,
+  dados: FormData,
+): Promise<EstadoProposta> {
+  return processarRevisaoDaProposta(dados);
 }

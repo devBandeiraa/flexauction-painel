@@ -143,7 +143,7 @@ export function ConstrutorProposta({
  * seguinte sai igual à anterior sem ninguém perceber — foi o defeito medido no
  * controle de estado do cliente (D-183 e vizinhança).
  */
-function useEnvio(acao: AcaoProposta, tokenCsrf: string, propostaId: string) {
+export function useEnvio(acao: AcaoProposta, tokenCsrf: string, propostaId: string) {
   const [estado, setEstado] = React.useState<EstadoProposta>(ESTADO_PROPOSTA_INICIAL);
   const [enviando, setEnviando] = React.useState(false);
   const [gravacoes, setGravacoes] = React.useState(0);
@@ -195,8 +195,8 @@ function useEnvio(acao: AcaoProposta, tokenCsrf: string, propostaId: string) {
   return { estado, setEstado, enviando, gravacoes, formulario, enviar };
 }
 
-/** Os avisos de resultado, iguais nos quatro formulários. */
-function Resultado({
+/** Os avisos de resultado, iguais nos quatro formulários e no painel do ciclo. */
+export function Resultado({
   estado,
   gravado,
   semMudanca,

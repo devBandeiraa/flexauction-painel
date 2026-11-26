@@ -39,6 +39,7 @@ import { pode } from '../auth/rbac.ts';
 import { abrirPorteiroDoPainel } from '../painel/porteiro.ts';
 import { abrirBordaDoPainel } from '../crm/borda-painel.ts';
 import { propostaEOrganizacao } from './visao-proposta.ts';
+import { abrirVersaoNova, enviarProposta, registrarDecisaoDaProposta } from './ciclo.ts';
 import {
   adicionarItem,
   atualizarItem,
@@ -63,6 +64,7 @@ import {
   QUANTIDADE_ITEM_MAXIMA,
 } from '../dominio/proposta.ts';
 import {
+  CAMPO_CICLO,
   CAMPO_CONDICOES,
   CAMPO_ITEM,
   CAMPO_NOVA_PROPOSTA,
@@ -162,6 +164,24 @@ export function mensagemRecusaProposta(motivo: MotivoFalhaProposta): string {
       return 'Este item não está mais na versão: ele pode ter sido removido enquanto a tela estava aberta. A lista acima já é a de agora.';
     case 'itens_demais':
       return `Esta versão já tem ${ITENS_MAXIMOS_POR_VERSAO} itens, que é o teto. Agrupe linhas parecidas ou abra uma versão nova.`;
+    case 'montagem_pendente':
+      return 'Esta versão ainda não está pronta para ser apresentada: o quadro “O que falta” ao lado lista o que impede. Congelar é definitivo, então a conferência é antes.';
+    case 'versao_nao_enviada':
+      return 'Esta versão ainda não foi apresentada à empresa, então não há resposta para registrar. Envie-a primeiro.';
+    case 'decisao_ja_registrada':
+      return 'Esta versão já tem desfecho registrado, e desfecho não se reescreve: ele é a evidência da resposta da empresa. Se a negociação voltou, abra uma versão nova.';
+    case 'decisao_invalida':
+      return 'Não entendemos qual desfecho registrar. Recarregue a página e escolha de novo.';
+    case 'decisao_motivo_obrigatorio':
+      return 'Escreva por que a empresa recusou: é o que a conciliação e o relatório de perdas vão ler meses depois.';
+    case 'validade_nao_vencida':
+      return 'Esta proposta não expirou: ou ela não tem data de validade, ou a data ainda não passou. Proposta que ainda vale e não vai andar se registra como recusada, com o motivo.';
+    case 'proposta_aceita':
+      return 'Esta proposta foi aceita, e proposta aceita não se revisa: mudar o que a empresa já aceitou é aditivo de contrato, com aceite novo. A versão aceita fica como está.';
+    case 'versao_aberta_existente':
+      return 'A versão atual ainda está aberta: é nela que se mexe. Versão nova só faz sentido depois de a atual ter sido apresentada.';
+    case 'versoes_demais':
+      return 'Esta proposta já chegou ao teto de versões. A essa altura, o que a negociação pede é uma proposta nova.';
     default:
       return 'Não foi possível gravar. Recarregue a página e tente de novo.';
   }
@@ -509,4 +529,136 @@ export async function processarRemocaoDeItem(
   );
 
   return responder(resultado, tentativa, {});
+}
+
+// ---------------------------------------------------------------------------
+// Ciclo da versão: envio, decisão e revisão (tarefa 3.12)
+// ---------------------------------------------------------------------------
+
+/**
+ * Só o motivo entra no mapa, e a ausência de `decisao` é deliberada.
+ *
+ * O campo `decisao` é escondido: cada botão o preenche antes de enviar. Aviso
+ * pendurado nele é aviso que ninguém vê — então recusa que aponta `decisao`
+ * (desfecho fora do catálogo, validade que ainda não passou) vira mensagem
+ * geral, que é onde a pessoa lê. Mesma regra que `responder` já aplica a campo
+ * que o formulário não tem.
+ */
+const CAMPOS_DO_CICLO: Record<string, string> = {
+  motivo: CAMPO_CICLO.motivo,
+};
+
+/**
+ * Congela a versão aberta e registra que ela foi apresentada à empresa.
+ *
+ * A observação do êxito diz as duas coisas que a pessoa precisa saber e que a
+ * tela não mostra sozinha: a versão virou registro imutável, e enviar não
+ * contrata nem libera acesso. É a mesma frase de consequência que a criação da
+ * proposta já traz.
+ */
+export async function processarEnvioDaProposta(
+  dados: FormData,
+  tentativa = Date.now(),
+): Promise<EstadoProposta> {
+  const aberta = abrirProposta(dados, tentativa);
+  if (!aberta.ok) return aberta.estado;
+
+  const resultado = enviarProposta(
+    aberta.db,
+    aberta.ctx,
+    { organizacao: aberta.organizacao, propostaId: aberta.propostaId },
+    aberta.contexto,
+  );
+
+  const estado = responder(resultado, tentativa, CAMPOS_DO_CICLO);
+  if (!estado.salvo) return estado;
+  return {
+    ...estado,
+    observacao:
+      'A versão está congelada: ela é o registro do que foi apresentado e não muda mais. ' +
+      'Nada foi contratado e nenhum acesso ao sistema de leilões foi liberado.',
+  };
+}
+
+/**
+ * Registra a resposta da empresa: aceite, recusa ou expiração.
+ *
+ * Um formulário por desfecho na tela, uma função aqui: o que muda entre os três
+ * é o valor do campo `decisao`, e a regra inteira — motivo obrigatório na
+ * recusa, validade vencida na expiração — mora em `ciclo.ts`.
+ */
+export async function processarDecisaoDaProposta(
+  dados: FormData,
+  tentativa = Date.now(),
+): Promise<EstadoProposta> {
+  const aberta = abrirProposta(dados, tentativa);
+  if (!aberta.ok) return aberta.estado;
+
+  const decisao = texto(dados, CAMPO_CICLO.decisao);
+  const resultado = registrarDecisaoDaProposta(
+    aberta.db,
+    aberta.ctx,
+    {
+      organizacao: aberta.organizacao,
+      propostaId: aberta.propostaId,
+      decisao,
+      motivo: texto(dados, CAMPO_CICLO.motivo),
+    },
+    aberta.contexto,
+  );
+
+  const estado = responder(resultado, tentativa, CAMPOS_DO_CICLO);
+  if (!estado.salvo) return estado;
+  return { ...estado, observacao: OBSERVACAO_DA_DECISAO[decisao] ?? undefined };
+}
+
+/**
+ * A frase de consequência de cada desfecho.
+ *
+ * A do aceite é a que mais importa, e é a regra que não se negocia da seção 2:
+ * dizer "sim" numa proposta não dá acesso ao sistema de leilões. Sem esta
+ * frase, a tela deixaria a pessoa supor que o aceite liberou algo — e ela iria
+ * procurar na Central um acesso que não existe.
+ */
+const OBSERVACAO_DA_DECISAO: Record<string, string> = {
+  ACEITA:
+    'O aceite ficou registrado na versão, com autor e data. Contrato, assinatura e liberação de ' +
+    'acesso são passos seguintes: nada disso foi feito agora.',
+  RECUSADA:
+    'A recusa e o motivo ficaram registrados na versão. Se a negociação voltar, abra uma versão ' +
+    'nova — esta fica inteira no histórico.',
+  EXPIRADA:
+    'A expiração ficou registrada na versão. Para retomar a conversa, abra uma versão nova com ' +
+    'validade nova.',
+};
+
+/**
+ * Abre a versão seguinte, com as condições e os itens da atual.
+ *
+ * Devolve `versaoId` para a tela poder dizer qual versão nasceu — e a releitura
+ * do componente já traz o formulário de condições aberto de novo, porque a
+ * versão nova é editável.
+ */
+export async function processarRevisaoDaProposta(
+  dados: FormData,
+  tentativa = Date.now(),
+): Promise<EstadoProposta> {
+  const aberta = abrirProposta(dados, tentativa);
+  if (!aberta.ok) return aberta.estado;
+
+  const resultado = abrirVersaoNova(
+    aberta.db,
+    aberta.ctx,
+    { organizacao: aberta.organizacao, propostaId: aberta.propostaId },
+    aberta.contexto,
+  );
+
+  const estado = responder(resultado, tentativa, CAMPOS_DO_CICLO);
+  if (!estado.salvo) return estado;
+  return {
+    ...estado,
+    observacao:
+      'A versão nova nasceu aberta, com as condições e os itens da anterior — a validade e a nota ' +
+      'interna não vêm copiadas. A versão anterior fica inteira no histórico.',
+  };
 }

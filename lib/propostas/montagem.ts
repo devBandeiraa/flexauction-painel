@@ -155,7 +155,19 @@ export type MotivoFalhaProposta =
   | 'sinal_do_desconto'
   | 'item_inexistente'
   | 'itens_demais'
-  | 'codigo_indisponivel';
+  | 'codigo_indisponivel'
+  // Ciclo da versão (tarefa 3.12). Moram na mesma união porque a tela é a
+  // mesma e `mensagemRecusaProposta` é o único tradutor de motivo do módulo:
+  // duas uniões obrigariam a tela a saber de qual delas veio a recusa.
+  | 'montagem_pendente'
+  | 'versao_nao_enviada'
+  | 'decisao_ja_registrada'
+  | 'decisao_invalida'
+  | 'decisao_motivo_obrigatorio'
+  | 'validade_nao_vencida'
+  | 'proposta_aceita'
+  | 'versao_aberta_existente'
+  | 'versoes_demais';
 
 export type ResultadoProposta =
   | { ok: true; alterou: boolean; propostaId: string; versaoId: string | null; itemId?: string }
@@ -486,8 +498,13 @@ export type MontagemDaProposta = {
   pendencias: PendenciaDeMontagem[];
 };
 
-/** Itens de uma versão, na ordem em que aparecem na proposta. */
-function itensDaVersao(db: Banco, ctx: Contexto, versaoId: string, orgId: string): ItemMontado[] {
+/**
+ * Itens de uma versão, na ordem em que aparecem na proposta.
+ *
+ * Exportada desde a 3.12: a revisão precisa dos itens da versão **com a
+ * conferência de catálogo**, e remapear a linha crua passava por cima dela.
+ */
+export function itensDaVersao(db: Banco, ctx: Contexto, versaoId: string, orgId: string): ItemMontado[] {
   const linhas = repositorio(db, ctx).lista<ItemBruto>('proposta_itens', {
     organizacao: orgId,
     onde: 'versao_id = ?',

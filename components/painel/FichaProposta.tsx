@@ -242,13 +242,19 @@ const FRASE_DA_PENDENCIA: Record<PendenciaDeMontagem, string> = {
 
 export function PendenciasDaProposta({ visao }: { visao: VisaoProposta }) {
   const { pendencias } = visao;
+  // Depois do envio o painel fala no passado. Dizer "pode ser apresentada" de
+  // uma versão que já foi é afirmar o que não é verdade — e a frase existe
+  // justamente para responder "dá para enviar?".
+  const apresentada = Boolean(visao.ciclo?.enviadaEm);
   return (
-    <Painel titulo="Antes de apresentar">
+    <Painel titulo={apresentada ? 'Conferência da versão' : 'Antes de apresentar'}>
       {pendencias.length === 0 ? (
         <p className="flex items-start gap-2 px-4 py-3.5 text-[0.8125rem] leading-relaxed text-ink-soft">
           <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
           <span>
-            As sete condições e os itens estão completos. Esta versão pode ser apresentada.
+            {apresentada
+              ? 'As sete condições e os itens estavam completos quando esta versão foi apresentada.'
+              : 'As sete condições e os itens estão completos. Esta versão pode ser apresentada.'}
           </span>
         </p>
       ) : (

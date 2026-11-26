@@ -116,3 +116,19 @@ export type EstadoProposta = {
 };
 
 export const ESTADO_PROPOSTA_INICIAL: EstadoProposta = {};
+
+/**
+ * Formulário do ciclo da proposta (tarefa 3.12): envio, decisão e revisão.
+ *
+ * Três gestos, um mapa só, porque os três mandam a mesma coisa — a proposta e,
+ * na decisão, o desfecho e o motivo. A organização não está aqui, como em
+ * nenhum formulário desta tela (D-100): a empresa dona sai da proposta, no
+ * servidor.
+ */
+export const CAMPO_CICLO = {
+  proposta: 'propostaId',
+  /** `ACEITA`, `RECUSADA` ou `EXPIRADA`. Só o formulário da decisão o manda. */
+  decisao: 'decisao',
+  /** Obrigatório na recusa; observação opcional no aceite e na expiração. */
+  motivo: 'motivoDecisao',
+} as const;

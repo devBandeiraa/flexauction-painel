@@ -11,6 +11,7 @@ import {
   VersoesAnteriores,
 } from '@/components/painel/FichaProposta';
 import { ConstrutorProposta } from '@/components/painel/ConstrutorProposta';
+import { CicloProposta } from '@/components/painel/CicloProposta';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
@@ -20,9 +21,12 @@ import { visaoDaProposta } from '@/lib/propostas/visao-proposta';
 import { responsaveisPossiveis } from '@/lib/crm/interessados';
 import { sairDoPainel } from '../../acoes';
 import {
+  abrirVersaoNovaDaProposta,
+  enviarPropostaAEmpresa,
   gravarCondicoesDaProposta,
   gravarIdentidadeDaProposta,
   gravarItemDaProposta,
+  registrarRespostaDaProposta,
   removerItemDaProposta,
 } from '../acoes';
 
@@ -151,6 +155,21 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
           <div className="order-1 min-w-0 space-y-4 lg:sticky lg:top-6 lg:order-2">
             <TotaisDaProposta visao={visao} />
             <PendenciasDaProposta visao={visao} />
+            {/* O ciclo vem **depois** das pendências, e a ordem é a leitura da
+                coluna: quanto a proposta vale, o que ainda falta, e só então o
+                que se pode fazer. Com o painel de ações acima das pendências,
+                "Enviar à empresa" ficaria inerte sem que a lista do motivo
+                estivesse à vista. */}
+            <CicloProposta
+              visao={visao}
+              tokenCsrf={tokenCsrf}
+              podeEditar={podeEditar}
+              acoes={{
+                enviar: enviarPropostaAEmpresa,
+                decidir: registrarRespostaDaProposta,
+                revisar: abrirVersaoNovaDaProposta,
+              }}
+            />
             <VersoesAnteriores visao={visao} />
           </div>
         </div>

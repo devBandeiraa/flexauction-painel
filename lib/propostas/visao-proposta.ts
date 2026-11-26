@@ -19,8 +19,14 @@ import {
   type MontagemDaProposta,
   type PendenciaDeMontagem,
   type TotaisDaVersao,
+  type VersaoBruta,
 } from './montagem.ts';
-import { eStatusProposta, type StatusProposta } from '../dominio/proposta.ts';
+import {
+  eDecisaoVersaoProposta,
+  eStatusProposta,
+  type DecisaoVersaoProposta,
+  type StatusProposta,
+} from '../dominio/proposta.ts';
 
 export type { ItemMontado, PendenciaDeMontagem, TotaisDaVersao };
 
@@ -72,6 +78,58 @@ export function propostaEOrganizacao(
   return { id: linha.id, organizationId: linha.organization_id, status: linha.status };
 }
 
+/** O ciclo da versão atual, como o painel de ações o lê. */
+export type CicloDaVersao = {
+  versaoId: string;
+  numero: number;
+  congeladaEm: string | null;
+  enviadaEm: string | null;
+  enviadaPorNome: string | null;
+  decisao: DecisaoVersaoProposta | null;
+  decididaEm: string | null;
+  decididaPorNome: string | null;
+  decisaoMotivo: string | null;
+  validaAte: string | null;
+};
+
+/**
+ * As colunas de evidência da versão atual.
+ *
+ * Consulta por id de versão, com a organização no `WHERE`: a versão já veio da
+ * montagem, que filtrou por empresa, e repetir o filtro aqui é o hábito que
+ * impede uma leitura futura de escapar do recorte.
+ */
+function cicloDaVersao(db: Banco, orgId: string, versao: VersaoBruta): CicloDaVersao {
+  const linha = db.one<{
+    enviada_por_nome: string | null;
+    decidida_em: string | null;
+    decidida_por_nome: string | null;
+    decisao_motivo: string | null;
+  }>(
+    `SELECT enviada_por_nome, decidida_em, decidida_por_nome, decisao_motivo
+       FROM proposta_versoes WHERE id = ? AND organization_id = ?`,
+    [versao.id, orgId],
+  );
+  // Decisão fora do catálogo levanta em vez de virar texto na tela: é o mesmo
+  // critério do status da proposta, e um desfecho que o domínio não entende
+  // faria o painel oferecer a ação errada.
+  if (versao.decisao !== null && !eDecisaoVersaoProposta(versao.decisao)) {
+    throw new Error(`Decisão de versão desconhecida no banco: ${String(versao.decisao)}`);
+  }
+  return {
+    versaoId: versao.id,
+    numero: versao.numero,
+    congeladaEm: versao.congelada_em,
+    enviadaEm: versao.enviada_em,
+    enviadaPorNome: linha?.enviada_por_nome ?? null,
+    decisao: versao.decisao,
+    decididaEm: linha?.decidida_em ?? null,
+    decididaPorNome: linha?.decidida_por_nome ?? null,
+    decisaoMotivo: linha?.decisao_motivo ?? null,
+    validaAte: versao.valida_ate,
+  };
+}
+
 /** Uma versão anterior, como a tela a lista. */
 export type VersaoAnterior = {
   id: string;
@@ -87,6 +145,16 @@ export type VersaoAnterior = {
 export type VisaoProposta = MontagemDaProposta & {
   /** A empresa dona. O nome que a tela mostra, e o id para o link da ficha. */
   empresa: { id: string; nome: string; status: string };
+  /**
+   * O ciclo da versão atual (tarefa 3.12): quem apresentou, quando, e qual foi
+   * a resposta da empresa.
+   *
+   * Vem em consulta própria, e não em `VersaoBruta`, porque são colunas de
+   * **evidência** e não de montagem: `montagem.ts` nunca as lê para decidir o
+   * que gravar, e carregá-las ali faria o tipo da versão crescer para todo
+   * mundo por causa de um painel só. `null` em proposta sem versão nenhuma.
+   */
+  ciclo: CicloDaVersao | null;
   /** O cadastro de origem, quando há. Proposta de renovação nasce sem. */
   lead: { id: string; protocolo: string | null; status: string } | null;
   responsavel: { id: string; nome: string } | null;
@@ -156,6 +224,7 @@ export function visaoDaProposta(
         // conciliação. O nome diz o que houve.
         { id: alvo.organizationId, nome: 'Empresa excluída', status: 'EXCLUIDA' },
     lead: lead ? { id: lead.id, protocolo: lead.protocolo, status: lead.status } : null,
+    ciclo: montagem.versao ? cicloDaVersao(db, alvo.organizationId, montagem.versao) : null,
     responsavel: pessoa(db, montagem.proposta.responsavel_user_id),
     autor: pessoa(db, montagem.proposta.criado_por_user_id),
     anteriores: versoesAnteriores(db, alvo.organizationId, alvo.id, montagem.versao?.id ?? null),

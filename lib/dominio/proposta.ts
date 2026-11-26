@@ -199,6 +199,14 @@ export const LIMITE_OBSERVACAO_REAJUSTE = 500;
 export const LIMITE_ESCOPO_PROPOSTA = 10000;
 export const LIMITE_OBSERVACOES_PROPOSTA = 5000;
 export const LIMITE_NOTA_INTERNA_PROPOSTA = 2000;
+/**
+ * Motivo da decisão da proposta (tarefa 3.12): obrigatório na recusa, opcional
+ * no aceite e na expiração. Dois mil caracteres porque é a frase que explica
+ * por que a negociação acabou daquele jeito — ela é lida meses depois, na
+ * conciliação e no relatório de perdas, e um limite curto viraria "preço" sem
+ * contexto.
+ */
+export const LIMITE_MOTIVO_DECISAO = 2000;
 
 /**
  * Tetos de prazo e de fidelidade, em meses: 600 (cinquenta anos).
