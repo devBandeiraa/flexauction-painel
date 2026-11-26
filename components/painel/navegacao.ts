@@ -23,6 +23,17 @@ export function navegacaoDoPainel(ctx: Contexto, caminhoAtual: string): ItemNave
     itens.push({ rotulo: 'Funil', href: '/admin/funil' });
   }
 
+  // Configuração vem depois do trabalho, e só para quem configura: hoje é o
+  // administrador master, o único papel com `catalogo_documento.gerenciar`
+  // (migração `010`). Quem não tem a permissão não vê o item, porque menu que
+  // leva a uma tela de "sem permissão" ensina errado o que o sistema faz.
+  if (pode(ctx, 'catalogo_documento.gerenciar')) {
+    // "Documentos" e não "Documentos exigidos": com três áreas, o rótulo longo
+    // era cortado pela faixa rolável do celular em 320 px, e o item cortado era
+    // justamente o da página aberta. O título da página continua inteiro.
+    itens.push({ rotulo: 'Documentos', href: '/admin/configuracoes/documentos' });
+  }
+
   return itens.map((item) => ({
     ...item,
     atual: caminhoAtual === item.href || caminhoAtual.startsWith(`${item.href}/`),

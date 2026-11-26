@@ -88,7 +88,8 @@ export type TipoDocumento = {
   ativo: number;
   condicao: string | null;
   descricao: string | null;
-  /** Quem configurou o tipo pela última vez (tarefa 3.7). */
+  /** Quem configurou o tipo pela última vez, e quando (tarefas 3.7 e 3.7b). */
+  atualizado_em: string;
   atualizado_por_user_id: string | null;
 };
 

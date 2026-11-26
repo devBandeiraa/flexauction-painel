@@ -24,18 +24,17 @@
  * `FLEX` e `lead.ler`. Sessão de cliente não tem cookie de Painel, então não
  * chega aqui; e se chegasse, o porteiro recusaria antes de qualquer escrita.
  */
-import { banco, type Banco } from '../db/driver.ts';
-import { cabecalhosAtuais, requisicaoAtual, sessaoDaArea } from '../auth/servidor.ts';
-import { protegerMutacao, mensagemRecusa } from '../seguranca/requisicao.ts';
-import { atorDoContexto, origemDoContexto, type Ator, type Origem } from '../auditoria.ts';
+import type { Banco } from '../db/driver.ts';
+import { abrirPorteiroDoPainel, MENSAGEM_SESSAO_PAINEL } from '../painel/porteiro.ts';
+import type { Ator, Origem } from '../auditoria.ts';
 import { pode } from '../auth/rbac.ts';
 import type { ChavePermissao } from '../auth/permissoes.ts';
 import type { Contexto } from '../tenant/contexto.ts';
 import { organizacaoDoLead } from './ficha-interessado.ts';
 import type { EstadoControleLead } from './estados.ts';
 
-export const MENSAGEM_SESSAO =
-  'Sua sessão do Painel expirou. Entre de novo em outra aba e repita a ação.';
+/** A mesma frase do porteiro: a sessão que expira é a do Painel. */
+export const MENSAGEM_SESSAO = MENSAGEM_SESSAO_PAINEL;
 
 export const MENSAGEM_LEAD_FORA_DE_ALCANCE =
   'Este cadastro não está mais no seu alcance: ele pode ter sido excluído enquanto a tela estava aberta. Volte para a fila e abra de novo.';
@@ -99,39 +98,22 @@ export function abrirBordaDoPainel(
   permissao: PermissaoDaFicha,
   tentativa: number,
 ): BordaDoPainel {
-  const db = banco();
-  const { ip, userAgent } = requisicaoAtual();
+  const porteiro = abrirPorteiroDoPainel(dados);
+  if (!porteiro.ok) return { ok: false, estado: { erro: porteiro.erro, tentativa } };
 
-  const leitura = sessaoDaArea('PAINEL');
-  if (!leitura.ok) return { ok: false, estado: { erro: MENSAGEM_SESSAO, tentativa } };
-
-  const protecao = protegerMutacao(
-    db,
-    { method: 'POST', headers: cabecalhosAtuais() },
-    {
-      area: 'PAINEL',
-      acao: 'api.mutacao',
-      identidade: leitura.ctx.userId,
-      sessaoId: leitura.sessao.id,
-      enderecoDireto: ip,
-    },
-    dados,
-  );
-  if (!protecao.ok) {
-    return { ok: false, estado: { erro: mensagemRecusa(protecao), tentativa } };
-  }
+  const { db, ctx } = porteiro;
 
   // Duas conferências, duas mensagens. Com uma só, quem não tem `lead.ler`
   // ouvia "não inclui a permissão de analisar documentos" — mandando pedir ao
   // administrador a permissão errada. Achado na revisão independente.
-  if (!pode(leitura.ctx, 'lead.ler')) {
+  if (!pode(ctx, 'lead.ler')) {
     return { ok: false, estado: { erro: MENSAGEM_SEM_LEITURA, tentativa } };
   }
-  if (!pode(leitura.ctx, CHAVE_DA_PERMISSAO[permissao])) {
+  if (!pode(ctx, CHAVE_DA_PERMISSAO[permissao])) {
     return { ok: false, estado: { erro: MENSAGEM_SEM_PERMISSAO[permissao], tentativa } };
   }
 
-  const alvo = organizacaoDoLead(db, leitura.ctx, idDoLead);
+  const alvo = organizacaoDoLead(db, ctx, idDoLead);
   if (!alvo) {
     return { ok: false, estado: { erro: MENSAGEM_LEAD_FORA_DE_ALCANCE, tentativa } };
   }
@@ -139,12 +121,9 @@ export function abrirBordaDoPainel(
   return {
     ok: true,
     db,
-    ctx: leitura.ctx,
+    ctx,
     leadId: alvo.id,
     organizacao: alvo.organizationId,
-    contexto: {
-      ator: atorDoContexto(db, leitura.ctx),
-      origem: origemDoContexto(leitura.ctx, { ip: protecao.ip, userAgent }),
-    },
+    contexto: porteiro.contexto,
   };
 }

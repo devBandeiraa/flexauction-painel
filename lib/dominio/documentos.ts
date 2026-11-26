@@ -57,9 +57,34 @@ export function obrigatoriedadeConhecida(valor: string | null | undefined): Obri
     : 'CONDICIONAL';
 }
 
+export const ROTULO_OBRIGATORIEDADE: Record<Obrigatoriedade, string> = {
+  OBRIGATORIO: 'Obrigatório',
+  CONDICIONAL: 'Condicional',
+  OPCIONAL: 'Opcional',
+};
+
+/**
+ * O que cada obrigatoriedade significa na prática, em uma frase.
+ *
+ * Mora no domínio, e não na visão da tela, porque a tela de configuração é
+ * `'use client'`: qualquer módulo que ela importe por **valor** entra no pacote
+ * do navegador, e a visão puxa o banco por dois níveis de import. Foi o defeito
+ * D-111, e desta vez quem o pegou foi o build.
+ */
+export const AJUDA_OBRIGATORIEDADE: Record<Obrigatoriedade, string> = {
+  OBRIGATORIO: 'Todo cadastro precisa enviar. A falta dele segura a análise.',
+  CONDICIONAL: 'Exigido só em certos casos. A condição aparece na tela do interessado.',
+  OPCIONAL: 'Pode ser enviado, mas nunca é cobrado.',
+};
+
 /** Escopo do tipo de documento (coluna `escopo`). */
 export const ESCOPOS_DOCUMENTO = ['EMPRESA', 'REPRESENTANTE'] as const;
 export type EscopoDocumento = (typeof ESCOPOS_DOCUMENTO)[number];
+
+export const ROTULO_ESCOPO: Record<EscopoDocumento, string> = {
+  EMPRESA: 'Da empresa',
+  REPRESENTANTE: 'Do representante',
+};
 
 /** Ações registradas em `documento_acessos`. */
 export const ACOES_ACESSO = [
