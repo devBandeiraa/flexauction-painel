@@ -255,6 +255,16 @@ export function gruposDaRevisao(
       rota: ROTA_EMPRESA,
       itens: [
         { rotulo: 'Nome', valor: limpar(lead.representante_nome) },
+        // CPF inteiro, e de propósito: quem lê esta tela é o próprio
+        // representante conferindo o que digitou, e máscara aqui esconderia
+        // justamente o erro de digitação que a revisão existe para pegar.
+        //
+        // Atenção para a fase 3: o comentário da migração 006_cadastro.sql
+        // diz que este campo só é lido por papel com documento.sensivel.ler
+        // e que a leitura é auditada. Isso ainda não existe em lugar nenhum:
+        // é requisito da ficha do cliente no Painel (tarefa 3.9), onde quem
+        // lê deixa de ser o dono do dado. cpfMascarado já está pronto e
+        // testado em lib/dominio/documentos-br.ts, esperando esse uso.
         { rotulo: 'CPF', valor: formatado(lead.representante_cpf, formatarCpf) },
         { rotulo: 'Cargo', valor: limpar(lead.representante_cargo) },
         { rotulo: 'Poderes de representação', valor: limpar(lead.representante_poderes) },

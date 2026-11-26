@@ -75,14 +75,18 @@ export const ESTADO_DOCUMENTOS_INICIAL: EstadoDocumentos = {};
  * que a pessoa recebe de uma falha que o servidor nunca vê: ele não registra
  * nada, e não há resposta de ação para contar a história.
  *
- * A causa foi medida no navegador (tarefa 2.21) e não é o nome do arquivo. No
- * Windows, caminho de arquivo acima de 260 caracteres (o MAX_PATH) não pode ser
- * aberto pelo navegador: a requisição morre no transporte, com erro de rede,
- * antes de sair da máquina. A medição isolou as duas variáveis: o mesmo nome de
- * 176 caracteres passa em caminho de 258 e falha em caminho de 278, e um nome
- * de 9 caracteres falha igual quando o caminho tem 280. Conexão caindo no meio
- * de um arquivo grande dá nesta mesma tela, então o texto cobre as duas causas
- * e diz o que fazer em cada uma.
+ * O que foi medido no navegador (tarefa 2.21): o gatilho é o comprimento do
+ * caminho do arquivo, e não o do nome. O mesmo nome de 176 caracteres passa em
+ * caminho de 258 e falha em caminho de 278; um nome de 9 caracteres falha igual
+ * quando o caminho tem 280. A falha aparece como erro de rede no transporte, e
+ * o servidor não registra requisição nenhuma. A fronteira de 260 caracteres
+ * coincide com o MAX_PATH do Windows, o que torna "o navegador não conseguiu
+ * abrir o arquivo" a explicação provável — mas isso é inferência, não medição:
+ * o erro que o Chromium reporta é de negociação de protocolo, que não casa com
+ * leitura de arquivo local. Por isso a mensagem fala da pasta, que é o que
+ * reproduz, e não do mecanismo. Conexão caindo no meio de um arquivo grande dá
+ * nesta mesma tela, então o texto cobre as duas causas e diz o que fazer em
+ * cada uma.
  */
 export const MENSAGEM_ENVIO_SEM_RESPOSTA =
   'O envio não chegou ao servidor. Costuma ser a conexão caindo no meio do envio, ou a pasta ' +

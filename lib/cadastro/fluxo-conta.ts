@@ -14,9 +14,10 @@
  *
  * **Por que a sessão abre antes de o e-mail ser confirmado**: o cadastro tem
  * vários passos e a pessoa precisa continuar agora, não depois de sair da
- * página para abrir a caixa de entrada. O que a confirmação governa é o
- * **envio** do cadastro (tarefa 2.14), não o preenchimento. Até lá, a conta não
- * é cliente, a organização está em `PROSPECT` e nada do produto foi liberado.
+ * página para abrir a caixa de entrada. A confirmação não trava nem o
+ * preenchimento nem o envio (D-067); ela serve à entrega do que vem depois.
+ * Em nenhum momento disso a conta vira cliente: a organização está em
+ * `PROSPECT` e nada do produto foi liberado.
  */
 import { banco } from '../db/driver.ts';
 import { protegerMutacao, mensagemRecusa } from '../seguranca/requisicao.ts';

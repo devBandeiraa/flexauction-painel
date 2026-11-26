@@ -1,11 +1,15 @@
 /**
  * Prova de posse do e-mail do representante (seção 4.2).
  *
- * O cadastro abre antes da confirmação — pedir para a pessoa sair, abrir o
- * e-mail e voltar antes de digitar qualquer coisa perde o interessado. O que a
- * confirmação governa é o que vem depois: **enviar** o cadastro exige endereço
- * confirmado (tarefa 2.14), porque todo o acompanhamento, o protocolo e a
- * cobrança futura dependem de a Flex alcançar essa caixa.
+ * O cadastro abre antes da confirmação: pedir para a pessoa sair, abrir o
+ * e-mail e voltar antes de digitar qualquer coisa perde o interessado.
+ *
+ * E o envio **também** não exige endereço confirmado, por decisão (D-067):
+ * `pendenciasDoEnvio` cobra dados da empresa, documentos obrigatórios e
+ * perguntas obrigatórias, e nada mais. A confirmação existe pela entrega: o
+ * acompanhamento, o protocolo e a cobrança futura dependem de a Flex alcançar
+ * essa caixa, e é por isso que o aviso com o protocolo sai logo no envio. Quem
+ * for transformar isso em barreira comece por D-067, que diz o que foi pesado.
  *
  * Desenho do token, igual ao da redefinição de senha e pelos mesmos motivos:
  *
