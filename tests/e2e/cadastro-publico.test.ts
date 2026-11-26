@@ -44,6 +44,9 @@ const { documentoLegal } = await import('../../lib/dominio/legal.ts');
 const { definirPortaEmail, criarPortaEmailDev } = await import(
   '../../lib/integracoes/email/index.ts'
 );
+const { definirPortaCadastroEmpresa, criarPortaCadastroEmpresaDev } = await import(
+  '../../lib/integracoes/cadastro-empresa/index.ts'
+);
 const cadastro = await import('../../app/cadastro/acoes.ts');
 const cadastroCentral = await import('../../app/central/cadastro/acoes.ts');
 
@@ -58,6 +61,24 @@ before(() => {
   // confirmação de posse do endereço e não deve falhar por falta de adaptador.
   definirPortaEmail(criarPortaEmailDev({ pasta: join(PASTA, 'emails') }));
 });
+
+/** Porta de CNPJ observável, trocada a cada teste para contar as consultas. */
+let portaCnpj: ReturnType<typeof criarPortaCadastroEmpresaDev>;
+
+/**
+ * Espera a tarefa disparada sem `await` terminar.
+ *
+ * A consulta de CNPJ e o e-mail de confirmação saem com `void ... .catch()`
+ * de propósito (ninguém espera por provedor de terceiro). Como o adaptador de
+ * desenvolvimento não faz E/S de verdade, drenar a fila de microtarefas
+ * algumas vezes basta — e a condição é conferida a cada volta, em vez de um
+ * `setTimeout` com número mágico.
+ */
+async function aguardarEfeitoSolto(condicao: () => boolean, voltas = 20): Promise<void> {
+  for (let i = 0; i < voltas && !condicao(); i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
 
 beforeEach(() => {
   const db = banco();
@@ -80,11 +101,14 @@ beforeEach(() => {
   ]) {
     db.run(`DELETE FROM ${tabela}`);
   }
+  portaCnpj = criarPortaCadastroEmpresaDev();
+  definirPortaCadastroEmpresa(portaCnpj);
 });
 
 after(() => {
   fecharBanco();
   definirPortaEmail(null);
+  definirPortaCadastroEmpresa(null);
   rmSync(PASTA, { recursive: true, force: true });
 });
 
@@ -241,6 +265,55 @@ describe('criação da conta pela Server Action', () => {
         'SELECT email_confirmado_em FROM users',
       )?.email_confirmado_em,
       null,
+    );
+  });
+
+  test('a situação cadastral do CNPJ é consultada ao abrir o cadastro', async () => {
+    // Tarefa 3.18: a porta existia desde a fase 2 e **ninguém a chamava**, então
+    // `leads.situacao_cadastral` ficava em `NAO_CONSULTADA` para sempre e
+    // contratar o fornecedor não faria nada acontecer. Este teste prova que o
+    // ponto de chamada existe: o que depende de fornecedor é o conteúdo da
+    // resposta, não o caminho.
+    await abrirCadastro();
+    await aguardarEfeitoSolto(() => portaCnpj.consultados().length > 0);
+
+    assert.deepEqual(
+      portaCnpj.consultados(),
+      ['11222333000181'],
+      'a consulta saiu com o CNPJ normalizado do lead',
+    );
+    // O adaptador de desenvolvimento não consulta nada e não finge: a situação
+    // segue `NAO_CONSULTADA`, e é isso que a equipe precisa ler.
+    assert.equal(
+      banco().one<{ situacao_cadastral: string }>(
+        'SELECT situacao_cadastral FROM leads',
+      )?.situacao_cadastral,
+      'NAO_CONSULTADA',
+    );
+  });
+
+  test('consulta de CNPJ que falha não derruba a criação da conta', async () => {
+    definirPortaCadastroEmpresa({
+      adaptador: 'quebrada',
+      realizaOperacaoReal: false,
+      consultar: () => Promise.reject(new Error('provedor fora do ar')),
+    });
+
+    // A conta é criada do mesmo jeito: a consulta nunca é barreira de cadastro.
+    const cookies = await abrirCadastro();
+    assert.ok(cookies[NOME_COOKIE.CLIENTE], 'a sessão foi aberta');
+    await aguardarEfeitoSolto(
+      () =>
+        banco().one<{ situacao_cadastral: string }>(
+          'SELECT situacao_cadastral FROM leads',
+        )?.situacao_cadastral === 'INDISPONIVEL',
+    );
+    assert.equal(
+      banco().one<{ situacao_cadastral: string }>(
+        'SELECT situacao_cadastral FROM leads',
+      )?.situacao_cadastral,
+      'INDISPONIVEL',
+      'falha de terceiro é registrada como indisponibilidade, não como situação boa',
     );
   });
 

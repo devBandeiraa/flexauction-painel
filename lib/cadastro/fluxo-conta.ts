@@ -27,6 +27,7 @@ import {
   type EntradaConta,
 } from './conta-representante.ts';
 import { enviarConfirmacaoEmail } from './confirmacao-email.ts';
+import { atualizarSituacaoCadastral } from './situacao-cnpj.ts';
 import { documentoLegal } from '../dominio/legal.ts';
 import {
   cabecalhosAtuais,
@@ -154,6 +155,18 @@ export function processarConta(dados: FormData, tentativa = Date.now()): Resulta
     origem: { area: 'PUBLICO', ip: protecao.ip, userAgent },
   }).catch((erro: unknown) => {
     log.error('cadastro.email.confirmacao_falhou', { erro: String(erro) });
+  });
+
+  // Mesmo desenho, mesmo motivo (tarefa 3.18): a situação cadastral do CNPJ
+  // vem de serviço de terceiro, não é barreira de cadastro e ninguém fica
+  // esperando por ela. Com o adaptador `dev` nada visível muda; o que muda é o
+  // caminho existir para quando o fornecedor for contratado.
+  void atualizarSituacaoCadastral(db, {
+    leadId: resultado.leadId,
+    organizationId: resultado.organizationId,
+    origem: { area: 'PUBLICO', ip: protecao.ip, userAgent },
+  }).catch((erro: unknown) => {
+    log.error('cadastro.situacao_cadastral.falhou', { erro: String(erro) });
   });
 
   return { tipo: 'ok', destino: ROTA_PASSO_EMPRESA };
