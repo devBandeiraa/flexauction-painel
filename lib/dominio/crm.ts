@@ -1,0 +1,152 @@
+/**
+ * CRM comercial: classificação, atribuição, interações, origem e motivo de
+ * perda (seção 6.2).
+ *
+ * O que este módulo é: a lista canônica de cada conjunto fechado que a migração
+ * `009_crm.sql` grava num `CHECK`. O teste de schema compara as duas, para que
+ * código e banco não discordem em silêncio — mesma disciplina de
+ * `lib/dominio/documentos.ts`.
+ *
+ * O que este módulo NÃO é: estado do lead. A etapa do funil continua derivada
+ * de `leads.status` em `lib/dominio/lead-status.ts` (D-006). Classificação é
+ * outro eixo: diz quanto o negócio promete, não em que ponto ele está.
+ */
+
+/**
+ * Classificação comercial do lead (coluna `leads.classificacao`).
+ *
+ * A especificação pede "classificar lead" sem dizer a escala. Escolhida a
+ * temperatura, que é a leitura que a equipe comercial já faz: quanto o
+ * interessado está perto de decidir. `NULL` na coluna é "ainda não
+ * classificado" — ausência de leitura, que é diferente de leitura fria.
+ */
+export const CLASSIFICACOES_LEAD = ['QUENTE', 'MORNO', 'FRIO'] as const;
+export type ClassificacaoLead = (typeof CLASSIFICACOES_LEAD)[number];
+
+export function eClassificacaoLead(valor: unknown): valor is ClassificacaoLead {
+  return typeof valor === 'string' && (CLASSIFICACOES_LEAD as readonly string[]).includes(valor);
+}
+
+const ROTULO_CLASSIFICACAO: Record<ClassificacaoLead, string> = {
+  QUENTE: 'Quente',
+  MORNO: 'Morno',
+  FRIO: 'Frio',
+};
+
+/** Rótulo de tela. `null` vira "Sem classificação", e não um valor inventado. */
+export function classificacaoRotulo(valor: string | null | undefined): string {
+  return eClassificacaoLead(valor) ? ROTULO_CLASSIFICACAO[valor] : 'Sem classificação';
+}
+
+/** Tipos de interação da seção 6.2 (coluna `lead_interacoes.tipo`). */
+export const TIPOS_INTERACAO = ['CONTATO', 'REUNIAO', 'NOTA', 'TAREFA'] as const;
+export type TipoInteracao = (typeof TIPOS_INTERACAO)[number];
+
+export function eTipoInteracao(valor: unknown): valor is TipoInteracao {
+  return typeof valor === 'string' && (TIPOS_INTERACAO as readonly string[]).includes(valor);
+}
+
+const ROTULO_TIPO_INTERACAO: Record<TipoInteracao, string> = {
+  CONTATO: 'Contato',
+  REUNIAO: 'Reunião',
+  NOTA: 'Nota',
+  TAREFA: 'Tarefa',
+};
+
+export function tipoInteracaoRotulo(tipo: TipoInteracao): string {
+  return ROTULO_TIPO_INTERACAO[tipo];
+}
+
+/** Como o contato aconteceu (coluna `lead_interacoes.canal`). */
+export const CANAIS_INTERACAO = [
+  'TELEFONE',
+  'EMAIL',
+  'WHATSAPP',
+  'PRESENCIAL',
+  'VIDEO',
+  'OUTRO',
+] as const;
+export type CanalInteracao = (typeof CANAIS_INTERACAO)[number];
+
+export function eCanalInteracao(valor: unknown): valor is CanalInteracao {
+  return typeof valor === 'string' && (CANAIS_INTERACAO as readonly string[]).includes(valor);
+}
+
+const ROTULO_CANAL: Record<CanalInteracao, string> = {
+  TELEFONE: 'Telefone',
+  EMAIL: 'E-mail',
+  WHATSAPP: 'WhatsApp',
+  PRESENCIAL: 'Presencial',
+  VIDEO: 'Videochamada',
+  OUTRO: 'Outro',
+};
+
+export function canalRotulo(valor: string | null | undefined): string {
+  return eCanalInteracao(valor) ? ROTULO_CANAL[valor] : 'Não informado';
+}
+
+/** Estado da tarefa (coluna `lead_interacoes.tarefa_status`). */
+export const STATUS_TAREFA = ['ABERTA', 'CONCLUIDA', 'CANCELADA'] as const;
+export type StatusTarefa = (typeof STATUS_TAREFA)[number];
+
+export function eStatusTarefa(valor: unknown): valor is StatusTarefa {
+  return typeof valor === 'string' && (STATUS_TAREFA as readonly string[]).includes(valor);
+}
+
+/**
+ * Canal de aquisição (coluna `lead_origens.canal`).
+ *
+ * Diferente de `leads.origem`, que diz por qual porta o registro entrou
+ * (cadastro público, Painel, importação). Aqui é atribuição comercial: de onde
+ * veio o interesse.
+ */
+export const CANAIS_ORIGEM = [
+  'BUSCA_ORGANICA',
+  'ANUNCIO',
+  'REDE_SOCIAL',
+  'INDICACAO',
+  'EVENTO',
+  'PROSPECCAO_ATIVA',
+  'PARCEIRO',
+  'OUTRO',
+  'NAO_INFORMADO',
+] as const;
+export type CanalOrigem = (typeof CANAIS_ORIGEM)[number];
+
+export function eCanalOrigem(valor: unknown): valor is CanalOrigem {
+  return typeof valor === 'string' && (CANAIS_ORIGEM as readonly string[]).includes(valor);
+}
+
+const ROTULO_CANAL_ORIGEM: Record<CanalOrigem, string> = {
+  BUSCA_ORGANICA: 'Busca orgânica',
+  ANUNCIO: 'Anúncio',
+  REDE_SOCIAL: 'Rede social',
+  INDICACAO: 'Indicação',
+  EVENTO: 'Evento',
+  PROSPECCAO_ATIVA: 'Prospecção ativa',
+  PARCEIRO: 'Parceiro',
+  OUTRO: 'Outro',
+  NAO_INFORMADO: 'Não informado',
+};
+
+export function canalOrigemRotulo(valor: string | null | undefined): string {
+  return eCanalOrigem(valor) ? ROTULO_CANAL_ORIGEM[valor] : 'Não informado';
+}
+
+/**
+ * Chaves do catálogo de motivos de perda semeado por `009_crm.sql`.
+ *
+ * O catálogo é editável no Painel, então o código não depende de um motivo
+ * existir. A constante serve ao teste de schema, que compara o que a migração
+ * semeia com o que o código espera.
+ */
+export const MOTIVOS_PERDA_INICIAIS = [
+  'PRECO',
+  'SEM_ORCAMENTO',
+  'CONCORRENTE',
+  'SEM_PERFIL',
+  'SEM_RESPOSTA',
+  'PROJETO_ADIADO',
+  'DOCUMENTACAO_INCOMPLETA',
+  'OUTRO',
+] as const;

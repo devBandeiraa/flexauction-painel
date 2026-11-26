@@ -127,6 +127,10 @@ function definirStatus(
     status,
     status_em: T0.toISOString(),
     ...(protocolo ? { protocolo, enviado_em: T0.toISOString() } : {}),
+    // Perder exige motivo desde 009_crm.sql (seção 6.2). O banco cobra isso, e
+    // o que este arquivo testa é a visão do interessado: vale qualquer motivo
+    // do catálogo.
+    ...(status === 'PERDIDO' ? { motivo_perda_id: 'mpd_outro' } : {}),
     atualizado_em: T0.toISOString(),
   });
 }

@@ -40,6 +40,12 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   documentos: 'organization_id',
   documento_versoes: 'organization_id',
   documento_acessos: 'organization_id',
+  // CRM comercial (009_crm.sql). `motivos_perda` fica de fora de propósito: é
+  // o vocabulário de perda da Flex, igual para todas as empresas, e não tem
+  // coluna de tenant.
+  lead_atribuicoes: 'organization_id',
+  lead_origens: 'organization_id',
+  lead_interacoes: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {

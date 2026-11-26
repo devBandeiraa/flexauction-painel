@@ -119,7 +119,11 @@ describe('migração 006_cadastro — leads', () => {
     // Todo status canônico é aceito pelo banco.
     for (const [i, status] of STATUS_LEAD.entries()) {
       const enviado = status === 'RASCUNHO' ? {} : { enviado_em: AGORA, protocolo: `FLX-${i}` };
-      inserirLead(db, { id: `led_${i}`, status, ...enviado });
+      // `PERDIDO` exige motivo desde 009_crm.sql (seção 6.2: registrar motivo
+      // de perda). O gatilho que cobra isso tem teste próprio em
+      // schema-009-crm; aqui o motivo entra só para o status caber no banco.
+      const perda = status === 'PERDIDO' ? { motivo_perda_id: 'mpd_outro' } : {};
+      inserirLead(db, { id: `led_${i}`, status, ...enviado, ...perda });
       // Fecha o lead para não bater no índice de "um cadastro aberto por
       // organização" na iteração seguinte.
       db.run('UPDATE leads SET excluido_em = ? WHERE id = ?', [AGORA, `led_${i}`]);
@@ -194,9 +198,12 @@ describe('migração 006_cadastro — leads', () => {
     inserirLead(db);
     assert.throws(() => inserirLead(db, { id: 'led_2' }), /UNIQUE/i, 'dois rascunhos abertos');
 
-    db.run("UPDATE leads SET status = 'PERDIDO', enviado_em = ?, protocolo = 'FLX-1' WHERE id = 'led_1'", [
-      AGORA,
-    ]);
+    // O motivo de perda acompanha o status desde 009_crm.sql.
+    db.run(
+      "UPDATE leads SET status = 'PERDIDO', enviado_em = ?, protocolo = 'FLX-1', " +
+        "motivo_perda_id = 'mpd_outro' WHERE id = 'led_1'",
+      [AGORA],
+    );
     inserirLead(db, { id: 'led_2' });
     assert.equal(db.query('SELECT 1 FROM leads').length, 2);
     db.close();
