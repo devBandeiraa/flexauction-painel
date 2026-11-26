@@ -46,6 +46,10 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   lead_atribuicoes: 'organization_id',
   lead_origens: 'organization_id',
   lead_interacoes: 'organization_id',
+  // Cliente (011_clientes.sql). A ficha em si é `organizations`, já registrada
+  // acima pela chave primária.
+  organization_contatos: 'organization_id',
+  organization_status_transicoes: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {

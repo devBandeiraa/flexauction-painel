@@ -37,7 +37,11 @@ export type PrefixoId =
   // interação (contato, reunião, nota, tarefa).
   | 'lat'
   | 'lor'
-  | 'lin';
+  | 'lin'
+  // Cliente (011_clientes.sql): contato da ficha do cliente e transição de
+  // estado. A organização continua usando `org`, que já existia.
+  | 'oct'
+  | 'ost';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;
