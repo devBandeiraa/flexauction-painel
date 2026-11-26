@@ -140,8 +140,11 @@ function Vazio({ filtro, caminho }: { filtro: FiltroInteressados; caminho: strin
       ) : (
         <>
           <p className="text-[0.9375rem] font-medium text-ink">Nenhum resultado para este filtro</p>
+          {/* Não afirma que o recorte tem interessados: este componente não
+              sabe disso, e a frase anterior mentia quando o recorte estava
+              vazio por conta própria. Diz só a saída, que é o que serve. */}
           <p className="max-w-md text-sm leading-relaxed text-muted">
-            O recorte tem interessados, mas nenhum atende ao que você pediu.
+            Tente um termo mais curto na busca ou tire um dos filtros.
           </p>
           <Link
             href={`${caminho}?recorte=${filtro.recorte}`}
@@ -330,7 +333,11 @@ export function ListaInteressados({ pagina, filtro, caminho }: ListaInteressados
               </Etiqueta>
             </div>
             <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-              <div className="flex items-center gap-1">
+              {/* `min-w-0` e `max-w-full` não são enfeite: sem eles o item flex
+                  nasce com a largura do conteúdo, `truncate` nunca entra, e um
+                  nome de 70 caracteres vaza pela borda do cartão em 320 px.
+                  Medido no navegador antes de existir esta linha. */}
+              <div className="flex min-w-0 max-w-full items-center gap-1">
                 <dt className="sr-only">Responsável</dt>
                 <dd className="truncate">{linha.responsavelNome ?? 'Sem responsável'}</dd>
               </div>
