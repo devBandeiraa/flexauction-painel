@@ -44,6 +44,7 @@ import {
   resumoDoCadastro,
 } from '../../lib/cadastro/envio.ts';
 import { cadastroAberto } from '../../lib/cadastro/dados-empresa.ts';
+import { lerRascunho, salvarRascunho } from '../../lib/cadastro/rascunho.ts';
 
 definirEscritor(() => {});
 
@@ -337,6 +338,54 @@ describe('envio do cadastro', () => {
     assert.equal(lead?.status, 'ENVIADO');
     assert.equal(lead?.protocolo, r.protocolo);
     assert.equal(lead?.enviado_em, T1.toISOString());
+  });
+
+  test('o envio apaga o rascunho, que guarda dado pessoal sem finalidade', async () => {
+    prepararPortas();
+    const { db, cadastro } = await cadastroPronto();
+    const contextoRascunho = { ator: cadastro.ator, origem: ORIGEM, agora: T1 };
+
+    // Rascunho com o que a pessoa digitou e ainda não validou: endereço,
+    // contato e o CPF do representante. É exatamente o que não pode sobrar
+    // depois que o cadastro vira análise (seção 8).
+    salvarRascunho(
+      db,
+      cadastro.ctx,
+      {
+        etapa: 'empresa',
+        campos: {
+          logradouro: 'Rua das Flores',
+          representanteCpf: '529.982.247-25',
+          contatoFinanceiroEmail: 'financeiro@alfa.test',
+        },
+      },
+      contextoRascunho,
+    );
+    const leadId = cadastroAberto(db, cadastro.ctx)?.id ?? '';
+    const antes = lerRascunho(db, cadastro.ctx, leadId);
+    assert.ok(antes, 'o rascunho precisa existir antes do envio');
+    assert.deepEqual(Object.keys(antes.dados), ['empresa']);
+
+    const r = await enviarCadastro(db, cadastro.ctx, {
+      ator: cadastro.ator,
+      origem: ORIGEM,
+      agora: T1,
+    });
+    assert.equal(r.ok, true);
+
+    const depois = lerRascunho(db, cadastro.ctx, leadId);
+    assert.deepEqual(depois?.dados ?? {}, {}, 'nenhum dado digitado sobrevive ao envio');
+
+    // O descarte entra na trilha: quem auditar depois vê que a linha foi
+    // esvaziada pelo envio, e não por alguém mexendo no banco.
+    const eventos = db.query<{ acao: string }>(
+      'SELECT acao FROM audit_log WHERE entidade = ? ORDER BY rowid',
+      ['cadastro_rascunhos'],
+    );
+    assert.ok(
+      eventos.some((e) => e.acao === 'cadastro.rascunho.descartado'),
+      'o descarte do rascunho precisa estar na auditoria',
+    );
   });
 
   test('cadastro incompleto não é enviado e volta com as pendências', async () => {

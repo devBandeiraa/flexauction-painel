@@ -55,6 +55,7 @@ import {
   type LinhaResposta,
 } from './questionario.ts';
 import { ROTA_DOCUMENTOS, ROTA_EMPRESA } from './passos.ts';
+import { descartarRascunho } from './rascunho.ts';
 
 export const ACAO_ENVIO = {
   enviado: 'cadastro.enviado',
@@ -491,6 +492,18 @@ export async function enviarCadastro(
     },
     agora,
   );
+
+  // O rascunho morre com o envio. Ele existe para quem ainda está
+  // preenchendo; depois do envio guardaria dado pessoal (endereço, contatos,
+  // CPF do representante) sem finalidade nenhuma, e nenhum outro caminho da
+  // aplicação o limparia: `salvarRascunho` recusa lead fora de `RASCUNHO`,
+  // então a linha ficaria congelada com o conteúdo para sempre (seção 8).
+  // Falha aqui não desfaz o envio: o cadastro já está em análise, e o
+  // descarte pendente vira linha de log em vez de erro na tela.
+  const descarte = descartarRascunho(db, ctx, {}, { ator: contexto.ator, origem: contexto.origem, agora });
+  if (!descarte.ok) {
+    log.error('cadastro.rascunho.nao_descartado', { leadId: lead.id, protocolo, motivo: descarte.motivo });
+  }
 
   const representante = representanteDoLead(db, lead);
   if (representante) {
