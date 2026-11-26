@@ -21,12 +21,15 @@ import { fichaDoInteressado } from '@/lib/crm/ficha-interessado';
 import { filtroDaUrl, responsaveisPossiveis, urlDoFiltro } from '@/lib/crm/interessados';
 import { historicoDoLead, resumoDeInteracoes } from '@/lib/crm/interacoes';
 import { HistoricoInteressado } from '@/components/painel/HistoricoInteressado';
+import { DocumentosInteressado } from '@/components/painel/DocumentosInteressado';
+import { visaoDaAnalise } from '@/lib/documentos/visao-analise';
 import { motivosDePerdaAtivos } from '@/lib/crm/funil';
 import { dataDoDia } from '@/lib/dominio/formato';
 import { sairDoPainel } from '../../acoes';
 import {
   atribuirInteressado,
   classificarInteressado,
+  decidirDocumentoDoInteressado,
   definirPrevisaoDoInteressado,
   excluirInteracaoDoInteressado,
   moverEtapaDoInteressado,
@@ -126,6 +129,21 @@ export default function FichaInteressadoPage({
   const hoje = dataDoDia(new Date());
   const historico = historicoDoLead(db, ctx, ficha.id, ficha.organizationId);
   const resumo = resumoDeInteracoes(db, ctx, ficha.id, ficha.organizationId);
+  // A análise documental só é montada para quem pode ver documento: sem
+  // `documento.ler` a seção não existe, em vez de existir vazia — e os nomes
+  // dos arquivos não saem do banco para o payload de quem não pode lê-los.
+  const podeVerDocumentos = pode(ctx, 'documento.ler');
+  const analise = podeVerDocumentos
+    ? visaoDaAnalise(db, ctx, ficha.id, ficha.organizationId)
+    : null;
+  // Motivo da recusa devolvido pela rota do arquivo. Vem da URL, então é
+  // tratado como texto desconhecido: o componente só reconhece os motivos que
+  // conhece e, fora deles, mostra a frase genérica.
+  const avisoDeAbertura = (() => {
+    const bruto = searchParams?.aviso;
+    const valor = Array.isArray(bruto) ? bruto[0] : bruto;
+    return typeof valor === 'string' && valor !== '' ? valor.slice(0, 60) : null;
+  })();
 
   return (
     <MolduraPainel {...moldura}>
@@ -184,6 +202,20 @@ export default function FichaInteressadoPage({
           }}
           podeEditar={permissoes.editar}
         />
+
+        {/* Documentos depois do histórico: quem abre a ficha vem olhar etapa,
+            responsável e o que foi conversado; conferir arquivo é tarefa
+            própria, e a âncora `#documentos` leva direto a ela — é para onde
+            a rota do arquivo devolve quando a abertura é recusada. */}
+        {analise ? (
+          <DocumentosInteressado
+            leadId={ficha.id}
+            visao={analise}
+            tokenCsrf={tokenCsrf}
+            acao={decidirDocumentoDoInteressado}
+            avisoDeAbertura={avisoDeAbertura}
+          />
+        ) : null}
       </div>
     </MolduraPainel>
   );

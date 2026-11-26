@@ -26,6 +26,15 @@ export type EstadoControleLead = {
   erro?: string;
   /** Mensagem por campo, na chave do campo do formulário. */
   campos?: Record<string, string>;
+  /**
+   * Segunda frase, para quando a gravação passou e alguma consequência
+   * **não** aconteceu. Entrou com a análise documental (tarefa 3.6b): a
+   * decisão sobre o documento vale sempre, mas o pedido ao interessado pode
+   * não abrir — lead já ganho, perfil sem `lead.editar`, pedido idêntico já
+   * aberto. Dizer só "salvo" ali deixaria a equipe esperando um aviso ao
+   * cliente que nunca foi enviado.
+   */
+  observacao?: string;
   /** Muda a cada resposta: é o que faz o leitor de tela reanunciar o aviso. */
   tentativa?: number;
 };

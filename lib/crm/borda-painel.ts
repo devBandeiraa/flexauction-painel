@@ -40,12 +40,22 @@ export const MENSAGEM_SESSAO =
 export const MENSAGEM_LEAD_FORA_DE_ALCANCE =
   'Este cadastro não está mais no seu alcance: ele pode ter sido excluído enquanto a tela estava aberta. Volte para a fila e abra de novo.';
 
-/** As duas permissões que as ações da ficha pedem, além de `lead.ler`. */
-export type PermissaoDaFicha = 'editar' | 'atribuir';
+/**
+ * As permissões que as ações da ficha pedem, além de `lead.ler`.
+ *
+ * `analisar` entrou com a análise documental (tarefa 3.6b): a decisão sobre um
+ * documento não é edição de lead — um perfil pode conferir documentação sem
+ * poder mexer na etapa do negócio, e o catálogo de permissões separa as duas
+ * desde a migração `001`. O efeito colateral no lead (abrir ou encerrar
+ * pendência) é que exige `lead.editar`, e quem confere isso é `analise.ts`,
+ * que dispensa o efeito em silêncio registrado em vez de recusar a decisão.
+ */
+export type PermissaoDaFicha = 'editar' | 'atribuir' | 'analisar';
 
 const CHAVE_DA_PERMISSAO: Record<PermissaoDaFicha, ChavePermissao> = {
   editar: 'lead.editar',
   atribuir: 'lead.atribuir',
+  analisar: 'documento.analisar',
 };
 
 const MENSAGEM_SEM_PERMISSAO: Record<PermissaoDaFicha, string> = {
@@ -53,6 +63,8 @@ const MENSAGEM_SEM_PERMISSAO: Record<PermissaoDaFicha, string> = {
     'Seu perfil não inclui a permissão de editar interessados. Fale com um administrador master.',
   atribuir:
     'Seu perfil não inclui a permissão de atribuir interessados. Fale com um administrador master.',
+  analisar:
+    'Seu perfil não inclui a permissão de analisar documentos. Fale com um administrador master.',
 };
 
 export type BordaDoPainel =

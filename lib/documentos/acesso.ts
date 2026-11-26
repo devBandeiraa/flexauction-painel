@@ -32,17 +32,24 @@
  * As duas escritas saem de uma função só (`registrarAcesso`), para não existir
  * caminho que grave numa e esqueça a outra.
  *
- * **Alcance de hoje: a Central.** Todas as funções resolvem a organização pela
- * sessão (`orgIdObrigatorio`), que é o que faz o isolamento não depender de
- * parâmetro. Sessão da Flex não tem organização própria, então o Painel vai
- * precisar passar o cliente explicitamente — é a tarefa 3.6, que traz a análise
- * documental. Deixar essa porta aberta agora, sem tela que a use, seria criar
- * um caminho de leitura entre empresas antes de existir quem o teste.
+ * **Duas áreas, uma organização resolvida no servidor.** Quem é CLIENTE tem a
+ * organização na sessão e não pode pedir outra: `escopoDeDados` levanta erro se
+ * tentar. Quem é da Flex não tem organização própria e precisa dizer de qual
+ * cliente está falando — a análise documental (tarefa 3.6b) passa isso em
+ * `opcoes.organizacao`, no mesmo desenho que os leitores de `upload.ts` já
+ * usam.
+ *
+ * E esse valor **não** vem do formulário nem da URL: a rota do Painel resolve a
+ * organização a partir do próprio dossiê (`organizacaoDoDocumento`), que é o
+ * mesmo desenho de `borda-painel.ts` resolvendo a organização pelo lead. O que
+ * a requisição carrega é o id do documento, e id é conferido contra o banco;
+ * organização vinda da requisição seria o campo escondido que trocar no
+ * navegador abre o cadastro de outra empresa (D-100).
  */
 import type { Banco } from '../db/driver.ts';
 import { novoId } from '../dominio/id.ts';
 import { repositorio } from '../db/repositorio.ts';
-import { orgIdObrigatorio, type Contexto } from '../tenant/contexto.ts';
+import { escopoDeDados, type Contexto } from '../tenant/contexto.ts';
 import { registrarEvento, type Ator, type Origem } from '../auditoria.ts';
 import { pode } from '../auth/rbac.ts';
 import { arquivoLiberavel, type AcaoAcesso } from '../dominio/documentos.ts';
@@ -65,6 +72,13 @@ import type { VersaoDocumento } from './upload.ts';
  */
 export const ROTA_ARQUIVO = '/central/arquivo';
 
+/**
+ * Endereço equivalente no Painel. Rota própria, e não a mesma com outra
+ * sessão: a da Central volta para a lista de documentos do cadastro quando
+ * recusa, e a do Painel volta para a ficha do interessado.
+ */
+export const ROTA_ARQUIVO_PAINEL = '/admin/arquivo';
+
 export const ACAO_ACESSO_AUDITORIA = {
   visualizado: 'documento.visualizado',
   baixado: 'documento.baixado',
@@ -76,7 +90,15 @@ export type MotivoRecusaAcesso =
   | 'sem_permissao'
   | 'sem_permissao_sensivel'
   | 'nao_encontrado'
-  | 'arquivo_nao_liberado';
+  | 'arquivo_nao_liberado'
+  /**
+   * O registro existe e a leitura falhou no armazenamento. Separado de
+   * `nao_encontrado`, que fala do registro, porque o que se faz é outro: aqui
+   * não adianta conferir o id, é a cópia do arquivo que precisa ser
+   * investigada. Achado no navegador, com registro em banco apontando para
+   * objeto inexistente — a rota devolvia 500 e a página de erro do framework.
+   */
+  | 'arquivo_indisponivel';
 
 export type ContextoAcesso = {
   ator: Ator;
@@ -126,9 +148,13 @@ function registrarAcesso(
     linkExpiraEm?: string | null;
   },
   agora: Date,
+  organizacao?: string | null,
 ): void {
   const iso = agora.toISOString();
-  const orgId = orgIdObrigatorio(ctx);
+  // Um ponto só decide a organização do registro e a da trilha: duas chamadas
+  // a `escopoDeDados` poderiam divergir se uma recebesse o parâmetro e a outra
+  // não — e o acesso ficaria arquivado numa empresa e auditado em outra.
+  const orgId = escopoDeDados(ctx, organizacao);
 
   repositorio(db, ctx).inserir('documento_acessos', {
     id: novoId('dac'),
@@ -143,7 +169,7 @@ function registrarAcesso(
     motivo: dados.motivo ?? null,
     link_expira_em: dados.linkExpiraEm ?? null,
     ocorrido_em: iso,
-  });
+  }, orgId);
 
   // Emissão de link fica fora da trilha global: ver o cabeçalho do módulo.
   if (dados.acao === 'LINK_EMITIDO') return;
@@ -174,11 +200,17 @@ function registrarAcesso(
 }
 
 /** O dossiê, dentro do tenant da sessão. `null` quando não é desta empresa. */
-function dossieDoTenant(db: Banco, ctx: Contexto, documentoId: string): LinhaDossie | null {
+function dossieDoTenant(
+  db: Banco,
+  ctx: Contexto,
+  documentoId: string,
+  organizacao?: string | null,
+): LinhaDossie | null {
   const linhas = repositorio(db, ctx).lista<LinhaDossie>('documentos', {
     onde: 'id = ? AND excluido_em IS NULL',
     parametros: [documentoId],
     limite: 1,
+    ...(organizacao === undefined ? {} : { organizacao }),
   });
   return linhas[0] ?? null;
 }
@@ -188,12 +220,14 @@ function versaoDoTenant(
   ctx: Contexto,
   documentoId: string,
   versaoId: string | null,
+  organizacao?: string | null,
 ): VersaoDocumento | null {
   const repo = repositorio(db, ctx);
   const linhas = repo.lista<VersaoDocumento>('documento_versoes', {
     onde: versaoId ? 'documento_id = ? AND id = ?' : 'documento_id = ? AND atual = 1',
     parametros: versaoId ? [documentoId, versaoId] : [documentoId],
     limite: 1,
+    ...(organizacao === undefined ? {} : { organizacao }),
   });
   return linhas[0] ?? null;
 }
@@ -248,11 +282,13 @@ export function emitirLinkDeDocumento(
   ctx: Contexto,
   entrada: { documentoId: string; versaoId?: string | null; acao: AcaoLink },
   contexto: ContextoAcesso,
+  opcoes?: { organizacao?: string | null },
 ): ResultadoLink {
   const agora = contexto.agora ?? new Date();
-  const orgId = orgIdObrigatorio(ctx);
+  const organizacao = opcoes?.organizacao;
+  const orgId = escopoDeDados(ctx, organizacao);
 
-  const dossie = dossieDoTenant(db, ctx, entrada.documentoId);
+  const dossie = dossieDoTenant(db, ctx, entrada.documentoId, organizacao);
   if (!dossie) return { ok: false, motivo: 'nao_encontrado' };
 
   const impedimento = permissaoDeLeitura(db, ctx, dossie);
@@ -268,11 +304,12 @@ export function emitirLinkDeDocumento(
         motivo: impedimento,
       },
       agora,
+      organizacao,
     );
     return { ok: false, motivo: impedimento };
   }
 
-  const versao = versaoDoTenant(db, ctx, dossie.id, entrada.versaoId ?? null);
+  const versao = versaoDoTenant(db, ctx, dossie.id, entrada.versaoId ?? null, organizacao);
   if (!versao) return { ok: false, motivo: 'nao_encontrado' };
 
   const emitido = emitirLink(
@@ -296,6 +333,7 @@ export function emitirLinkDeDocumento(
       linkExpiraEm: emitido.expiraEm,
     },
     agora,
+    organizacao,
   );
 
   return { ok: true, token: emitido.token, expiraEm: emitido.expiraEm };
@@ -313,9 +351,11 @@ export async function entregarDocumento(
   ctx: Contexto,
   token: string,
   contexto: ContextoAcesso,
+  opcoes?: { organizacao?: string | null },
 ): Promise<ResultadoEntrega> {
   const agora = contexto.agora ?? new Date();
-  const orgId = orgIdObrigatorio(ctx);
+  const organizacao = opcoes?.organizacao;
+  const orgId = escopoDeDados(ctx, organizacao);
 
   let bilhete;
   try {
@@ -345,7 +385,7 @@ export async function entregarDocumento(
     return { ok: false, motivo: 'link_invalido' };
   }
 
-  const dossie = dossieDoTenant(db, ctx, bilhete.documentoId);
+  const dossie = dossieDoTenant(db, ctx, bilhete.documentoId, organizacao);
   if (!dossie) return { ok: false, motivo: 'nao_encontrado' };
 
   const impedimento = permissaoDeLeitura(db, ctx, dossie);
@@ -361,11 +401,12 @@ export async function entregarDocumento(
         motivo: impedimento,
       },
       agora,
+      organizacao,
     );
     return { ok: false, motivo: impedimento };
   }
 
-  const versao = versaoDoTenant(db, ctx, dossie.id, bilhete.versaoId);
+  const versao = versaoDoTenant(db, ctx, dossie.id, bilhete.versaoId, organizacao);
   if (!versao) return { ok: false, motivo: 'nao_encontrado' };
 
   if (!arquivoLiberavel(versao.antivirus_status as never)) {
@@ -380,12 +421,33 @@ export async function entregarDocumento(
         motivo: `arquivo_nao_liberado:${versao.antivirus_status}`,
       },
       agora,
+      organizacao,
     );
     return { ok: false, motivo: 'arquivo_nao_liberado' };
   }
 
   const armazenamento = contexto.armazenamento ?? portaArmazenamento();
-  const lido = await armazenamento.ler(versao.storage_chave);
+  let lido;
+  try {
+    lido = await armazenamento.ler(versao.storage_chave);
+  } catch (erro) {
+    // A falha fica na trilha com a causa técnica: é o que separa "o arquivo
+    // sumiu do armazenamento" de "alguém tentou abrir o que não podia".
+    registrarAcesso(
+      db,
+      ctx,
+      contexto,
+      {
+        documentoId: dossie.id,
+        versaoId: versao.id,
+        acao: 'ACESSO_RECUSADO',
+        motivo: `arquivo_indisponivel:${erro instanceof Error ? erro.name : 'desconhecido'}`,
+      },
+      agora,
+      organizacao,
+    );
+    return { ok: false, motivo: 'arquivo_indisponivel' };
+  }
 
   registrarAcesso(
     db,
@@ -397,6 +459,7 @@ export async function entregarDocumento(
       acao: bilhete.acao === 'DOWNLOAD' ? 'DOWNLOAD' : 'VISUALIZACAO',
     },
     agora,
+    organizacao,
   );
 
   return {
@@ -428,14 +491,41 @@ export function acessosDoDocumento(
   db: Banco,
   ctx: Contexto,
   documentoId: string,
-  opcoes?: { limite?: number },
+  opcoes?: { limite?: number; organizacao?: string | null },
 ): LinhaAcesso[] {
   return repositorio(db, ctx).lista<LinhaAcesso>('documento_acessos', {
     onde: 'documento_id = ?',
     parametros: [documentoId],
     ordem: { coluna: 'ocorrido_em', direcao: 'desc' },
     limite: opcoes?.limite ?? 100,
+    ...(opcoes?.organizacao === undefined ? {} : { organizacao: opcoes.organizacao }),
   });
+}
+
+/**
+ * De qual empresa é este dossiê? Pergunta que só a equipe da Flex faz.
+ *
+ * É o espelho de `organizacaoDoLead`: a requisição traz o id do documento, e a
+ * organização sai do banco. Por isso a leitura é crua e não passa pelo
+ * repositório — justamente porque não há tenant resolvido ainda; é ela que o
+ * resolve. A guarda é o escopo: sessão de cliente nunca chega aqui, e se
+ * chegasse receberia `null` em vez de um caminho de travessia, porque para ela
+ * a organização é a da sessão e nada mais.
+ *
+ * Dossiê excluído continua respondendo: a decisão que ele teve é histórico, e a
+ * recusa de abrir vem depois, de quem confere `excluido_em`.
+ */
+export function organizacaoDoDocumento(
+  db: Banco,
+  ctx: Contexto,
+  documentoId: string,
+): string | null {
+  if (ctx.escopo !== 'FLEX') return null;
+  const linha = db.one<{ organization_id: string }>(
+    'SELECT organization_id FROM documentos WHERE id = ?',
+    [documentoId],
+  );
+  return linha?.organization_id ?? null;
 }
 
 /** Mensagem para a tela. Recusa de link não diz qual barreira recusou. */
@@ -451,5 +541,7 @@ export function mensagemRecusaAcesso(motivo: MotivoRecusaAcesso): string {
       return 'Documento não encontrado.';
     case 'arquivo_nao_liberado':
       return 'O arquivo está indisponível por verificação de segurança.';
+    case 'arquivo_indisponivel':
+      return 'O arquivo está registrado, mas não foi possível lê-lo agora. Avise a equipe Flex.';
   }
 }

@@ -405,6 +405,45 @@ describe('documento sensível e o alcance do módulo', () => {
   });
 });
 
+describe('arquivo que sumiu do armazenamento', () => {
+  test('a entrega recusa com motivo próprio em vez de levantar erro', async () => {
+    const { documentoId, versaoId } = await documentoEnviado();
+    const link = emitirLinkDeDocumento(
+      cenario.db,
+      cenario.ctxClienteA,
+      { documentoId, acao: 'VISUALIZACAO' },
+      ctxAcesso(),
+    ) as { token: string };
+
+    // O registro continua no banco e a cópia some do armazenamento: é a
+    // deriva que a rota encontrava como 500 e página de erro do framework.
+    const semArquivo = {
+      ...armazenamento,
+      ler: async () => {
+        throw new Error('objeto inexistente');
+      },
+    };
+    const entrega = await entregarDocumento(
+      cenario.db,
+      cenario.ctxClienteA,
+      link.token,
+      ctxAcesso({ armazenamento: semArquivo as never }),
+    );
+
+    assert.equal(entrega.ok, false);
+    assert.equal(entrega.ok === false && entrega.motivo, 'arquivo_indisponivel');
+
+    // E a falha fica na trilha de acesso, com a causa técnica junto.
+    const acessos = acessosDoDocumento(cenario.db, cenario.ctxClienteA, documentoId);
+    const recusa = acessos.find((a) => a.acao === 'ACESSO_RECUSADO');
+    assert.ok(recusa, 'a recusa não foi registrada');
+    assert.match(String(recusa.motivo), /^arquivo_indisponivel:/);
+    assert.equal(recusa.versao_id, versaoId);
+    // Nenhuma entrega foi registrada: o arquivo não saiu.
+    assert.equal(acessos.filter((a) => a.acao === 'VISUALIZACAO').length, 0);
+  });
+});
+
 describe('mensagens', () => {
   test('todo motivo tem mensagem, e a de link não diz qual barreira recusou', () => {
     const motivos: MotivoRecusaAcesso[] = [
@@ -413,6 +452,7 @@ describe('mensagens', () => {
       'sem_permissao_sensivel',
       'nao_encontrado',
       'arquivo_nao_liberado',
+      'arquivo_indisponivel',
     ];
     for (const motivo of motivos) {
       assert.ok(mensagemRecusaAcesso(motivo).length > 0, motivo);

@@ -15,6 +15,7 @@ import {
   processarMovimentoDeEtapa,
   processarPrevisaoDeFechamento,
 } from '@/lib/crm/fluxo-funil';
+import { processarDecisaoDocumental } from '@/lib/documentos/fluxo-analise';
 
 /**
  * Os dois controles do funil (tarefa 3.5b, seção 6.2, itens 7 e 8).
@@ -96,4 +97,19 @@ export async function excluirInteracaoDoInteressado(
   dados: FormData,
 ): Promise<EstadoControleLead> {
   return processarExclusaoDeInteracao(dados);
+}
+
+/**
+ * A decisão documental (tarefa 3.6b, seções 4.4 e 6.2).
+ *
+ * Mesmo padrão das anteriores: só repassa para o fluxo, que é onde moram a
+ * sessão, o CSRF, a permissão, a regra e a trilha. `async` de verdade aqui —
+ * `analisarDocumento` é assíncrona porque a pendência que a recusa abre avisa
+ * o representante por e-mail.
+ */
+export async function decidirDocumentoDoInteressado(
+  _anterior: EstadoControleLead,
+  dados: FormData,
+): Promise<EstadoControleLead> {
+  return processarDecisaoDocumental(dados);
 }

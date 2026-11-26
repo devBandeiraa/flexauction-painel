@@ -45,6 +45,7 @@ const MOTIVOS: readonly MotivoRecusaAcesso[] = [
   'sem_permissao_sensivel',
   'nao_encontrado',
   'arquivo_nao_liberado',
+  'arquivo_indisponivel',
 ];
 
 function avisoDaUrl(valor: string | string[] | undefined): string | null {

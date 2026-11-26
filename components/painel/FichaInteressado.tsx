@@ -480,8 +480,9 @@ export function PainelCadastro({ ficha }: { ficha: Ficha }) {
 export function AvisoDoQueFalta() {
   return (
     <Aviso tom="informacao" titulo="O que ainda não existe nesta ficha">
-      Abrir os documentos para análise, ler as respostas do questionário e montar proposta são as
-      tarefas seguintes da fase. Nada aqui mostra dado de exemplo.
+      Ler as respostas do questionário e montar proposta são as tarefas seguintes da fase. Os
+      documentos já podem ser conferidos, na seção <a href="#documentos">Documentos</a>. Nada aqui
+      mostra dado de exemplo.
     </Aviso>
   );
 }
