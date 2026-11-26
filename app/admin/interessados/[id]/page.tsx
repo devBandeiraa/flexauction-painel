@@ -1,0 +1,135 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { MolduraPainel } from '@/components/painel/MolduraPainel';
+import { ControlesInteressado } from '@/components/painel/ControlesInteressado';
+import {
+  AvisoDoQueFalta,
+  CabecalhoFicha,
+  PainelCadastro,
+  PainelContatos,
+  PainelEmpresa,
+  PainelHistoricoResponsaveis,
+  PainelOrigemRegistrada,
+  PainelRepresentante,
+} from '@/components/painel/FichaInteressado';
+import { Aviso } from '@/components/ui/Aviso';
+import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
+import { banco } from '@/lib/db/driver';
+import { pode } from '@/lib/auth/rbac';
+import { navegacaoDoPainel } from '@/components/painel/navegacao';
+import { fichaDoInteressado } from '@/lib/crm/ficha-interessado';
+import { filtroDaUrl, responsaveisPossiveis, urlDoFiltro } from '@/lib/crm/interessados';
+import { sairDoPainel } from '../../acoes';
+import {
+  atribuirInteressado,
+  classificarInteressado,
+  registrarOrigemDoInteressado,
+} from '../acoes';
+
+export const metadata: Metadata = {
+  title: 'Interessado · Painel',
+  // Ficha de dado pessoal de empresa: não entra em índice de busca.
+  robots: { index: false, follow: false },
+};
+
+export const dynamic = 'force-dynamic';
+
+const FILA = '/admin/interessados';
+
+/**
+ * Ficha do interessado (tarefa 3.3b, seção 6.2).
+ *
+ * Duas colunas no desktop: leitura à esquerda, os três controles comerciais à
+ * direita. No celular os controles vêm **antes** da leitura, porque quem abre a
+ * ficha vindo da fila já viu empresa, etapa e responsável no cartão — o que
+ * falta é agir.
+ *
+ * O filtro da fila viaja na URL da ficha e volta no link "Interessados": abrir
+ * um cadastro e perder o recorte que estava aplicado é perder trabalho.
+ */
+export default function FichaInteressadoPage({
+  params,
+  searchParams,
+}: {
+  params: { id: string };
+  searchParams?: Record<string, string | string[] | undefined>;
+}) {
+  const caminho = `${FILA}/${params.id}`;
+  const { sessao, ctx } = exigirSessaoDaPagina('PAINEL', caminho);
+  const db = banco();
+
+  const usuario = db.one<{ nome: string }>('SELECT nome FROM users WHERE id = ?', [ctx.userId]);
+  const papel = db.one<{ nome: string }>('SELECT nome FROM roles WHERE chave = ?', [ctx.papel]);
+  const tokenCsrf = tokenCsrfDaPagina('PAINEL', sessao.id);
+  const moldura = {
+    usuario: { nome: usuario?.nome ?? '—', papel: papel?.nome ?? ctx.papel },
+    navegacao: navegacaoDoPainel(ctx, caminho),
+    acaoSair: sairDoPainel,
+    tokenCsrf,
+  };
+
+  // Mesmo tratamento da fila: sem `lead.ler` a tela diz o que falta, porque a
+  // pessoa está autenticada — só não tem esta permissão.
+  if (!pode(ctx, 'lead.ler')) {
+    return (
+      <MolduraPainel {...moldura}>
+        <Aviso tom="informacao" titulo="Você não tem acesso aos interessados">
+          O seu perfil ({moldura.usuario.papel}) não inclui a permissão de ver o CRM. Quem cuida
+          disso é o Comercial. Para pedir acesso, fale com um administrador master.
+        </Aviso>
+      </MolduraPainel>
+    );
+  }
+
+  const ficha = fichaDoInteressado(db, ctx, params.id);
+  // 404 e não mensagem própria: id inexistente, excluído ou inventado recebem a
+  // mesma resposta, que é o que impede descobrir quais ids existem.
+  if (!ficha) notFound();
+
+  const voltarPara = urlDoFiltro(filtroDaUrl(searchParams ?? {}), FILA);
+  const responsaveis = responsaveisPossiveis(db, ctx);
+  const permissoes = {
+    editar: pode(ctx, 'lead.editar'),
+    atribuir: pode(ctx, 'lead.atribuir'),
+  };
+
+  return (
+    <MolduraPainel {...moldura}>
+      <div className="space-y-6">
+        <CabecalhoFicha ficha={ficha} voltarPara={voltarPara} />
+
+        {/* `min-w-0` nas duas colunas não é enfeite: item de grid nasce com
+            `min-width: auto`, e `break-words` **não** reduz a largura de
+            conteúdo mínimo de uma palavra longa — só a quebra depois que o
+            container já está estreito. Sem isto, um e-mail de 70 caracteres
+            empurra a coluna e a página inteira rola na horizontal. Medido em
+            390 px: `scrollWidth` 759 contra `clientWidth` 378. */}
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-6">
+          <div className="order-2 min-w-0 space-y-4 lg:order-1">
+            <PainelEmpresa ficha={ficha} />
+            <PainelRepresentante ficha={ficha} />
+            <PainelContatos ficha={ficha} />
+            <PainelCadastro ficha={ficha} />
+            <PainelOrigemRegistrada ficha={ficha} />
+            <AvisoDoQueFalta />
+          </div>
+
+          <div className="order-1 min-w-0 space-y-4 lg:order-2">
+            <ControlesInteressado
+              ficha={ficha}
+              responsaveis={responsaveis}
+              tokenCsrf={tokenCsrf}
+              acoes={{
+                classificar: classificarInteressado,
+                atribuir: atribuirInteressado,
+                registrarOrigem: registrarOrigemDoInteressado,
+              }}
+              permissoes={permissoes}
+            />
+            <PainelHistoricoResponsaveis ficha={ficha} />
+          </div>
+        </div>
+      </div>
+    </MolduraPainel>
+  );
+}

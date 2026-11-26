@@ -492,8 +492,12 @@ export function responsaveisPossiveis(
   ctx: Contexto,
 ): Array<{ id: string; nome: string }> {
   exigirAcessoDeBackoffice(ctx);
-  return db.query<{ id: string; nome: string }>(
-    `SELECT DISTINCT u.id, u.nome
+  // `.map` para objeto novo não é enfeite: linha de `node:sqlite` tem protótipo
+  // `null`, e esta lista alimenta o seletor de responsável da ficha, que é
+  // componente de cliente — o React recusa o objeto cru na fronteira.
+  return db
+    .query<{ id: string; nome: string }>(
+      `SELECT DISTINCT u.id, u.nome
        FROM users u
        JOIN memberships m ON m.user_id = u.id AND m.revogado_em IS NULL
        JOIN roles r ON r.id = m.role_id AND r.escopo = 'FLEX'
@@ -501,7 +505,8 @@ export function responsaveisPossiveis(
        JOIN permissions p ON p.id = rp.permission_id AND p.chave = 'lead.atribuir'
       WHERE u.escopo = 'FLEX' AND u.excluido_em IS NULL AND u.ativo = 1
       ORDER BY u.nome COLLATE NOCASE ASC`,
-  );
+    )
+    .map((u) => ({ id: u.id, nome: u.nome }));
 }
 
 /**

@@ -96,12 +96,37 @@ function CabecalhoOrdenavel({
   );
 }
 
-function Empresa({ linha }: { linha: LinhaInteressado }) {
+/**
+ * Endereço da ficha, levando o filtro atual.
+ *
+ * O filtro viaja junto para que o link "Interessados" da ficha devolva a pessoa
+ * ao mesmo recorte, página e ordenação de onde ela saiu.
+ */
+function hrefDaFicha(linha: LinhaInteressado, filtro: FiltroInteressados, caminho: string): string {
+  return urlDoFiltro(filtro, `${caminho}/${linha.id}`);
+}
+
+function Empresa({
+  linha,
+  filtro,
+  caminho,
+}: {
+  linha: LinhaInteressado;
+  filtro: FiltroInteressados;
+  caminho: string;
+}) {
   return (
     <div className="min-w-0">
-      <p className="truncate font-medium text-ink" title={linha.razaoSocial}>
+      {/* O nome da empresa é o link, e não a linha inteira: linha clicável
+          engole a seleção de texto do CNPJ, que é o que a equipe copia para
+          colar em outro sistema. */}
+      <Link
+        href={hrefDaFicha(linha, filtro, caminho)}
+        className="block truncate rounded font-medium text-ink underline-offset-4 transition-colors duration-150 hover:text-coral-text hover:underline"
+        title={linha.razaoSocial}
+      >
         {linha.razaoSocial}
-      </p>
+      </Link>
       <p className="truncate text-xs text-muted">
         {/* CNPJ em numeral tabular: coluna de números que não se alinham é
             coluna que ninguém compara. */}
@@ -220,8 +245,10 @@ function Paginacao({
  * o cartão mostra as quatro informações que decidem o que fazer com a linha
  * (empresa, etapa, responsável, pendência) e deixa o resto para a ficha.
  *
- * Nenhuma linha é clicável ainda: a ficha do interessado chega na tarefa 3.3.
- * Linha que parece abrir e não abre é pior que linha que não parece.
+ * O nome da empresa abre a ficha (tarefa 3.3b) e leva o filtro atual na URL,
+ * para o caminho de volta devolver a pessoa ao mesmo recorte. A linha inteira
+ * continua não sendo clicável: linha clicável engole a seleção de texto do
+ * CNPJ, que é justamente o que a equipe copia para outro sistema.
  */
 export function ListaInteressados({ pagina, filtro, caminho }: ListaInteressadosProps) {
   if (pagina.total === 0) {
@@ -265,7 +292,7 @@ export function ListaInteressados({ pagina, filtro, caminho }: ListaInteressados
             {pagina.linhas.map((linha) => (
               <tr key={linha.id} className="align-middle transition-colors duration-150 hover:bg-surface-sunken/50">
                 <td className="max-w-[22rem] px-3 py-2.5">
-                  <Empresa linha={linha} />
+                  <Empresa linha={linha} filtro={filtro} caminho={caminho} />
                   {linha.protocolo ? (
                     <p className="mt-0.5 font-mono text-[0.6875rem] text-muted">{linha.protocolo}</p>
                   ) : null}
@@ -327,7 +354,7 @@ export function ListaInteressados({ pagina, filtro, caminho }: ListaInteressados
         {pagina.linhas.map((linha) => (
           <li key={linha.id} className="space-y-2 px-3 py-3 sm:px-4">
             <div className="flex items-start justify-between gap-3">
-              <Empresa linha={linha} />
+              <Empresa linha={linha} filtro={filtro} caminho={caminho} />
               <Etiqueta tom={tomDoStatus(linha.status)} className="mt-0.5 shrink-0">
                 {rotuloInterno(linha.status)}
               </Etiqueta>
