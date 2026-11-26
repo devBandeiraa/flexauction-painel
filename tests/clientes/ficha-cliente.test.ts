@@ -222,6 +222,7 @@ describe('fichaDoCliente — cadastro e estado', () => {
     // Sem cadastro nenhum, não há por onde promover — e aí o nulo é verdade.
     assert.equal(ficha.cadastroPromovivel, null);
     assert.equal(ficha.cadastroRestrito, false);
+    assert.equal(ficha.promocaoRestrita, false);
   });
 
   /**
@@ -292,11 +293,15 @@ describe('fichaDoCliente — cadastro e estado', () => {
     );
 
     // O Financeiro abre a carteira e não abre cadastro. O caminho some, e
-    // `cadastroRestrito` é o que impede a tela de dizer "não há cadastro".
+    // `promocaoRestrita` é o que impede a tela de dizer "não há cadastro".
     const ficha = fichaDoCliente(c.db, ctxComPapel(c.db, 'FINANCEIRO'), 'org_a');
 
     assert.equal(ficha?.cadastroPromovivel, null, 'o protocolo do cadastro vazou');
-    assert.equal(ficha?.cadastroRestrito, true);
+    assert.equal(ficha?.promocaoRestrita, true);
+    // E `cadastroRestrito` continua falando só do cadastro **de origem**, que
+    // esta empresa não tem: alargá-lo fez quatro telas da 3.9b passarem a
+    // afirmar coisas falsas. Achado na revisão independente.
+    assert.equal(ficha?.cadastroRestrito, false);
   });
 
   test('id inexistente, vazio ou de empresa excluída devolve nulo', () => {

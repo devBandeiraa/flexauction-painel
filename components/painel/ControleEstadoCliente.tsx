@@ -57,6 +57,15 @@ export type ControleEstadoClienteProps = {
  *  - **o motivo é texto para a empresa**, e não nota de equipe. `audit_log` é
  *    leitura de Painel, e a Central não a tem: sem o motivo escrito aqui, a
  *    suspensão chega sem explicação;
+ *
+ * **Toda frase sobre a Central está no futuro, e isso é literal.** A tela da
+ * Central que mostra o estado da conta é da fase 4: hoje `rotuloPublicoCliente`
+ * e `descricaoPublicaCliente` só têm leitor no Painel, e o motivo fica no
+ * histórico desta conta esperando aquela tela. A primeira versão desta tela
+ * dizia "a empresa lê este texto na Central", no presente, e isso era um fato
+ * que o sistema não cumpria — a mesma classe de afirmação falsa que esta
+ * tarefa corrigiu em outros dois lugares. Quando a fase 4 entregar a tela, o
+ * tempo verbal destas frases muda junto;
  *  - **o que acontece com o acesso ao sistema de leilões.** Sair de ATIVO
  *    barra; chegar a ATIVO só **deixa de barrar** — a liberação depende de
  *    contrato formalizado e de provisionamento (seções 2 e 5.7), e nunca deste
@@ -182,7 +191,7 @@ export function ControleEstadoCliente({
             </Link>
           ) : (
             <p className="text-xs leading-relaxed text-muted">
-              {ficha.cadastroRestrito
+              {ficha.promocaoRestrita
                 ? 'A promoção acontece na ficha do cadastro ganho desta empresa, e o seu perfil não abre cadastros.'
                 : 'Nenhum cadastro desta empresa está em “Ganho”, e a promoção parte de um cadastro ganho.'}
             </p>
@@ -234,7 +243,7 @@ export function ControleEstadoCliente({
             >
               <span className="block">{rotuloInternoCliente(valor)}</span>
               <span className="block text-xs text-muted">
-                A empresa passa a ver: {rotuloPublicoCliente(valor)}
+                A empresa passará a ver: {rotuloPublicoCliente(valor)}
               </span>
             </Radio>
           ))}
@@ -245,7 +254,8 @@ export function ControleEstadoCliente({
             em suspensão e encerramento ela traz instrução para a empresa. */}
         {mudando ? (
           <p className="rounded-md border border-line bg-surface-sunken/50 px-3 py-2.5 text-xs leading-relaxed text-ink-soft">
-            Na Central, a empresa vai ler: “{descricaoPublicaCliente(destino)}”
+            Na Central, quando ela mostrar o estado da conta, a empresa vai ler:
+            “{descricaoPublicaCliente(destino)}”
           </p>
         ) : null}
 
@@ -258,7 +268,7 @@ export function ControleEstadoCliente({
             id="estado-motivo"
             name={CAMPO_ESTADO_CLIENTE.motivo}
             rotulo="Motivo (obrigatório)"
-            ajuda="A empresa lê este texto na Central. Ela não tem acesso à trilha de auditoria, então o que não estiver aqui ela não fica sabendo."
+            ajuda="Escrito para a empresa, não para a equipe: ele fica no histórico desta conta e é o que irá para a Central. A empresa não tem acesso à trilha de auditoria, então o que não estiver aqui ela não fica sabendo."
             limite={LIMITE_MOTIVO_STATUS}
             rows={3}
             erro={estado.campos?.[CAMPO_ESTADO_CLIENTE.motivo] ?? null}
@@ -306,7 +316,7 @@ export function ControleEstadoCliente({
           </Aviso>
         ) : estado.salvo ? (
           <Aviso tom="sucesso" key={estado.tentativa}>
-            Estado gravado. O que a empresa vê na Central foi atualizado.
+            Estado gravado e registrado no histórico desta conta.
           </Aviso>
         ) : estado.semMudanca ? (
           <Aviso tom="informacao" key={estado.tentativa}>

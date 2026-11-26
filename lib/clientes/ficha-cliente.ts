@@ -287,6 +287,20 @@ export type FichaCliente = {
    * vem nulo, e `cadastroRestrito` é quem distingue restrição de ausência.
    */
   cadastroPromovivel: CadastroDeOrigem | null;
+  /**
+   * Há cadastro ganho por onde promover, e **este** perfil não o abre.
+   *
+   * O par de `cadastroPromovivel` que `cadastroRestrito` é de
+   * `cadastroDeOrigem`: dois nulos diferentes, duas frases diferentes.
+   *
+   * Nasceu separado depois de uma revisão independente: a primeira versão
+   * desta tarefa alargou `cadastroRestrito` para cobrir os dois casos, e as
+   * quatro telas que já o liam com o sentido antigo passaram a dizer coisas
+   * falsas — a pior delas, "Registrado no cadastro de origem, que o seu perfil
+   * não abre", afirmava existir um CPF que podia não existir, numa empresa sem
+   * cadastro de origem nenhum. Campo novo não se cria alargando campo velho.
+   */
+  promocaoRestrita: boolean;
 
   contatos: ContatoDoCliente[];
   usuarios: BlocoRestrito<UsuarioVinculado>;
@@ -555,11 +569,11 @@ export function fichaDoCliente(
     representante: representanteDaFicha(db, ctx, org),
     cadastroDeOrigem: cadastroDeOrigem(db, ctx, org.lead_origem_id, org.id),
     cadastroPromovivel: org.cliente_desde ? null : cadastroPromovivel(db, ctx, org.id),
-    // Restrição vale para qualquer um dos dois: quem não tem `lead.ler` não
-    // abre nem o cadastro de origem nem o que promoveria, e a tela precisa
-    // dizer isso em vez de afirmar que não existem.
-    cadastroRestrito:
-      !podeVerCadastro(ctx) && (org.lead_origem_id !== null || temCadastroGanho(db, org.id)),
+    // `cadastroRestrito` fala do cadastro **de origem**, e continua falando só
+    // dele: quatro telas o leem com esse sentido desde a 3.9b.
+    cadastroRestrito: org.lead_origem_id !== null && !podeVerCadastro(ctx),
+    promocaoRestrita:
+      !org.cliente_desde && !podeVerCadastro(ctx) && temCadastroGanho(db, org.id),
 
     contatos: contatosDoCliente(db, org.id),
     usuarios: usuariosVinculados(db, ctx, org.id),

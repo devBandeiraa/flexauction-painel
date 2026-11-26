@@ -96,7 +96,8 @@ beforeEach(() => {
   // Os papéis voltam ao que a migração semeou: dois testes revogam uma
   // permissão para alcançar a frase de recusa que nenhum papel semeado produz.
   db.run(`INSERT OR IGNORE INTO role_permissions (role_id, permission_id)
-          VALUES ('rol_comercial', 'per_cliente_editar'), ('rol_suporte', 'per_cliente_ler')`);
+          VALUES ('rol_comercial', 'per_cliente_editar'), ('rol_comercial', 'per_cliente_ler'),
+                 ('rol_suporte', 'per_cliente_ler')`);
 });
 
 let sequencia = 0;
@@ -485,6 +486,29 @@ describe('promover o interessado ganho a cliente', () => {
     const estado = await promover({ op, leadId: alvo.leadId });
 
     assert.match(String(estado.erro), /editar clientes/);
+    assert.equal(empresa(alvo.organizacao)?.cliente_desde, null);
+  });
+
+  /**
+   * Nenhum papel semeado tem `cliente.editar` sem `cliente.ler`, e por isso
+   * esta combinação passou despercebida: a regra lê a ficha antes de
+   * escrevê-la, e essa leitura **levanta** sem `cliente.ler`. Sem a guarda, a
+   * Server Action rejeitava, o componente caía no `catch` de rede e mostrava
+   * "a requisição não chegou ao servidor" — frase falsa, porque chegou.
+   * Achado na revisão independente; vira alcançável quando houver tela de
+   * permissão.
+   */
+  test('promover sem cliente.ler devolve frase, e não exceção', async () => {
+    const alvo = cadastro();
+    banco().run(
+      `DELETE FROM role_permissions
+        WHERE role_id = 'rol_comercial' AND permission_id = 'per_cliente_ler'`,
+    );
+    const op = operador('comercial_sem_leitura', 'rol_comercial');
+
+    const estado = await promover({ op, leadId: alvo.leadId });
+
+    assert.equal(estado.erro, MENSAGEM_SEM_ACESSO_A_CLIENTES);
     assert.equal(empresa(alvo.organizacao)?.cliente_desde, null);
   });
 

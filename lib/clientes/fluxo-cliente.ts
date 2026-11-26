@@ -39,7 +39,7 @@
  */
 import { pode } from '../auth/rbac.ts';
 import { abrirPorteiroDoPainel } from '../painel/porteiro.ts';
-import { abrirBordaDoPainel } from '../crm/borda-painel.ts';
+import { abrirBordaDoPainel, MENSAGEM_LEAD_FORA_DE_ALCANCE } from '../crm/borda-painel.ts';
 import {
   LIMITE_MOTIVO_STATUS,
   LIMITE_NOTA_INTERNA,
@@ -79,7 +79,7 @@ export const MENSAGEM_EMPRESA_SEM_IDENTIFICACAO =
 export function mensagemRecusaCliente(motivo: MotivoFalhaCliente): string {
   switch (motivo) {
     case 'lead_inexistente':
-      return 'Este cadastro não está mais no seu alcance: ele pode ter sido excluído enquanto a tela estava aberta. Volte para a fila e abra de novo.';
+      return MENSAGEM_LEAD_FORA_DE_ALCANCE;
     case 'lead_nao_ganho':
       return 'Só cadastro em “Ganho” vira cliente, e a etapa deste mudou enquanto a tela estava aberta. Confira a etapa antes de promover.';
     case 'cliente_inexistente':
@@ -95,7 +95,7 @@ export function mensagemRecusaCliente(motivo: MotivoFalhaCliente): string {
     case 'transicao_invalida':
       return 'Este destino não é mais válido: o estado do cliente mudou enquanto a tela estava aberta. Os destinos acima já são os de agora.';
     case 'motivo_obrigatorio':
-      return 'Escreva o motivo: é o que a empresa lê na Central, e ela não tem acesso à trilha de auditoria.';
+      return 'Escreva o motivo: ele é destinado à empresa, que não tem acesso à trilha de auditoria. Sem ele, a mudança chega sem explicação.';
     case 'motivo_longo':
       return `O motivo passa de ${LIMITE_MOTIVO_STATUS} caracteres. Resuma — o detalhe cabe na nota interna.`;
     case 'nota_longa':
@@ -158,6 +158,13 @@ export async function processarPromocaoDeCliente(
 ): Promise<EstadoMutacaoCliente> {
   const borda = abrirBordaDoPainel(dados, texto(dados, CAMPO.lead), 'promover', tentativa);
   if (!borda.ok) return borda.estado;
+
+  // A regra lê a ficha de cliente antes de escrevê-la, e essa leitura cobra
+  // `cliente.ler` levantando. Conferida aqui para virar frase em vez de
+  // exceção — mesma guarda que `processarMudancaDeEstado` já tinha.
+  if (!pode(borda.ctx, 'cliente.ler')) {
+    return { erro: MENSAGEM_SEM_ACESSO_A_CLIENTES, tentativa };
+  }
 
   const resultado = promoverLeadACliente(
     borda.db,
