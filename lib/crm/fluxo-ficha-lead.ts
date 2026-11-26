@@ -7,27 +7,15 @@
  * `lib/cadastro/fluxo-empresa.ts` — fluxo devolve estado, a Server Action só
  * repassa.
  *
- * ---------------------------------------------------------------------------
- * A organização nunca vem do formulário
- * ---------------------------------------------------------------------------
- * O corpo da requisição traz apenas o id do lead. A organização dona é lida do
- * próprio lead (`organizacaoDoLead`) e é esse valor que vai para
- * `escopoDeDados`. Nenhum campo escondido carrega organização: se carregasse,
- * trocá-lo no navegador seria a tentativa óbvia de escrever no cadastro de
- * outra empresa, e a defesa dependeria de a conferência nunca falhar.
- *
- * O id do lead continua vindo do corpo, e isso é seguro por outro motivo: ele
- * é conferido contra o banco pelo porteiro do backoffice, que exige escopo
- * `FLEX` e `lead.ler`. Sessão de cliente não tem cookie de Painel, então não
- * chega aqui; e se chegasse, o porteiro recusaria antes de qualquer escrita.
+ * Sessão, CSRF, permissão e leitura do lead moram em `borda-painel.ts`, que é
+ * o porteiro único das ações do Painel sobre um lead — inclusive a regra de que
+ * a organização nunca vem do formulário (D-100).
  */
-import { banco, type Banco } from '../db/driver.ts';
-import { cabecalhosAtuais, requisicaoAtual, sessaoDaArea } from '../auth/servidor.ts';
-import { protegerMutacao, mensagemRecusa } from '../seguranca/requisicao.ts';
-import { atorDoContexto, origemDoContexto, type Ator, type Origem } from '../auditoria.ts';
-import { pode } from '../auth/rbac.ts';
-import type { Contexto } from '../tenant/contexto.ts';
-import { organizacaoDoLead } from './ficha-interessado.ts';
+import {
+  abrirBordaDoPainel,
+  MENSAGEM_LEAD_FORA_DE_ALCANCE,
+  type PermissaoDaFicha,
+} from './borda-painel.ts';
 import {
   atribuirResponsavel,
   classificarLead,
@@ -46,18 +34,9 @@ import {
 export type { EstadoControleLead } from './estados.ts';
 export { CAMPO, SEM_CLASSIFICACAO, SEM_RESPONSAVEL_NO_FORM } from './estados.ts';
 
-const MENSAGEM_SESSAO =
-  'Sua sessão do Painel expirou. Entre de novo em outra aba e repita a ação.';
-
-const MENSAGEM_SEM_PERMISSAO: Record<'editar' | 'atribuir', string> = {
-  editar: 'Seu perfil não inclui a permissão de editar interessados. Fale com um administrador master.',
-  atribuir: 'Seu perfil não inclui a permissão de atribuir interessados. Fale com um administrador master.',
-};
-
 /** Mensagem geral por motivo de recusa da regra. */
 const MENSAGEM_GERAL: Partial<Record<MotivoFalhaCrm, string>> = {
-  lead_inexistente:
-    'Este cadastro não está mais no seu alcance: ele pode ter sido excluído enquanto a tela estava aberta. Volte para a fila e abra de novo.',
+  lead_inexistente: MENSAGEM_LEAD_FORA_DE_ALCANCE,
 };
 
 /** Mensagem de campo por motivo de recusa da regra. */
@@ -79,76 +58,9 @@ function texto(dados: FormData, nome: string): string {
   return typeof valor === 'string' ? valor : '';
 }
 
-type Borda =
-  | {
-      ok: true;
-      db: Banco;
-      ctx: Contexto;
-      leadId: string;
-      organizacao: string;
-      contexto: { ator: Ator; origem: Origem };
-    }
-  | { ok: false; estado: EstadoControleLead };
-
-/**
- * O que os três controles fazem igual: sessão, CSRF, permissão e lead.
- *
- * A permissão é conferida aqui e **de novo** dentro da regra. Não é redundância
- * inútil: aqui ela existe para a tela dizer o que falta em vez de levantar
- * erro, e lá para a regra nunca gravar sem permissão, mesmo chamada por outro
- * caminho.
- */
-function abrirBorda(
-  dados: FormData,
-  permissao: 'editar' | 'atribuir',
-  tentativa: number,
-): Borda {
-  const db = banco();
-  const { ip, userAgent } = requisicaoAtual();
-
-  const leitura = sessaoDaArea('PAINEL');
-  if (!leitura.ok) return { ok: false, estado: { erro: MENSAGEM_SESSAO, tentativa } };
-
-  const protecao = protegerMutacao(
-    db,
-    { method: 'POST', headers: cabecalhosAtuais() },
-    {
-      area: 'PAINEL',
-      acao: 'api.mutacao',
-      identidade: leitura.ctx.userId,
-      sessaoId: leitura.sessao.id,
-      enderecoDireto: ip,
-    },
-    dados,
-  );
-  if (!protecao.ok) {
-    return { ok: false, estado: { erro: mensagemRecusa(protecao), tentativa } };
-  }
-
-  const chave = permissao === 'atribuir' ? 'lead.atribuir' : 'lead.editar';
-  if (!pode(leitura.ctx, 'lead.ler') || !pode(leitura.ctx, chave)) {
-    return { ok: false, estado: { erro: MENSAGEM_SEM_PERMISSAO[permissao], tentativa } };
-  }
-
-  const alvo = organizacaoDoLead(db, leitura.ctx, texto(dados, CAMPO.lead));
-  if (!alvo) {
-    return {
-      ok: false,
-      estado: { erro: MENSAGEM_GERAL.lead_inexistente, tentativa },
-    };
-  }
-
-  return {
-    ok: true,
-    db,
-    ctx: leitura.ctx,
-    leadId: alvo.id,
-    organizacao: alvo.organizationId,
-    contexto: {
-      ator: atorDoContexto(db, leitura.ctx),
-      origem: origemDoContexto(leitura.ctx, { ip: protecao.ip, userAgent }),
-    },
-  };
+/** O porteiro comum, com o campo de lead deste formulário. */
+function abrirBorda(dados: FormData, permissao: PermissaoDaFicha, tentativa: number) {
+  return abrirBordaDoPainel(dados, texto(dados, CAMPO.lead), permissao, tentativa);
 }
 
 /** Traduz o resultado da regra para o estado da tela. */

@@ -9,8 +9,9 @@
  * ---------------------------------------------------------------------------
  * A organização nunca vem do formulário
  * ---------------------------------------------------------------------------
- * Vale igual aqui (D-100). O corpo traz o id do lead, ou o da interação; a
- * organização dona é lida do próprio lead e é ela que vai para `escopoDeDados`.
+ * Vale igual aqui (D-100), e a conferência mora em `borda-painel.ts`, porteiro
+ * único das ações do Painel sobre um lead: o corpo traz o id do lead, ou o da
+ * interação, e a organização dona sai do próprio lead.
  *
  * Nas duas ações que mexem numa interação existente (status da tarefa e
  * exclusão), o corpo traz **os dois** ids: o da interação, que é o alvo, e o
@@ -19,13 +20,7 @@
  * interação do lead B da mesma empresa ainda bate na linha certa, e de outra
  * empresa não acha nada. O teste planta as duas tentativas.
  */
-import { banco, type Banco } from '../db/driver.ts';
-import { cabecalhosAtuais, requisicaoAtual, sessaoDaArea } from '../auth/servidor.ts';
-import { protegerMutacao, mensagemRecusa } from '../seguranca/requisicao.ts';
-import { atorDoContexto, origemDoContexto, type Ator, type Origem } from '../auditoria.ts';
-import { pode } from '../auth/rbac.ts';
-import type { Contexto } from '../tenant/contexto.ts';
-import { organizacaoDoLead } from './ficha-interessado.ts';
+import { abrirBordaDoPainel, MENSAGEM_LEAD_FORA_DE_ALCANCE } from './borda-painel.ts';
 import {
   atualizarStatusTarefa,
   excluirInteracao,
@@ -49,16 +44,9 @@ import {
 
 export type { EstadoControleLead } from './estados.ts';
 
-const MENSAGEM_SESSAO =
-  'Sua sessão do Painel expirou. Entre de novo em outra aba e repita a ação.';
-
-const MENSAGEM_SEM_PERMISSAO =
-  'Seu perfil não inclui a permissão de editar interessados. Fale com um administrador master.';
-
 /** Mensagem geral por motivo de recusa da regra. */
 const MENSAGEM_GERAL: Partial<Record<MotivoFalhaInteracao, string>> = {
-  lead_inexistente:
-    'Este cadastro não está mais no seu alcance: ele pode ter sido excluído enquanto a tela estava aberta. Volte para a fila e abra de novo.',
+  lead_inexistente: MENSAGEM_LEAD_FORA_DE_ALCANCE,
   interacao_inexistente:
     'Este registro não está mais no histórico: alguém pode tê-lo excluído enquanto a tela estava aberta. Atualize a página.',
   nao_e_tarefa: 'Só tarefa tem status. Atualize a página e tente de novo.',
@@ -116,65 +104,9 @@ function opcional(dados: FormData, nome: string): string | null {
   return valor === '' ? null : valor;
 }
 
-type Borda =
-  | {
-      ok: true;
-      db: Banco;
-      ctx: Contexto;
-      leadId: string;
-      organizacao: string;
-      contexto: { ator: Ator; origem: Origem };
-    }
-  | { ok: false; estado: EstadoControleLead };
-
-/**
- * O que as três ações fazem igual: sessão, CSRF, permissão e lead.
- *
- * A permissão é conferida aqui e **de novo** dentro da regra. Aqui para a tela
- * dizer o que falta em vez de levantar erro; lá para a regra nunca gravar sem
- * permissão, mesmo chamada por outro caminho.
- */
-function abrirBorda(dados: FormData, tentativa: number): Borda {
-  const db = banco();
-  const { ip, userAgent } = requisicaoAtual();
-
-  const leitura = sessaoDaArea('PAINEL');
-  if (!leitura.ok) return { ok: false, estado: { erro: MENSAGEM_SESSAO, tentativa } };
-
-  const protecao = protegerMutacao(
-    db,
-    { method: 'POST', headers: cabecalhosAtuais() },
-    {
-      area: 'PAINEL',
-      acao: 'api.mutacao',
-      identidade: leitura.ctx.userId,
-      sessaoId: leitura.sessao.id,
-      enderecoDireto: ip,
-    },
-    dados,
-  );
-  if (!protecao.ok) {
-    return { ok: false, estado: { erro: mensagemRecusa(protecao), tentativa } };
-  }
-
-  if (!pode(leitura.ctx, 'lead.ler') || !pode(leitura.ctx, 'lead.editar')) {
-    return { ok: false, estado: { erro: MENSAGEM_SEM_PERMISSAO, tentativa } };
-  }
-
-  const alvo = organizacaoDoLead(db, leitura.ctx, texto(dados, CAMPO_INTERACAO.lead));
-  if (!alvo) return { ok: false, estado: { erro: MENSAGEM_GERAL.lead_inexistente, tentativa } };
-
-  return {
-    ok: true,
-    db,
-    ctx: leitura.ctx,
-    leadId: alvo.id,
-    organizacao: alvo.organizationId,
-    contexto: {
-      ator: atorDoContexto(db, leitura.ctx),
-      origem: origemDoContexto(leitura.ctx, { ip: protecao.ip, userAgent }),
-    },
-  };
+/** O porteiro comum, com o campo de lead deste formulário. */
+function abrirBorda(dados: FormData, tentativa: number) {
+  return abrirBordaDoPainel(dados, texto(dados, CAMPO_INTERACAO.lead), 'editar', tentativa);
 }
 
 /** Traduz o resultado da regra para o estado da tela. */

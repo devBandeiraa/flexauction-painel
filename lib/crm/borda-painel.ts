@@ -1,0 +1,129 @@
+/**
+ * Borda de servidor compartilhada das ações do Painel sobre um lead.
+ *
+ * Sessão do Painel, par cookie/campo de CSRF, permissão e leitura do lead: é o
+ * que toda Server Action da ficha do interessado faz **igual**, antes de
+ * chamar a regra. Nasceu de duas cópias idênticas (`fluxo-ficha-lead.ts` e
+ * `fluxo-interacoes.ts`) quando a terceira (`fluxo-funil.ts`) ia aparecer.
+ *
+ * O risco que a cópia carregava não é tamanho, é esquecimento: três lugares
+ * conferindo organização e CSRF é um lugar que amanhã deixa de conferir. Com
+ * um porteiro só, o teste que prova a recusa prova para as três famílias.
+ *
+ * ---------------------------------------------------------------------------
+ * A organização nunca vem do formulário
+ * ---------------------------------------------------------------------------
+ * O corpo da requisição traz apenas o id do lead. A organização dona é lida do
+ * próprio lead (`organizacaoDoLead`) e é esse valor que vai para
+ * `escopoDeDados`. Nenhum campo escondido carrega organização: se carregasse,
+ * trocá-lo no navegador seria a tentativa óbvia de escrever no cadastro de
+ * outra empresa, e a defesa dependeria de a conferência nunca falhar (D-100).
+ *
+ * O id do lead continua vindo do corpo, e isso é seguro por outro motivo: ele
+ * é conferido contra o banco pelo porteiro do backoffice, que exige escopo
+ * `FLEX` e `lead.ler`. Sessão de cliente não tem cookie de Painel, então não
+ * chega aqui; e se chegasse, o porteiro recusaria antes de qualquer escrita.
+ */
+import { banco, type Banco } from '../db/driver.ts';
+import { cabecalhosAtuais, requisicaoAtual, sessaoDaArea } from '../auth/servidor.ts';
+import { protegerMutacao, mensagemRecusa } from '../seguranca/requisicao.ts';
+import { atorDoContexto, origemDoContexto, type Ator, type Origem } from '../auditoria.ts';
+import { pode } from '../auth/rbac.ts';
+import type { ChavePermissao } from '../auth/permissoes.ts';
+import type { Contexto } from '../tenant/contexto.ts';
+import { organizacaoDoLead } from './ficha-interessado.ts';
+import type { EstadoControleLead } from './estados.ts';
+
+export const MENSAGEM_SESSAO =
+  'Sua sessão do Painel expirou. Entre de novo em outra aba e repita a ação.';
+
+export const MENSAGEM_LEAD_FORA_DE_ALCANCE =
+  'Este cadastro não está mais no seu alcance: ele pode ter sido excluído enquanto a tela estava aberta. Volte para a fila e abra de novo.';
+
+/** As duas permissões que as ações da ficha pedem, além de `lead.ler`. */
+export type PermissaoDaFicha = 'editar' | 'atribuir';
+
+const CHAVE_DA_PERMISSAO: Record<PermissaoDaFicha, ChavePermissao> = {
+  editar: 'lead.editar',
+  atribuir: 'lead.atribuir',
+};
+
+const MENSAGEM_SEM_PERMISSAO: Record<PermissaoDaFicha, string> = {
+  editar:
+    'Seu perfil não inclui a permissão de editar interessados. Fale com um administrador master.',
+  atribuir:
+    'Seu perfil não inclui a permissão de atribuir interessados. Fale com um administrador master.',
+};
+
+export type BordaDoPainel =
+  | {
+      ok: true;
+      db: Banco;
+      ctx: Contexto;
+      leadId: string;
+      organizacao: string;
+      contexto: { ator: Ator; origem: Origem };
+    }
+  | { ok: false; estado: EstadoControleLead };
+
+/**
+ * Abre a borda: sessão, CSRF, permissão e lead confirmado.
+ *
+ * A permissão é conferida aqui e **de novo** dentro da regra. Não é redundância
+ * inútil: aqui ela existe para a tela dizer o que falta em vez de levantar
+ * erro, e lá para a regra nunca gravar sem permissão, mesmo chamada por outro
+ * caminho.
+ *
+ * `idDoLead` chega já lido do formulário porque cada família de ações usa o
+ * seu próprio nome de campo (`leadId` nos controles, o mesmo no histórico) — e
+ * ler o campo aqui obrigaria este módulo a conhecer os três formulários.
+ */
+export function abrirBordaDoPainel(
+  dados: FormData,
+  idDoLead: string,
+  permissao: PermissaoDaFicha,
+  tentativa: number,
+): BordaDoPainel {
+  const db = banco();
+  const { ip, userAgent } = requisicaoAtual();
+
+  const leitura = sessaoDaArea('PAINEL');
+  if (!leitura.ok) return { ok: false, estado: { erro: MENSAGEM_SESSAO, tentativa } };
+
+  const protecao = protegerMutacao(
+    db,
+    { method: 'POST', headers: cabecalhosAtuais() },
+    {
+      area: 'PAINEL',
+      acao: 'api.mutacao',
+      identidade: leitura.ctx.userId,
+      sessaoId: leitura.sessao.id,
+      enderecoDireto: ip,
+    },
+    dados,
+  );
+  if (!protecao.ok) {
+    return { ok: false, estado: { erro: mensagemRecusa(protecao), tentativa } };
+  }
+
+  if (!pode(leitura.ctx, 'lead.ler') || !pode(leitura.ctx, CHAVE_DA_PERMISSAO[permissao])) {
+    return { ok: false, estado: { erro: MENSAGEM_SEM_PERMISSAO[permissao], tentativa } };
+  }
+
+  const alvo = organizacaoDoLead(db, leitura.ctx, idDoLead);
+  if (!alvo) {
+    return { ok: false, estado: { erro: MENSAGEM_LEAD_FORA_DE_ALCANCE, tentativa } };
+  }
+
+  return {
+    ok: true,
+    db,
+    ctx: leitura.ctx,
+    leadId: alvo.id,
+    organizacao: alvo.organizationId,
+    contexto: {
+      ator: atorDoContexto(db, leitura.ctx),
+      origem: origemDoContexto(leitura.ctx, { ip: protecao.ip, userAgent }),
+    },
+  };
+}
