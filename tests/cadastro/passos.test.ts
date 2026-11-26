@@ -6,8 +6,8 @@
  *      ainda não tem tela;
  *   2. com tudo o que tem tela concluído, a porta para no último passo, e não
  *      de volta no primeiro;
- *   3. passo futuro sem tela aparece na trilha sem link — nome visível, sem
- *      promessa falsa;
+ *   3. passo sem tela aparece na trilha sem link — nome visível, sem promessa
+ *      falsa;
  *   4. a conclusão vem do dado: o passo do envio só fica concluído quando o
  *      cadastro saiu do rascunho.
  */
@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import {
   PASSOS,
   ROTA_QUESTIONARIO,
+  ROTA_REVISAO,
   conclusoesDoLead,
   passoAtual,
   proximoPassoComTela,
@@ -60,14 +61,25 @@ describe('trilha de passos do cadastro', () => {
     assert.equal(passoAtual(conclusoes), 'questionario');
   });
 
-  test('com tudo o que tem tela concluído, a porta para no último passo com tela', () => {
+  test('com empresa, documentos e questionário prontos, a porta leva à revisão', () => {
     const conclusoes = conclusoesDoLead(leadCompleto(), {
       documentos: true,
       questionario: true,
     });
-    // "Revisão e envio" ainda não tem tela (tarefa 2.14b): a porta não pode
-    // mandar ninguém para lá, nem recomeçar o cadastro na primeira tela.
-    assert.equal(passoAtual(conclusoes), 'questionario');
+    // Quem terminou de preencher está a um passo do envio: a porta para na
+    // revisão, e não recomeça o cadastro na primeira tela.
+    assert.equal(passoAtual(conclusoes), 'envio');
+    assert.equal(PASSOS.find((passo) => passo.chave === 'envio')?.rota, ROTA_REVISAO);
+  });
+
+  test('com tudo concluído, inclusive o envio, a porta para no último passo com tela', () => {
+    // Não acontece pela porta — cadastro fora de rascunho nem chega a calcular
+    // passo —, e a função não pode devolver passo inexistente se chamada assim.
+    const conclusoes = conclusoesDoLead(leadCompleto({ status: 'ENVIADO' }), {
+      documentos: true,
+      questionario: true,
+    });
+    assert.equal(passoAtual(conclusoes), 'envio');
   });
 
   test('o passo do envio só é concluído quando o cadastro saiu do rascunho', () => {
@@ -75,18 +87,32 @@ describe('trilha de passos do cadastro', () => {
     assert.equal(conclusoesDoLead(leadCompleto({ status: 'ENVIADO' })).envio, true);
   });
 
-  test('o passo atual é marcado e o futuro sem tela não vira link', () => {
+  test('o passo atual é marcado e o passo futuro aparece com a rota dele', () => {
     const passos = trilha('questionario', conclusoesDoLead(leadCompleto(), { documentos: true }));
     const atual = passos.find((passo) => passo.estado === 'atual');
     assert.equal(atual?.chave, 'questionario');
     assert.equal(atual?.rota, ROTA_QUESTIONARIO);
     const envio = passos.find((passo) => passo.chave === 'envio');
     assert.equal(envio?.estado, 'futuro');
-    assert.equal(envio?.rota, undefined);
+    // A revisão pode ser aberta antes da hora: ela mostra o que falta e o
+    // caminho de volta para cada pendência, então adiantar não quebra nada.
+    assert.equal(envio?.rota, ROTA_REVISAO);
   });
 
-  test('depois dos documentos vem o questionário; depois dele, nada ainda', () => {
+  test('passo sem tela continua aparecendo na trilha sem link', () => {
+    // Hoje os quatro passos têm tela. A garantia é da função, não do catálogo:
+    // passo com `rota: null` não ganha link.
+    const passos = trilha('empresa', { empresa: true });
+    for (const passo of passos) {
+      const catalogo = PASSOS.find((item) => item.chave === passo.chave);
+      if (catalogo?.rota === null) assert.equal(passo.rota, undefined);
+    }
+  });
+
+  test('depois dos documentos vem o questionário; depois dele, a revisão', () => {
     assert.equal(proximoPassoComTela('documentos')?.chave, 'questionario');
-    assert.equal(proximoPassoComTela('questionario'), null);
+    assert.equal(proximoPassoComTela('questionario')?.chave, 'envio');
+    assert.equal(proximoPassoComTela('questionario')?.rota, ROTA_REVISAO);
+    assert.equal(proximoPassoComTela('envio'), null);
   });
 });

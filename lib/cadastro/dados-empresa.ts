@@ -419,6 +419,28 @@ export function cadastroAberto(db: Banco, ctx: Contexto): LeadDoCadastro | null 
   return lead;
 }
 
+/**
+ * Cadastro mais recente da organização, **inclusive o já decidido**.
+ *
+ * Existe por causa do acompanhamento (seção 4.6): a lista de status visíveis ao
+ * interessado inclui "aprovado", "não aprovado" e "arquivado", e esses três
+ * saem justamente do filtro de `cadastroAberto`. Quem precisa editar continua
+ * usando `cadastroAberto`, que é quem garante "um cadastro em preenchimento por
+ * organização"; quem só mostra situação usa este.
+ */
+export function cadastroMaisRecente(db: Banco, ctx: Contexto): LeadDoCadastro | null {
+  const linhas = repositorio(db, ctx).lista<LeadDoCadastro>('leads', {
+    ordem: { coluna: 'criado_em', direcao: 'desc' },
+    limite: 1,
+  });
+  const lead = linhas[0];
+  if (!lead) return null;
+  if (!eStatusLead(lead.status)) {
+    throw new Error(`Status de lead desconhecido no banco: ${String(lead.status)}`);
+  }
+  return lead;
+}
+
 export function contatosDoCadastro(
   db: Banco,
   ctx: Contexto,

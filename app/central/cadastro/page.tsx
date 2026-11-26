@@ -1,41 +1,100 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { MolduraCadastro } from '@/components/cadastro/MolduraCadastro';
+import { Acompanhamento } from '@/components/cadastro/Acompanhamento';
+import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
+import { Aviso } from '@/components/ui/Aviso';
+import { classesBotao } from '@/components/ui/Botao';
 import { banco } from '@/lib/db/driver';
 import { exigirSessaoDaPagina } from '@/lib/auth/servidor';
 import { cadastroAberto } from '@/lib/cadastro/dados-empresa';
 import { visaoDosDocumentos } from '@/lib/cadastro/visao-documentos';
 import { questionarioDoCadastroCompleto } from '@/lib/cadastro/visao-questionario';
-import { conclusoesDoLead, passoAtual, PASSOS, ROTA_EMPRESA } from '@/lib/cadastro/passos';
+import { visaoDoAcompanhamento } from '@/lib/cadastro/visao-revisao';
+import {
+  conclusoesDoLead,
+  passoAtual,
+  PASSOS,
+  ROTA_DOCUMENTOS,
+  ROTA_EMPRESA,
+  ROTA_QUESTIONARIO,
+  ROTA_REVISAO,
+} from '@/lib/cadastro/passos';
+
+export const metadata: Metadata = {
+  title: 'Cadastro',
+  robots: { index: false, follow: false },
+};
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Porta do cadastro, não uma tela: leva a pessoa ao passo em que ela está.
+ * Porta do cadastro, e tela de acompanhamento depois do envio (seção 4.6).
  *
- * O passo sai de `passoAtual`, que é o primeiro passo não concluído **com
- * tela** — então a porta nunca deposita ninguém num endereço que ainda não
- * existe. Quando a tela de revisão entrar (tarefa 2.14b), ela passa a ser
- * destino sem mudar nada aqui.
+ * Dois comportamentos no mesmo endereço, e de propósito: este é o endereço que
+ * o e-mail de confirmação e a Central apontam, e ele responde a "em que pé está
+ * meu cadastro?" — que antes do envio significa "me leve ao passo que falta" e,
+ * depois, "me mostre o protocolo e a situação".
  *
- * A conclusão dos documentos e a do questionário vêm das visões deles, porque
- * são consulta ao banco e `passos.ts` é propositalmente sem banco.
+ * Enquanto é rascunho, redireciona para o passo atual. A partir do envio,
+ * desenha o acompanhamento: a mesma tela que confirma o envio no instante em
+ * que ele acontece e que a pessoa volta a abrir na semana seguinte.
  *
- * A sessão é exigida antes de qualquer coisa: sem ela o middleware já teria
- * barrado, e esta chamada é a confirmação no servidor.
+ * O acompanhamento lê o cadastro **mais recente**, não o aberto: "aprovado",
+ * "não aprovado" e "arquivado" são status que a especificação manda mostrar ao
+ * interessado, e os três ficam fora de `cadastroAberto`.
  */
 export default function CadastroCentralPage() {
   const { ctx } = exigirSessaoDaPagina('CENTRAL', '/central/cadastro');
   const db = banco();
 
   const lead = cadastroAberto(db, ctx);
-  const conclusoes = conclusoesDoLead(
-    lead,
-    lead
-      ? {
-          documentos: visaoDosDocumentos(db, ctx).obrigatoriosFaltando === 0,
-          questionario: questionarioDoCadastroCompleto(db, ctx),
-        }
-      : {},
-  );
+
+  // Sem cadastro aberto há dois casos distintos: o cadastro foi decidido (e o
+  // acompanhamento mostra a decisão) ou a organização nunca abriu um.
+  if (!lead || lead.status !== 'RASCUNHO') {
+    const visao = visaoDoAcompanhamento(db, ctx);
+
+    if (!visao) {
+      return (
+        <MolduraCadastro>
+          <div className="space-y-6">
+            <CabecalhoTarefa
+              titulo="Nenhum cadastro em aberto"
+              apoio="A sua empresa não tem um cadastro em preenchimento agora."
+            />
+            <Aviso tom="informacao">
+              Se você precisa abrir um cadastro, fale com a nossa equipe pelo contato do site.
+            </Aviso>
+            <Link href="/central" className={classesBotao({ variante: 'neutro', tamanho: 'lg' })}>
+              Ir para a Central
+            </Link>
+          </div>
+        </MolduraCadastro>
+      );
+    }
+
+    return (
+      <MolduraCadastro>
+        <Acompanhamento
+          visao={visao}
+          rotas={{
+            revisao: ROTA_REVISAO,
+            documentos: ROTA_DOCUMENTOS,
+            questionario: ROTA_QUESTIONARIO,
+          }}
+        />
+      </MolduraCadastro>
+    );
+  }
+
+  // A conclusão dos documentos e a do questionário vêm das visões deles, porque
+  // são consulta ao banco e `passos.ts` é propositalmente sem banco.
+  const conclusoes = conclusoesDoLead(lead, {
+    documentos: visaoDosDocumentos(db, ctx).obrigatoriosFaltando === 0,
+    questionario: questionarioDoCadastroCompleto(db, ctx),
+  });
 
   const atual = passoAtual(conclusoes);
   redirect(PASSOS.find((passo) => passo.chave === atual)?.rota ?? ROTA_EMPRESA);

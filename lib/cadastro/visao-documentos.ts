@@ -27,6 +27,7 @@ import {
   arquivoLiberavel,
   descricaoPublicaDocumento,
   exigeAcaoDoCliente,
+  obrigatoriedadeConhecida,
   rotuloPublicoDocumento,
   satisfazExigencia,
   statusDoDocumento,
@@ -115,16 +116,8 @@ export type VisaoDocumentos = {
   protocolo: string | null;
 };
 
-const OBRIGATORIEDADES_CONHECIDAS: Record<string, Obrigatoriedade> = {
-  OBRIGATORIO: 'OBRIGATORIO',
-  CONDICIONAL: 'CONDICIONAL',
-  OPCIONAL: 'OPCIONAL',
-};
-
 function obrigatoriedadeDe(tipo: TipoDocumento): Obrigatoriedade {
-  // Valor desconhecido no catálogo cai em `CONDICIONAL`: não cobra o que não se
-  // sabe exigido, e também não finge que é dispensável.
-  return OBRIGATORIEDADES_CONHECIDAS[tipo.obrigatoriedade] ?? 'CONDICIONAL';
+  return obrigatoriedadeConhecida(tipo.obrigatoriedade);
 }
 
 function formatosDoTipo(tipo: TipoDocumento): string[] {

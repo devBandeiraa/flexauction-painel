@@ -44,6 +44,19 @@ export type StatusAntivirus = (typeof STATUS_ANTIVIRUS)[number];
 export const OBRIGATORIEDADES = ['OBRIGATORIO', 'CONDICIONAL', 'OPCIONAL'] as const;
 export type Obrigatoriedade = (typeof OBRIGATORIEDADES)[number];
 
+/**
+ * A obrigatoriedade do catálogo como faixa tipada.
+ *
+ * A coluna é texto configurável pelo Painel, então valor fora do catálogo é
+ * possível. Ele cai em `CONDICIONAL`: não cobra o que não se sabe exigido, e
+ * também não finge que é dispensável.
+ */
+export function obrigatoriedadeConhecida(valor: string | null | undefined): Obrigatoriedade {
+  return (OBRIGATORIEDADES as readonly string[]).includes(valor ?? '')
+    ? (valor as Obrigatoriedade)
+    : 'CONDICIONAL';
+}
+
 /** Escopo do tipo de documento (coluna `escopo`). */
 export const ESCOPOS_DOCUMENTO = ['EMPRESA', 'REPRESENTANTE'] as const;
 export type EscopoDocumento = (typeof ESCOPOS_DOCUMENTO)[number];

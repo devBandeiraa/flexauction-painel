@@ -96,3 +96,28 @@ export type EstadoQuestionario = {
 };
 
 export const ESTADO_QUESTIONARIO_INICIAL: EstadoQuestionario = {};
+
+/**
+ * Passo 5: revisão e envio (seção 4.6).
+ *
+ * Não existe campo de erro por campo aqui: a tela de revisão não tem campo. O
+ * que pode dar errado é de outra natureza — a sessão, o CSRF, o cadastro ter
+ * sido enviado em outra aba, ou faltar alguma coisa que mudou de estado entre o
+ * desenho da página e o clique. Por isso `pendencias` volta com rota: o aviso
+ * precisa oferecer o caminho de volta, não só a notícia.
+ */
+export type EstadoEnvio = {
+  /** Mensagem geral: sessão, CSRF, limite, cadastro já enviado. */
+  erro?: string;
+  /**
+   * O que impediu o envio, recalculado no servidor no momento do clique. Cada
+   * item traz a rota do passo que o resolve.
+   */
+  pendencias?: { chave: string; descricao: string; rota: string }[];
+  /** Protocolo do cadastro que já havia sido enviado, quando o clique é repetido. */
+  protocolo?: string;
+  /** Muda a cada resposta: é o que faz o leitor de tela reanunciar o aviso. */
+  tentativa?: number;
+};
+
+export const ESTADO_ENVIO_INICIAL: EstadoEnvio = {};
