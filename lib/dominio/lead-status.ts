@@ -161,6 +161,23 @@ export function etapaCrmRotulo(status: StatusLead): string {
 }
 
 /** O que o interessado vê (seção 4.6). */
+/**
+ * Rótulo da etapa do funil, a partir da etapa (e não de um status dela).
+ *
+ * Sai do mesmo `MAPA`: o funil da tarefa 3.5 desenha uma coluna por etapa,
+ * inclusive etapa sem nenhum lead, e nesses casos não há status em mão para
+ * perguntar o rótulo. Uma segunda tabela de nomes de etapa seria a divergência
+ * que D-006 existe para evitar.
+ */
+export function rotuloDaEtapa(etapa: EtapaCrm): string {
+  if (etapa === 'FORA_DO_FUNIL') return 'Fora do funil';
+  for (const status of STATUS_LEAD) {
+    const d = MAPA[status];
+    if (d.etapa === etapa) return d.etapaRotulo;
+  }
+  throw new Error(`Etapa de CRM desconhecida: ${String(etapa)}`);
+}
+
 export function rotuloPublico(status: StatusLead): string {
   return definicao(status).rotuloPublico;
 }

@@ -94,11 +94,22 @@ export type ResultadoCrm =
   | { ok: true; alterou: boolean }
   | { ok: false; motivo: MotivoFalhaCrm; campo?: string };
 
-type LeadBruto = {
+/**
+ * As colunas do lead que as regras comerciais leem antes de escrever.
+ *
+ * A previsão e o motivo de perda entram aqui porque `leadDaEquipe` é o leitor
+ * único do lead para o módulo do funil também (tarefa 3.5). Dois leitores do
+ * mesmo registro, cada um com a sua conferência de organização, é a duplicação
+ * em que uma das duas esquece de conferir.
+ */
+export type LeadBruto = {
   id: string;
   organization_id: string;
   status: string;
   classificacao: string | null;
+  previsao_fechamento_em: string | null;
+  motivo_perda_id: string | null;
+  motivo_perda_detalhe: string | null;
 };
 
 function limpar(valor: string | null | undefined): string | null {
@@ -115,7 +126,7 @@ function limpar(valor: string | null | undefined): string | null {
  * é como o dado corrompido se espalha. Na leitura da lista o mesmo caso cai em
  * `ARQUIVADO`, porque lá o custo de parar a fila inteira é maior.
  */
-function leadDaEquipe(
+export function leadDaEquipe(
   db: Banco,
   ctx: Contexto,
   leadId: string,

@@ -45,3 +45,22 @@ export function tamanhoLegivel(bytes: number): string {
   const mb = kb / 1024;
   return `${mb.toFixed(1).replace('.', ',')} MB`;
 }
+
+/**
+ * `2026-11-26` no fuso da operação (Brasília), a partir de um instante.
+ *
+ * Existe porque `toISOString().slice(0, 10)` responde em UTC: às 23h de
+ * Brasília o UTC já virou o dia seguinte, e a regra da previsão de fechamento
+ * (que compara com "hoje") recusaria uma data que para quem digita ainda é
+ * hoje. O fuso é o mesmo dos formatadores acima, pelo mesmo motivo.
+ */
+const DATA_ISO = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Sao_Paulo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function dataDoDia(momento: Date): string {
+  return DATA_ISO.format(momento);
+}
