@@ -283,11 +283,16 @@ export function criarContaRepresentante(
 
   db.transacao(() => {
     db.run(
-      `INSERT INTO organizations (id, razao_social, cnpj, status, criado_em, atualizado_em)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO organizations (id, razao_social, cnpj, status, status_em, criado_em, atualizado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       // PROSPECT: cadastro não é contratação. A mesma constante que o módulo de
       // status usa ao ganhar o lead, para não haver dois "estado inicial".
-      [orgId, valores.razaoSocial, valores.cnpj, STATUS_ORGANIZACAO_AO_GANHAR, iso, iso],
+      //
+      // `status_em` é gravado desde o nascimento (achado 6 da revisão da 3.8):
+      // a migração 011 preencheu as organizações que já existiam, e deixar as
+      // novas nulas criaria dois regimes na mesma coluna — além de dar ao
+      // gatilho de 012 um ponto de partida nulo para comparar.
+      [orgId, valores.razaoSocial, valores.cnpj, STATUS_ORGANIZACAO_AO_GANHAR, iso, iso, iso],
     );
 
     db.run(

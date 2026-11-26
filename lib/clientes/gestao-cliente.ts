@@ -62,11 +62,30 @@ export const ACAO_CLIENTE = {
   promovido: 'cliente.promovido',
   statusAlterado: 'cliente.status.alterado',
   fichaAtualizada: 'cliente.ficha.atualizada',
-  contatoCopiado: 'cliente.contato.copiado',
 } as const;
+// `cliente.contato.copiado` foi declarado e nunca usado (achado 10 da
+// revisão). Saiu em vez de ser usado: a cópia é parte da promoção, não um ato
+// à parte, e o evento `cliente.promovido` já diz quantos contatos vieram. Um
+// verbo por contato encheria a trilha de linhas que ninguém procura por nome.
 
 /** `cliente.editar` cobre promover e mudar de estado (seção 6.6). */
 const PERMISSAO_EDITAR = 'cliente.editar';
+
+/**
+ * `cliente.ler` guarda as leituras — e guarda de verdade, não por formalidade.
+ *
+ * As duas funções de leitura deste módulo nasceram sem permissão, só com o
+ * escopo de organização, e a revisão independente da tarefa 3.8 mostrou o que
+ * isso abria: uma sessão `CLIENTE_ADMIN` lendo o próprio histórico recebia
+ * `nota_interna`, o campo que existe justamente para a equipe escrever o que a
+ * empresa não lê. Escopo responde "de quem é o dado"; permissão responde "quem
+ * pode ver este dado". Faltava a segunda pergunta.
+ *
+ * `cliente.ler` é permissão de área `PAINEL` (001_base.sql), então
+ * `exigirPermissao` barra qualquer sessão de Central antes do escopo. A
+ * Central terá a própria leitura, sem a nota (fase 4).
+ */
+const PERMISSAO_LER = 'cliente.ler';
 
 export const LIMITE_MOTIVO_STATUS = 500;
 export const LIMITE_NOTA_INTERNA = 2000;
@@ -146,6 +165,7 @@ export function clienteDaEquipe(
   ctx: Contexto,
   organizacao: string,
 ): (ClienteBruto & { status: StatusCliente }) | null {
+  exigirPermissao(ctx, PERMISSAO_LER);
   const cliente = repositorio(db, ctx).um<ClienteBruto>('organizations', organizacao, {
     organizacao,
     colunas: COLUNAS_CLIENTE,
@@ -184,12 +204,19 @@ export function historicoDeStatus(
   organizacao: string | null,
   limite = 100,
 ): LinhaTransicao[] {
+  exigirPermissao(ctx, PERMISSAO_LER);
   const orgId = escopoDeDados(ctx, organizacao);
-  return repositorio(db, ctx).lista<LinhaTransicao>('organization_status_transicoes', {
-    organizacao: orgId,
-    ordem: { coluna: 'ocorrido_em', direcao: 'desc' },
-    limite,
-  });
+  // Desempate por id, como `eventosDaEntidade` e `historicoDeAtribuicoes`:
+  // duas transições no mesmo instante voltariam em ordem indefinida, e numa
+  // lista que o leitor lê como cronologia isso é dado errado.
+  return repositorio(db, ctx).consultaCrua<LinhaTransicao>(
+    `SELECT * FROM organization_status_transicoes
+      WHERE organization_id = ?
+      ORDER BY ocorrido_em DESC, id DESC
+      LIMIT ?`,
+    [orgId, limite],
+    { tabela: 'organization_status_transicoes', organizacao: orgId },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -273,17 +300,6 @@ export function promoverLeadACliente(
   // ainda é interessado — e perdido ou arquivado nunca mais será.
   if (lead.status !== 'GANHO') return { ok: false, motivo: 'lead_nao_ganho' };
 
-  const ficha: Record<string, string | null> = {};
-  for (const campo of CAMPOS_COPIADOS) {
-    // Razão social é NOT NULL na organização: cadastro sem ela não existe (o
-    // CHECK de 006 garante), mas o fallback deixa a invariante explícita.
-    if (campo === 'razao_social') {
-      ficha[campo] = lead.razao_social ?? cliente.razao_social;
-      continue;
-    }
-    ficha[campo] = lead[campo] ?? null;
-  }
-
   const contatos = db.query<{
     id: string;
     tipo: string;
@@ -300,34 +316,44 @@ export function promoverLeadACliente(
     [organizacao, lead.id],
   );
 
-  db.transacao(() => {
+  return db.transacao(() => {
     const repo = repositorio(db, ctx);
 
-    const antes: Record<string, unknown> = {};
-    for (const campo of CAMPOS_COPIADOS) {
-      antes[campo] = null;
-    }
-    const atual = repo.um<Record<string, string | null>>('organizations', organizacao, {
-      organizacao,
-      colunas: CAMPOS_COPIADOS,
-    });
-    if (atual) {
-      for (const campo of CAMPOS_COPIADOS) {
-        antes[campo] = atual[campo] ?? null;
-      }
-    }
+    // A ficha de agora, relida DENTRO da transação. Fora dela, a leitura é de
+    // antes e duas promoções simultâneas (dois processos, ou um script
+    // concorrente) passariam as duas pela conferência de `cliente_desde` —
+    // achado 5 da revisão. O UPDATE condicionado abaixo é a segunda trava.
+    const atual =
+      repo.um<Record<string, string | null>>('organizations', organizacao, {
+        organizacao,
+        colunas: [...CAMPOS_COPIADOS, 'cliente_desde'],
+      }) ?? null;
+    if (!atual) return { ok: false, motivo: 'cliente_inexistente' } as const;
+    if (atual.cliente_desde) return { ok: false, motivo: 'ja_promovido' } as const;
 
-    repo.atualizar(
-      'organizations',
-      organizacao,
-      {
-        ...ficha,
-        cliente_desde: iso,
-        lead_origem_id: lead.id,
-        atualizado_em: iso,
-      },
-      organizacao,
-    );
+    // O que o cadastro informou vence o vazio da ficha, e **não** vence valor
+    // que a equipe já escreveu: a janela entre criar a organização e promover
+    // existe, a tarefa 3.9 vai deixar editar a ficha nela, e sobrescrever com
+    // o nulo do lead seria apagar trabalho de alguém — achado 4 da revisão.
+    const antes: Record<string, unknown> = {};
+    const ficha: Record<string, string | null> = {};
+    for (const campo of CAMPOS_COPIADOS) {
+      antes[campo] = atual[campo] ?? null;
+      ficha[campo] = lead[campo] ?? atual[campo] ?? null;
+    }
+    // Razão social é NOT NULL na organização: cadastro sem ela não existe (o
+    // CHECK de 006 garante), mas o fallback deixa a invariante explícita.
+    ficha.razao_social = lead.razao_social ?? atual.razao_social ?? cliente.razao_social;
+
+    const alteradas = db.run(
+      `UPDATE organizations
+          SET ${CAMPOS_COPIADOS.map((c) => `${c} = ?`).join(', ')},
+              cliente_desde = ?, lead_origem_id = ?, atualizado_em = ?
+        WHERE id = ? AND cliente_desde IS NULL`,
+      [...CAMPOS_COPIADOS.map((c) => ficha[c] ?? null), iso, lead.id, iso, organizacao],
+    ).alteradas;
+    // Promoção que não alterou linha é promoção que perdeu a corrida.
+    if (alteradas !== 1) return { ok: false, motivo: 'ja_promovido' } as const;
 
     for (const contato of contatos) {
       // Contato de função já ocupada na ficha não entra: o índice único
@@ -380,6 +406,12 @@ export function promoverLeadACliente(
 
     // Uma linha por campo que a ficha ganhou. A pergunta que a trilha responde
     // depois é "de onde veio este endereço", e a resposta é esta.
+    //
+    // `cliente_desde` e `lead_origem_id` entram na mesma chamada: eles mudam
+    // nesta escrita e a seção 2 pede autor, data, valor anterior e valor novo
+    // de toda alteração relevante — e "quando esta empresa virou cliente" é
+    // das mais relevantes que existem aqui. Antes ficavam implícitos no evento
+    // `cliente.promovido`, que é narrativa, não par de valores (achado 10).
     registrarAlteracao(
       db,
       {
@@ -389,15 +421,15 @@ export function promoverLeadACliente(
         acao: ACAO_CLIENTE.fichaAtualizada,
         entidade: 'organizations',
         entidadeId: organizacao,
-        antes,
-        depois: ficha,
-        campos: CAMPOS_COPIADOS,
+        antes: { ...antes, cliente_desde: null, lead_origem_id: null },
+        depois: { ...ficha, cliente_desde: iso, lead_origem_id: lead.id },
+        campos: [...CAMPOS_COPIADOS, 'cliente_desde', 'lead_origem_id'],
       },
       agora,
     );
-  });
 
-  return { ok: true, alterou: true };
+    return { ok: true, alterou: true } as const;
+  });
 }
 
 // ---------------------------------------------------------------------------

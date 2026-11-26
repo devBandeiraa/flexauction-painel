@@ -26,6 +26,7 @@ import {
   LIMITE_NOTA_INTERNA,
 } from '../../lib/clientes/gestao-cliente.ts';
 import { AcessoCruzadoError } from '../../lib/tenant/contexto.ts';
+import { repositorio } from '../../lib/db/repositorio.ts';
 import { PermissaoNegadaError } from '../../lib/auth/rbac.ts';
 import { ATOR_SISTEMA, ORIGEM_SISTEMA } from '../../lib/auditoria.ts';
 import type { Banco } from '../../lib/db/driver.ts';
@@ -302,6 +303,67 @@ describe('promoverLeadACliente — regras', () => {
     );
   });
 
+  test('a promoção não apaga o que a equipe já escreveu na ficha', () => {
+    const c = cenarioDuasEmpresas();
+    comLeadGanho(c);
+    // Campos que o cadastro não trouxe e a equipe preencheu antes da promoção.
+    c.db.run("UPDATE leads SET site = NULL, cidade = NULL WHERE id = 'led_1'");
+    c.db.run(
+      "UPDATE organizations SET site = 'https://alfa-antigo.test', cidade = 'Campinas' WHERE id = 'org_a'",
+    );
+
+    promoverLeadACliente(c.db, c.ctxFlex, { leadId: 'led_1', organizacao: 'org_a' }, CTX_CLIENTE);
+
+    const ficha = c.db.one<{ site: string | null; cidade: string | null; uf: string | null }>(
+      "SELECT site, cidade, uf FROM organizations WHERE id = 'org_a'",
+    );
+    assert.equal(ficha?.site, 'https://alfa-antigo.test', 'o nulo do cadastro não apaga a ficha');
+    assert.equal(ficha?.cidade, 'Campinas');
+    assert.equal(ficha?.uf, 'SP', 'e o que o cadastro trouxe continua entrando');
+  });
+
+  test('a promoção é um ato só: se o banco recusar, nada sobra', () => {
+    const c = cenarioDuasEmpresas();
+    comLeadGanho(c);
+    const trilhaAntes =
+      c.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM audit_log')?.n ?? 0;
+
+    // Força a recusa no último passo da transação, com um gatilho temporário
+    // sobre a tabela de contatos. É a única maneira honesta de provar a
+    // atomicidade que o cabeçalho deste arquivo afirma cobrir (achado 8).
+    c.db.exec(`
+      CREATE TRIGGER trg_teste_recusa_contato
+      BEFORE INSERT ON organization_contatos
+      BEGIN SELECT RAISE(ABORT, 'recusa de teste'); END
+    `);
+    assert.throws(
+      () => promoverLeadACliente(c.db, c.ctxFlex, { leadId: 'led_1', organizacao: 'org_a' }, CTX_CLIENTE),
+      /recusa de teste/,
+    );
+    c.db.exec('DROP TRIGGER trg_teste_recusa_contato');
+
+    const ficha = c.db.one<{ cliente_desde: string | null; logradouro: string | null }>(
+      "SELECT cliente_desde, logradouro FROM organizations WHERE id = 'org_a'",
+    );
+    assert.equal(ficha?.cliente_desde, null, 'a ficha não ficou meio promovida');
+    assert.equal(ficha?.logradouro, null);
+    assert.equal(
+      c.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM audit_log')?.n,
+      trilhaAntes,
+      'a trilha caiu junto com a escrita que ela descrevia',
+    );
+    assert.equal(
+      c.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM organization_contatos')?.n,
+      0,
+    );
+
+    // E depois da recusa a promoção ainda funciona: nada ficou travado.
+    assert.deepEqual(
+      promoverLeadACliente(c.db, c.ctxFlex, { leadId: 'led_1', organizacao: 'org_a' }, CTX_CLIENTE),
+      { ok: true, alterou: true },
+    );
+  });
+
   test('cadastro inexistente e organização inexistente não promovem', () => {
     const c = cenarioDuasEmpresas();
     comLeadGanho(c);
@@ -320,7 +382,23 @@ describe('promoverLeadACliente — regras', () => {
     comLeadGanho(c);
     promoverLeadACliente(c.db, c.ctxFlex, { leadId: 'led_1', organizacao: 'org_a' }, CTX_CLIENTE);
     assert.equal(eventos(c.db, ACAO_CLIENTE.promovido), 1);
-    assert.ok(eventos(c.db, ACAO_CLIENTE.fichaAtualizada) > 10, 'uma linha por campo copiado');
+    // Número exato, não "> 10": com um piso folgado, metade dos campos podia
+    // deixar de ser copiada sem o teste reclamar (achado 11 da revisão).
+    //
+    // São 19 e não 20: 18 campos copiados + `cliente_desde` + `lead_origem_id`
+    // dariam 20, mas o CNPJ do cadastro é igual ao que a organização já tinha,
+    // e `registrarAlteracao` descarta campo que não mudou — trilha cheia de
+    // "de X para X" esconde a mudança que interessa.
+    assert.equal(eventos(c.db, ACAO_CLIENTE.fichaAtualizada), 19);
+    const camposNaTrilha = c.db
+      .query<{ campo: string }>('SELECT campo FROM audit_log WHERE acao = ?', [
+        ACAO_CLIENTE.fichaAtualizada,
+      ])
+      .map((l) => l.campo);
+    assert.ok(!camposNaTrilha.includes('cnpj'), 'CNPJ igual não vira linha de trilha');
+    for (const esperado of ['logradouro', 'uf', 'representante_nome', 'cliente_desde', 'lead_origem_id']) {
+      assert.ok(camposNaTrilha.includes(esperado), `falta ${esperado} na trilha`);
+    }
 
     const evento = c.db.one<{ detalhe: string; organization_id: string; ator_email: string }>(
       'SELECT detalhe, organization_id, ator_email FROM audit_log WHERE acao = ?',
@@ -561,31 +639,40 @@ describe('gestao-cliente — permissão e isolamento', () => {
     );
   });
 
-  test('sessão de cliente não alcança a organização da outra empresa', () => {
+  test('sessão de Central nem chega ao escopo: a permissão de Painel barra antes', () => {
     const c = cenarioDuasEmpresas();
     comLeadGanho(c);
-    assert.throws(
+    // O erro aqui é SEMPRE de permissão, nunca de acesso cruzado, e afirmar
+    // isso é o ponto: `cliente.editar` e `cliente.ler` são de área PAINEL, e
+    // nenhum papel de cliente as tem. A versão anterior deste teste aceitava
+    // qualquer um dos dois erros e por isso não provava nada sobre o tenant —
+    // continuaria verde sem `escopoDeDados` (achado 3 da revisão). A prova do
+    // isolamento está nos dois testes seguintes, onde ela é alcançável.
+    for (const chamada of [
       () =>
-        promoverLeadACliente(
-          c.db,
-          c.ctxClienteB,
-          { leadId: 'led_1', organizacao: 'org_a' },
-          CTX_CLIENTE,
-        ),
-      (erro: unknown) => erro instanceof AcessoCruzadoError || erro instanceof PermissaoNegadaError,
-      'cliente de Beta pedindo Alfa tem de ser barrado',
-    );
-    assert.throws(
+        promoverLeadACliente(c.db, c.ctxClienteB, { leadId: 'led_1', organizacao: 'org_a' }, CTX_CLIENTE),
       () =>
-        mudarStatusCliente(
-          c.db,
-          c.ctxClienteB,
-          { organizacao: 'org_a', para: 'EM_IMPLANTACAO' },
-          CTX_CLIENTE,
-        ),
-      (erro: unknown) => erro instanceof AcessoCruzadoError || erro instanceof PermissaoNegadaError,
-    );
+        mudarStatusCliente(c.db, c.ctxClienteB, { organizacao: 'org_a', para: 'EM_IMPLANTACAO' }, CTX_CLIENTE),
+      () => clienteDaEquipe(c.db, c.ctxClienteA, 'org_a'),
+      () => historicoDeStatus(c.db, c.ctxClienteA, null),
+    ]) {
+      assert.throws(chamada, PermissaoNegadaError);
+    }
     assert.equal(status(c.db), 'PROSPECT');
+  });
+
+  test('a nota interna da equipe não chega à empresa pela leitura do histórico', () => {
+    const c = cenarioDuasEmpresas();
+    comLeadGanho(c);
+    levarAte(c, 'ATIVO');
+    passo(c, 'SUSPENSO', 'org_a', new Date('2026-11-26T18:00:00.000Z'), 'Inadimplência.');
+    c.db.run(
+      "UPDATE organization_status_transicoes SET nota_interna = 'cliente problemático, cobrar por telefone' WHERE para = 'SUSPENSO'",
+    );
+    // `ctxClienteA` é CLIENTE_ADMIN da própria Alfa: o escopo está certo, é a
+    // permissão que tem de faltar. Sem ela, a empresa leria o que a equipe
+    // escreveu sobre ela — a Central terá leitura própria, sem a nota.
+    assert.throws(() => historicoDeStatus(c.db, c.ctxClienteA, 'org_a'), PermissaoNegadaError);
   });
 
   test('a equipe da Flex precisa dizer de qual empresa está falando', () => {
@@ -621,12 +708,34 @@ describe('gestao-cliente — permissão e isolamento', () => {
     const c = cenarioDuasEmpresas();
     comLeadGanho(c);
     levarAte(c, 'EM_IMPLANTACAO');
+    // Dentro deste módulo, quem atravessa organização é só a equipe da Flex, e
+    // ela atravessa dizendo o nome: cada pergunta vem com a empresa, e a
+    // resposta é só daquela empresa.
     assert.equal(historicoDeStatus(c.db, c.ctxFlex, 'org_a').length, 1);
     assert.equal(historicoDeStatus(c.db, c.ctxFlex, 'org_b').length, 0);
-    assert.equal(historicoDeStatus(c.db, c.ctxClienteB, 'org_b').length, 0);
+    assert.equal(clienteDaEquipe(c.db, c.ctxFlex, 'org_b')?.cliente_desde, null);
+    assert.equal(clienteDaEquipe(c.db, c.ctxFlex, 'org_a')?.cliente_desde, DEPOIS.toISOString());
+  });
+
+  test('AcessoCruzadoError é inalcançável aqui, e isso é a barreira sendo mais alta', () => {
+    const c = cenarioDuasEmpresas();
+    comLeadGanho(c);
+    // Registro do raciocínio, para a próxima iteração não "consertar" isto:
+    // `escopoDeDados` levanta `AcessoCruzadoError` quando uma sessão de
+    // CLIENTE pede outra organização. Neste módulo nenhuma sessão de cliente
+    // chega lá, porque `cliente.ler` e `cliente.editar` são de área PAINEL e
+    // a permissão é conferida primeiro. A barreira do tenant continua
+    // montada — e é provada onde é alcançável, em `tests/db/repositorio.test.ts`
+    // e em `tests/isolamento.test.ts`. O que se afirma aqui é que a ordem é
+    // essa: permissão antes de escopo, as duas presentes.
+    assert.ok(!c.ctxClienteA.permissoes.has('cliente.ler'));
+    assert.ok(!c.ctxClienteA.permissoes.has('cliente.editar'));
+    assert.throws(() => historicoDeStatus(c.db, c.ctxClienteA, 'org_a'), PermissaoNegadaError);
+    const repo = repositorio(c.db, c.ctxClienteA);
     assert.throws(
-      () => historicoDeStatus(c.db, c.ctxClienteB, 'org_a'),
+      () => repo.lista('organization_status_transicoes', { organizacao: 'org_b' }),
       AcessoCruzadoError,
+      'a guarda de tenant do repositório segue de pé para quem a alcança',
     );
   });
 

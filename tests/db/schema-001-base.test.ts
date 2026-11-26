@@ -144,7 +144,11 @@ describe('migração 001_base', () => {
            VALUES ('o9', 'X', 'INVENTADO', ?, ?)`,
           [AGORA, AGORA],
         ),
-      /CHECK/i,
+      // Desde `012_estado_cliente_sem_atalho.sql` quem recusa primeiro é o
+      // gatilho de nascimento, que só aceita `PROSPECT` — barreira mais alta
+      // que o `CHECK`, e por isso a mensagem mudou. O estado inventado
+      // continua recusado, que é o que este teste cobra.
+      /CHECK|nasce PROSPECT/i,
     );
     db.close();
   });

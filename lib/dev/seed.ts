@@ -91,12 +91,37 @@ export function semear(db: Banco, agora: Date = new Date()): ResultadoSeed {
       mantidos.push(`organização ${razao}`);
       return;
     }
+    // Toda organização nasce PROSPECT — o gatilho de `012` recusa outra coisa,
+    // e é o mesmo motivo de sempre: cadastro não é contratação.
     db.run(
       `INSERT INTO organizations
-         (id, razao_social, nome_fantasia, cnpj, status, criado_em, atualizado_em)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [id, razao, fantasia, cnpj, status, ts, ts],
+         (id, razao_social, nome_fantasia, cnpj, status, status_em, criado_em, atualizado_em)
+       VALUES (?, ?, ?, ?, 'PROSPECT', ?, ?, ?)`,
+      [id, razao, fantasia, cnpj, ts, ts, ts],
     );
+
+    // Quem é para ficar em implantação chega lá pelo caminho que deixa rastro:
+    // linha de histórico e só então o estado novo. O seed fazia o atalho do
+    // INSERT direto, e a ficha da tarefa 3.9 mostraria "em implantação" com
+    // histórico vazio e sem data — achado 7 da revisão da tarefa 3.8.
+    if (status !== 'PROSPECT') {
+      // Um segundo depois da criação, e não no mesmo instante: o gatilho de
+      // `012` exige que o tempo do estado ande para frente, que é justamente o
+      // que fecha o reuso de linha antiga de histórico.
+      const depois = new Date(agora.getTime() + 1000).toISOString();
+      db.run(
+        `INSERT INTO organization_status_transicoes
+           (id, organization_id, de, para, nota_interna, ator_nome, origem_area, ocorrido_em, criado_em)
+         VALUES (?, ?, 'PROSPECT', ?, 'Massa de desenvolvimento (seed).', 'seed', 'SISTEMA', ?, ?)`,
+        [`ost_seed_${id}`, id, status, depois, depois],
+      );
+      db.run('UPDATE organizations SET status = ?, status_em = ?, atualizado_em = ? WHERE id = ?', [
+        status,
+        depois,
+        depois,
+        id,
+      ]);
+    }
   };
 
   const usuario = (

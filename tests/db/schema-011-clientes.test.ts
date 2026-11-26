@@ -31,13 +31,22 @@ function inserir(db: Banco, tabela: string, campos: Campos): void {
   );
 }
 
+/**
+ * Banco com a organização Alfa no estado pedido.
+ *
+ * Desde `012_estado_cliente_sem_atalho.sql` nenhuma organização nasce pronta:
+ * ela nasce `PROSPECT` e caminha, gravando o histórico de cada passo. Por isso
+ * o apoio caminha também, em vez de inserir o estado final — era o atalho que
+ * a revisão da tarefa 3.8 encontrou, e teste que usa atalho fechado não prova
+ * o caminho que o código percorre.
+ */
 function bancoComCliente(status = 'PROSPECT'): Banco {
   const db = bancoMigrado();
   inserir(db, 'organizations', {
     id: 'org_a',
     razao_social: 'Alfa Leilões Ltda',
     cnpj: '11111111000191',
-    status,
+    status: 'PROSPECT',
     status_em: AGORA,
     criado_em: AGORA,
     atualizado_em: AGORA,
@@ -63,6 +72,32 @@ function bancoComCliente(status = 'PROSPECT'): Banco {
     criado_em: AGORA,
     atualizado_em: AGORA,
   });
+
+  // O caminho até o estado pedido, um passo por hora para que `status_em`
+  // ande para frente, como o gatilho de 012 exige.
+  const CAMINHO = ['PROSPECT', 'EM_IMPLANTACAO', 'ATIVO'] as const;
+  const destino = CAMINHO.indexOf(status as (typeof CAMINHO)[number]);
+  if (destino < 0) {
+    throw new Error(`bancoComCliente não sabe caminhar até ${status}`);
+  }
+  for (let passo = 1; passo <= destino; passo += 1) {
+    const quando = `2026-11-26T${String(12 + passo).padStart(2, '0')}:00:00.000Z`;
+    const de = CAMINHO[passo - 1] as string;
+    const para = CAMINHO[passo] as string;
+    inserir(db, 'organization_status_transicoes', {
+      id: `ost_apoio_${passo}`,
+      organization_id: 'org_a',
+      de,
+      para,
+      ocorrido_em: quando,
+      criado_em: quando,
+    });
+    db.run('UPDATE organizations SET status = ?, status_em = ? WHERE id = ?', [
+      para,
+      quando,
+      'org_a',
+    ]);
+  }
   return db;
 }
 
@@ -300,7 +335,12 @@ describe('011_clientes — mudança de estado exige histórico', () => {
 
   test('suspensão com motivo entra', () => {
     const db = bancoComCliente('ATIVO');
-    transitar(db, 'ATIVO', 'SUSPENSO', { motivo: 'Inadimplência de duas faturas.' });
+    // Depois das 14h, que é quando o apoio deixou o cliente ativo: o gatilho
+    // de 012 exige que o tempo do estado ande para frente.
+    transitar(db, 'ATIVO', 'SUSPENSO', {
+      motivo: 'Inadimplência de duas faturas.',
+      quando: '2026-11-26T15:00:00.000Z',
+    });
     assert.equal(
       db.one<{ status: string }>("SELECT status FROM organizations WHERE id = 'org_a'")?.status,
       'SUSPENSO',
