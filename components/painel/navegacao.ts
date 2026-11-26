@@ -17,7 +17,10 @@ export function navegacaoDoPainel(ctx: Contexto, caminhoAtual: string): ItemNave
   const itens: ItemNavegacao[] = [];
 
   if (pode(ctx, 'lead.ler')) {
+    // A fila primeiro: é onde o trabalho acontece. O funil é a leitura de cima,
+    // e quem abre o Painel para trabalhar abre a fila.
     itens.push({ rotulo: 'Interessados', href: '/admin/interessados' });
+    itens.push({ rotulo: 'Funil', href: '/admin/funil' });
   }
 
   return itens.map((item) => ({

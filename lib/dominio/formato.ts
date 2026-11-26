@@ -20,8 +20,23 @@ const HORA = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'America/Sao_Paulo',
 });
 
-/** `25/11/2026` */
+/**
+ * `25/11/2026`
+ *
+ * Aceita instante (`2026-11-25T20:45:00.000Z`) e **data civil**
+ * (`2026-11-25`), e trata os dois diferente de propósito.
+ *
+ * Data civil não tem instante: `new Date('2026-11-26')` é meia-noite **UTC**,
+ * que em Brasília ainda é 21h do dia 25 — e a tela mostrava a previsão de
+ * fechamento um dia antes do que estava gravado. Medido na visão do funil:
+ * referência `2026-11-26` saía "25/11/2026". Dia que a pessoa escolheu num
+ * `input[type=date]` não passa por fuso nenhum; ele só troca de ordem.
+ */
+const DATA_CIVIL = /^(\d{4})-(\d{2})-(\d{2})$/;
+
 export function dataBR(iso: string): string {
+  const civil = DATA_CIVIL.exec(iso);
+  if (civil) return `${civil[3]}/${civil[2]}/${civil[1]}`;
   return DATA.format(new Date(iso));
 }
 

@@ -19,6 +19,15 @@ describe('data e hora', () => {
   test('a virada do dia em UTC ainda é o dia anterior no Brasil', () => {
     assert.equal(dataBR('2026-11-26T01:30:00.000Z'), '25/11/2026');
   });
+
+  test('data civil não anda para trás: ela não tem fuso', () => {
+    // `new Date('2026-11-26')` é meia-noite UTC, que em Brasília é 21h do dia
+    // 25. Previsão de fechamento e dia de referência do funil são data civil:
+    // o dia escolhido no campo é o dia mostrado, sem conversão nenhuma.
+    assert.equal(dataBR('2026-11-26'), '26/11/2026');
+    assert.equal(dataBR('2027-01-01'), '01/01/2027');
+    assert.equal(dataBR('2026-03-01'), '01/03/2026');
+  });
 });
 
 describe('tamanho de arquivo', () => {
