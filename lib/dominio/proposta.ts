@@ -164,3 +164,48 @@ export const VALOR_ITEM_MAXIMO_CENTAVOS = 100_000_000_000;
  * porque uma linha de proposta não passa de um bilhão de reais.
  */
 export const QUANTIDADE_ITEM_MAXIMA = 1_000_000;
+
+/**
+ * Teto de itens por versão: 200.
+ *
+ * Existe por dois motivos, e o segundo é o que importa. O primeiro é que
+ * proposta com mais de duzentas linhas não é proposta, é planilha. O segundo é
+ * aritmético: o total é somado no servidor, em JavaScript, e `Number` é exato
+ * só até 2^53 − 1. Com este teto o pior total possível é
+ * 200 × `VALOR_ITEM_MAXIMO_CENTAVOS`, ou 2 × 10¹³ — três ordens de grandeza
+ * abaixo do limite, com folga para a soma intermediária. Sem o teto, "nenhum
+ * centavo se perde" voltaria a depender de ninguém colar mil linhas.
+ */
+export const ITENS_MAXIMOS_POR_VERSAO = 200;
+
+/**
+ * Limites de texto que a aplicação cobra, e o banco não.
+ *
+ * As colunas de texto de `013_propostas.sql` não têm limite de tamanho — o
+ * SQLite não os impõe de forma útil e o `CHECK` de cada um encheria a migração.
+ * Então o limite é aqui, num módulo sem import nenhum, porque o campo da tela
+ * (tarefa 3.11b) precisa do mesmo número e componente de cliente não alcança
+ * módulo que leia o banco (defeito D-111).
+ *
+ * Os números saem do uso: título é uma linha, descrição de item é uma linha
+ * curta, escopo e condições de pagamento são parágrafos contratuais, e a nota
+ * interna é o espaço de rascunho da equipe.
+ */
+export const LIMITE_TITULO_PROPOSTA = 160;
+export const LIMITE_DESCRICAO_ITEM = 200;
+export const LIMITE_DETALHE_ITEM = 1000;
+export const LIMITE_CONDICOES_PAGAMENTO = 2000;
+export const LIMITE_OBSERVACAO_REAJUSTE = 500;
+export const LIMITE_ESCOPO_PROPOSTA = 10000;
+export const LIMITE_OBSERVACOES_PROPOSTA = 5000;
+export const LIMITE_NOTA_INTERNA_PROPOSTA = 2000;
+
+/**
+ * Tetos de prazo e de fidelidade, em meses: 600 (cinquenta anos).
+ *
+ * Mesma natureza do teto de valor — rede contra dedo escorregado, não regra de
+ * negócio. O banco já exige `> 0` no prazo e `>= 0` na fidelidade; o que ele
+ * não tem é teto, e prazo de 99.999 meses numa proposta é erro de digitação
+ * que vira cláusula contratual.
+ */
+export const PRAZO_MESES_MAXIMO = 600;
