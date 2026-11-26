@@ -62,12 +62,16 @@ export function CpfRepresentante({
   const [estado, setEstado] = React.useState<EstadoCpf>(ESTADO_CPF_INICIAL);
   const [enviando, setEnviando] = React.useState(false);
 
-  async function enviar(evento: React.FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
+  async function pedir() {
     if (enviando) return;
     setEnviando(true);
 
-    const dados = new FormData(evento.currentTarget);
+    // `FormData` montado à mão, e **não** um `<form>` com campos escondidos.
+    // Um formulário sem `action` submete GET para a própria URL quando o
+    // JavaScript não roda — e levaria o token de CSRF para a barra de
+    // endereços, para o histórico do navegador, para o `Referer` e para o log
+    // de acesso. Este controle só tem dois valores, os dois conhecidos aqui.
+    const dados = new FormData();
     dados.set('_csrf', tokenCsrf);
     dados.set(CAMPO_CPF.organizacao, organizacaoId);
 
@@ -103,23 +107,20 @@ export function CpfRepresentante({
         </span>
 
         {revelavel ? (
-          <form onSubmit={enviar}>
-            <input type="hidden" name="_csrf" value={tokenCsrf} />
-            <input type="hidden" name={CAMPO_CPF.organizacao} value={organizacaoId} />
-            {/* O rótulo muda depois da primeira revelação: "Revelar" num
-                número já visível manda clicar para ver o que já se vê. */}
-            <Botao
-              type="submit"
-              variante="neutro"
-              tamanho="md"
-              carregando={enviando}
-              rotuloCarregando="Registrando a leitura"
-              className="h-9 px-3 text-[0.8125rem]"
-            >
-              <Eye className="h-4 w-4" aria-hidden="true" />
-              {estado.cpf ? 'Revelar de novo' : 'Revelar CPF'}
-            </Botao>
-          </form>
+          /* O rótulo muda depois da primeira revelação: "Revelar" num número
+             já visível manda clicar para ver o que já se vê. */
+          <Botao
+            type="button"
+            variante="neutro"
+            tamanho="md"
+            onClick={pedir}
+            carregando={enviando}
+            rotuloCarregando="Registrando a leitura"
+            className="h-9 px-3 text-[0.8125rem]"
+          >
+            <Eye className="h-4 w-4" aria-hidden="true" />
+            {estado.cpf ? 'Revelar de novo' : 'Revelar CPF'}
+          </Botao>
         ) : (
           <span
             className="inline-flex items-center gap-1.5 text-xs text-muted"
