@@ -575,16 +575,36 @@ function podeVerCadastro(ctx: Contexto): boolean {
  * O número mora em `leads.representante_cpf` e não foi copiado para a ficha
  * (decisão 2 de `011_clientes.sql`): duplicar dado pessoal dobra a superfície
  * de exposição. Nome, cargo e poderes vêm da ficha, que é o que a equipe
- * corrige; o CPF vem do cadastro, que é o que a empresa declarou — e por isso
- * ele, junto da conta da Central, depende de `lead.ler`.
+ * corrige; o CPF vem do cadastro, que é o que a empresa declarou.
+ *
+ * ---------------------------------------------------------------------------
+ * Duas permissões diferentes, para dois dados diferentes
+ * ---------------------------------------------------------------------------
+ * **O CPF é governado por quem pode revelá-lo**, e a máscara acompanha o
+ * número: `cpfRevelavelPor(ctx, 'FICHA_CLIENTE')`, que soma `cliente.ler` e
+ * `documento.sensivel.ler` (D-175). **A conta da Central continua atrás de
+ * `lead.ler`**, como todo o resto do cadastro (D-173).
+ *
+ * Antes as duas dependiam de `lead.ler`, e isso produzia um defeito real:
+ * FINANCEIRO tem `cliente.ler` e `documento.sensivel.ler` e **não** tem
+ * `lead.ler`, então a ficha escrevia "registrado no cadastro de origem, que o
+ * seu perfil não abre" e escondia o botão — enquanto
+ * `revelarCpfDoRepresentante` entregava o número para ele, como a tarefa 3.9
+ * fixou em dois testes. A tela negava o que o servidor concedia, e a leitura
+ * auditável acontecia por um caminho que a interface dizia não existir: ninguém
+ * procuraria na trilha uma revelação que a tela chama de impossível. Achado na
+ * revisão independente, com o cenário executado.
  */
 function representanteDaFicha(
   db: Banco,
   ctx: Contexto,
   org: OrganizacaoBruta,
 ): RepresentanteDaFicha {
+  const verCadastro = podeVerCadastro(ctx);
+  const verCpf = cpfRevelavelPor(ctx, 'FICHA_CLIENTE');
+
   const lead =
-    org.lead_origem_id && podeVerCadastro(ctx)
+    org.lead_origem_id && (verCadastro || verCpf)
       ? db.one<{
           representante_cpf: string | null;
           representante_user_id: string | null;
@@ -598,12 +618,17 @@ function representanteDaFicha(
         )
       : null;
 
-  const contaBruta = lead?.representante_user_id
-    ? db.one<{ nome: string; email: string }>(
-        'SELECT nome, email FROM users WHERE id = ? AND excluido_em IS NULL',
-        [lead.representante_user_id],
-      )
-    : null;
+  // A conta é dado do cadastro, e não do CPF: quem entrou aqui só por
+  // `verCpf` não a recebe. Sem este `verCadastro`, abrir a leitura do lead
+  // para o Financeiro entregaria de carona o nome e o e-mail de quem abriu o
+  // cadastro na Central.
+  const contaBruta =
+    verCadastro && lead?.representante_user_id
+      ? db.one<{ nome: string; email: string }>(
+          'SELECT nome, email FROM users WHERE id = ? AND excluido_em IS NULL',
+          [lead.representante_user_id],
+        )
+      : null;
 
   const temCpf = Boolean(lead?.representante_cpf);
   return {

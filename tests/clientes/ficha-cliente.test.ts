@@ -276,22 +276,46 @@ describe('fichaDoCliente — CPF do representante', () => {
     }
   });
 
-  test('o CPF mascarado é dado do cadastro, e só sai com lead.ler', () => {
+  test('a máscara acompanha quem pode revelar o número, não quem lê o cadastro', () => {
     const c = cenarioDuasEmpresas();
     comClientePromovido(c);
 
     const mascara = (papel: string) =>
       fichaDoCliente(c.db, ctxComPapel(c.db, papel), 'org_a')?.representante.cpfMascarado;
 
-    // `lead.ler` existe em ADMIN_MASTER e COMERCIAL (001_base.sql).
+    // **Este teste mudou de lado na tarefa 3.9b, e o motivo está escrito.**
+    // A 3.9 havia posto a máscara atrás de `lead.ler`, junto do resto do
+    // cadastro (D-173). Só que `revelarCpfDoRepresentante` cobra
+    // `cliente.ler` + `documento.sensivel.ler` (D-175), e dois testes de
+    // `cpf-representante.test.ts` fixam que o **Financeiro revela**. As duas
+    // regras não podiam valer juntas: a ficha dizia a ele "registrado no
+    // cadastro de origem, que o seu perfil não abre" e escondia o botão,
+    // enquanto a ação entregava o número — leitura auditável de dado pessoal
+    // por um caminho que a interface negava. Ficou a regra do servidor, que é
+    // a que a seção 6.6 descreve: o CPF é documento sensível, não etapa de
+    // funil. Achado na revisão independente da 3.9b (D-182).
     assert.equal(mascara('ADMIN_MASTER'), '***.533.447-**');
     assert.equal(mascara('COMERCIAL'), '***.533.447-**');
-    // Os três que têm `cliente.ler` e não têm `lead.ler` não recebem nem a
-    // máscara: o CPF é dado do cadastro, e a ficha do cliente não pode ser a
-    // porta lateral para ele. Achado na revisão independente.
-    assert.equal(mascara('FINANCEIRO'), null);
+    assert.equal(mascara('FINANCEIRO'), '***.533.447-**');
+    // Os dois sem `documento.sensivel.ler` continuam sem nem a máscara.
     assert.equal(mascara('SUPORTE'), null);
     assert.equal(mascara('TECNICO'), null);
+  });
+
+  test('o resto do cadastro continua atrás de lead.ler, inclusive para o Financeiro', () => {
+    const c = cenarioDuasEmpresas();
+    comClientePromovido(c);
+
+    // A contrapartida do teste acima: abrir a leitura do lead para o CPF não
+    // pode entregar de carona o que `lead.ler` guarda. O Financeiro recebe a
+    // máscara e **nada mais** do cadastro.
+    const ficha = fichaDoCliente(c.db, ctxComPapel(c.db, 'FINANCEIRO'), 'org_a');
+    assert.ok(ficha);
+    assert.equal(ficha.representante.cpfMascarado, '***.533.447-**');
+    assert.equal(ficha.cadastroDeOrigem, null, 'protocolo e etapa do cadastro vazaram');
+    assert.equal(ficha.representante.conta, null, 'a conta da Central vazou');
+    // E a ficha diz que o nulo acima é restrição, não ausência.
+    assert.equal(ficha.cadastroRestrito, true);
   });
 
   test('cpfRevelavel exige as duas permissões, e um CPF que exista', () => {
@@ -309,12 +333,13 @@ describe('fichaDoCliente — CPF do representante', () => {
     const revelavel = (papel: string) =>
       fichaDoCliente(c.db, ctxs.get(papel)!, 'org_a')?.representante.cpfRevelavel;
 
-    // `lead.ler` + `documento.sensivel.ler`.
+    // `cliente.ler` + `documento.sensivel.ler` — as duas que a ação cobra
+    // (D-175), e as mesmas três que `cpf-representante.test.ts` fixa como
+    // capazes de revelar. A tela e a ação passam a dizer a mesma coisa (D-182).
     assert.equal(revelavel('ADMIN_MASTER'), true);
     assert.equal(revelavel('COMERCIAL'), true);
-    // Tem `documento.sensivel.ler` e não tem `lead.ler`.
-    assert.equal(revelavel('FINANCEIRO'), false);
-    // Não tem nenhuma das duas.
+    assert.equal(revelavel('FINANCEIRO'), true);
+    // Os dois sem `documento.sensivel.ler`: a seção 6.6 os deixa de fora.
     assert.equal(revelavel('SUPORTE'), false);
     assert.equal(revelavel('TECNICO'), false);
 
@@ -834,7 +859,11 @@ describe('carteira de clientes', () => {
     assert.equal(pagina.linhas[0]?.id, 'org_a');
     assert.equal(pagina.linhas[0]?.rotuloStatus, 'Prospect');
     assert.equal(pagina.linhas[0]?.usuariosAtivos, 1);
-    assert.equal(pagina.linhas[0]?.cadastroDeOrigemId, 'led_1');
+    // `cadastroDeOrigemId` saiu da linha da carteira: nenhuma tela o usava, e
+    // ele ia no payload para todo perfil com `cliente.ler` — inclusive os que
+    // não têm `lead.ler`, de quem a ficha esconde esse mesmo id. Observação da
+    // revisão independente da 3.9b.
+    assert.ok(!('cadastroDeOrigemId' in (pagina.linhas[0] ?? {})));
     assert.equal(pagina.primeiro, 1);
     assert.equal(pagina.ultimo, 1);
     // Os cinco estados aparecem, inclusive os de total zero: atalho que

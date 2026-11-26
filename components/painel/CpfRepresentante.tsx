@@ -16,6 +16,8 @@ export type CpfRepresentanteProps = {
   revelavel: boolean;
   /** A empresa veio de cadastro que este perfil não abre. */
   cadastroRestrito: boolean;
+  /** Há cadastro de origem por trás desta empresa, visível ou não. */
+  temCadastro: boolean;
   tokenCsrf: string;
   acao: AcaoCpf;
 };
@@ -47,15 +49,17 @@ export type CpfRepresentanteProps = {
  *  1. **há número e o perfil o abre**: máscara + botão de revelar;
  *  2. **há número e o perfil não o abre**: máscara + a razão, sem botão —
  *     botão que a ação recusaria é promessa quebrada;
- *  3. **não há número**: e aí a frase depende de por quê. Cadastro restrito ao
- *     perfil não é cadastro inexistente, e dizer "não informou o CPF" a quem só
- *     não tem permissão seria afirmar um fato falso sobre a empresa.
+ *  3. **não há número**: e aí a frase depende de por quê, e são três motivos
+ *     diferentes — o cadastro existe e o perfil não o abre, o cadastro existe e
+ *     não informou o CPF, ou não há cadastro nenhum. Dizer "não informou o CPF"
+ *     nos outros dois é afirmar um fato falso sobre a empresa.
  */
 export function CpfRepresentante({
   organizacaoId,
   cpfMascarado,
   revelavel,
   cadastroRestrito,
+  temCadastro,
   tokenCsrf,
   acao,
 }: CpfRepresentanteProps) {
@@ -76,7 +80,13 @@ export function CpfRepresentante({
     dados.set(CAMPO_CPF.organizacao, organizacaoId);
 
     try {
-      const resposta = await acao(estado, dados);
+      // `ESTADO_CPF_INICIAL` e **não** `estado`: numa Server Action chamada do
+      // cliente, todos os argumentos são serializados no corpo do POST — e
+      // depois da primeira revelação `estado.cpf` carrega o número. O segundo
+      // clique devolveria o CPF ao servidor sem nenhuma necessidade (a ação
+      // nomeia o parâmetro `_anterior` e nunca o usa), contra o invariante
+      // que este módulo inteiro sustenta. Achado na revisão independente.
+      const resposta = await acao(ESTADO_CPF_INICIAL, dados);
       setEstado(resposta ?? { erro: 'O servidor não respondeu nada.', tentativa: Date.now() });
     } catch {
       setEstado({
@@ -94,7 +104,9 @@ export function CpfRepresentante({
       <span className="text-[0.9375rem] text-muted">
         {cadastroRestrito
           ? 'Registrado no cadastro de origem, que o seu perfil não abre.'
-          : 'O cadastro de origem não informou o CPF.'}
+          : temCadastro
+            ? 'O cadastro de origem não informou o CPF.'
+            : 'Esta empresa não tem cadastro de origem, então não há CPF de representante registrado.'}
       </span>
     );
   }

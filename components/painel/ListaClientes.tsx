@@ -398,12 +398,14 @@ function Paginacao({
  */
 export function ListaClientes({ pagina, filtro, caminho }: ListaClientesProps) {
   if (pagina.total === 0) {
-    // "Carteira inteira vazia" é a soma de `porEstado`, que já traz a busca
-    // aplicada — então com busca digitada ela **não** prova que a carteira está
-    // vazia, e o componente não afirma isso: só o recorte limpo autoriza a
-    // frase "nenhuma empresa é cliente ainda".
+    // `porEstado` **ignora o filtro de estado** e respeita só a busca
+    // (`carteira.ts`), então com busca vazia a soma é a carteira inteira — e é
+    // só da busca que a conclusão depende. Exigir também `estado === null`,
+    // como a primeira versão fazia, dizia "há clientes na carteira, mas nenhum
+    // neste estado" num banco sem cliente nenhum, bastando clicar numa aba.
+    // Achado na revisão independente.
     const carteiraInteiraVazia =
-      carteiraSemRecorte(filtro) && pagina.porEstado.every((e) => e.total === 0);
+      filtro.busca === '' && pagina.porEstado.every((e) => e.total === 0);
     return (
       <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
         <Vazio filtro={filtro} caminho={caminho} carteiraInteiraVazia={carteiraInteiraVazia} />

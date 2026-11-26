@@ -28,8 +28,12 @@ export type ListaRevelavelProps = {
  *
  *  - **o botão diz o número que falta**, não "mostrar mais". Sem o número, a
  *    pessoa não sabe se clicar traz três linhas ou trezentas;
- *  - **o foco não se perde**: a lista cresce para baixo e o botão continua
- *    onde estava, então o teclado segue de onde parou;
+ *  - **o foco não se perde nem no último clique**. Enquanto sobram itens, o
+ *    botão continua onde estava e o teclado segue de onde parou. No clique que
+ *    revela o resto, o botão é desmontado — e o foco cairia no `body`, no meio
+ *    de uma ficha de 2.300 px. Por isso o botão dá lugar a um `role="status"`
+ *    focalizável, que recebe o foco e anuncia que a lista está inteira. Achado
+ *    na revisão independente;
  *  - **o corte é do navegador, não do servidor**. O servidor já mandou todos
  *    os itens, então revelar não custa requisição. Sem JavaScript a lista fica
  *    cortada no primeiro bloco — o mesmo que já vale para os controles da ficha
@@ -43,9 +47,26 @@ export function ListaRevelavel({
   avisoDeCorte,
 }: ListaRevelavelProps) {
   const [mostrando, setMostrando] = React.useState(porVez);
+  const [completou, setCompletou] = React.useState(false);
+  const fim = React.useRef<HTMLParagraphElement>(null);
   const visiveis = Math.min(mostrando, itens.length);
   const faltam = itens.length - visiveis;
   const Lista = ordenada ? 'ol' : 'ul';
+
+  // Só move o foco quando foi um clique que acabou com a lista. Sem a guarda
+  // de `completou`, uma lista que já nasce inteira roubaria o foco de quem
+  // está lendo a página.
+  React.useEffect(() => {
+    if (completou) fim.current?.focus();
+  }, [completou]);
+
+  function revelar() {
+    setMostrando((atual) => {
+      const proximo = atual + porVez;
+      if (proximo >= itens.length) setCompletou(true);
+      return proximo;
+    });
+  }
 
   return (
     <>
@@ -55,18 +76,23 @@ export function ListaRevelavel({
         <div className="border-t border-line px-4 py-3">
           <button
             type="button"
-            onClick={() => setMostrando((atual) => atual + porVez)}
+            onClick={revelar}
             className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-[0.8125rem] font-medium text-ink transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20"
           >
             Mostrar mais {Math.min(porVez, faltam)} de {faltam} {substantivo}
           </button>
           {avisoDeCorte ? <div className="mt-2 text-xs text-muted">{avisoDeCorte}</div> : null}
         </div>
-      ) : (
-        avisoDeCorte ? (
-          <div className="border-t border-line px-4 py-3 text-xs text-muted">{avisoDeCorte}</div>
-        ) : null
-      )}
+      ) : completou || avisoDeCorte ? (
+        <div className="border-t border-line px-4 py-3 text-xs text-muted">
+          {completou ? (
+            <p ref={fim} tabIndex={-1} role="status" className="focus-visible:outline-none">
+              Lista completa: {itens.length} {substantivo}.
+            </p>
+          ) : null}
+          {avisoDeCorte ? <div className={completou ? 'mt-1' : undefined}>{avisoDeCorte}</div> : null}
+        </div>
+      ) : null}
     </>
   );
 }

@@ -154,7 +154,6 @@ export type LinhaCarteira = {
   statusEm: string | null;
   clienteDesde: string | null;
   usuariosAtivos: number;
-  cadastroDeOrigemId: string | null;
 };
 
 export type PaginaDaCarteira = {
@@ -221,7 +220,6 @@ type LinhaBruta = {
   status: string;
   status_em: string | null;
   cliente_desde: string | null;
-  lead_origem_id: string | null;
   usuarios_ativos: number;
 };
 
@@ -251,7 +249,7 @@ export function carteiraDeClientes(
 
   const linhas = db.query<LinhaBruta>(
     `SELECT o.id, o.razao_social, o.nome_fantasia, o.cnpj, o.cidade, o.uf,
-            o.status, o.status_em, o.cliente_desde, o.lead_origem_id,
+            o.status, o.status_em, o.cliente_desde,
             (SELECT COUNT(*)
                FROM memberships m
                JOIN users u ON u.id = m.user_id
@@ -298,7 +296,6 @@ export function carteiraDeClientes(
         statusEm: l.status_em,
         clienteDesde: l.cliente_desde,
         usuariosAtivos: Number(l.usuarios_ativos ?? 0),
-        cadastroDeOrigemId: l.lead_origem_id,
       };
     }),
     total,

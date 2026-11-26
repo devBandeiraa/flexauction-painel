@@ -371,6 +371,7 @@ export function PainelRepresentante({
                   cpfMascarado={representante.cpfMascarado}
                   revelavel={representante.cpfRevelavel}
                   cadastroRestrito={ficha.cadastroRestrito}
+                  temCadastro={ficha.cadastroDeOrigem !== null || ficha.cadastroRestrito}
                   tokenCsrf={tokenCsrf}
                   acao={acaoRevelarCpf}
                 />
@@ -605,9 +606,23 @@ export function PainelDocumentos({ ficha }: { ficha: Ficha }) {
           >
             Abrir a análise documental do cadastro
           </Link>
+        ) : ficha.cadastroRestrito ? (
+          // Nulo por permissão não é nulo por ausência. Sem este ramo, um
+          // perfil com `documento.ler` e sem `lead.ler` lia que a empresa não
+          // tem cadastro de origem — a frase exata que `cadastroRestrito`
+          // existe para evitar. Achado na revisão independente.
+          <p className="text-xs text-muted">
+            A análise documental fica na ficha do cadastro de origem, que o seu perfil não abre.
+          </p>
+        ) : ficha.promovido ? (
+          <p className="text-xs text-muted">
+            A análise documental fica na ficha do cadastro de origem, e esta empresa não veio de um
+            cadastro público.
+          </p>
         ) : (
           <p className="text-xs text-muted">
-            A análise documental fica na ficha do cadastro de origem, que esta empresa não tem.
+            O vínculo com o cadastro de origem é registrado na promoção a cliente. Até lá, a análise
+            documental fica na fila de interessados.
           </p>
         )
       }
@@ -690,9 +705,21 @@ export function PainelCadastroDeOrigem({ ficha }: { ficha: Ficha }) {
                 acompanha o ciclo comercial vê o protocolo, a etapa e as respostas do questionário.
               </span>
             </>
-          ) : (
+          ) : ficha.promovido ? (
             <span>
               Esta empresa não veio de um cadastro público: ela foi lançada direto no Painel.
+            </span>
+          ) : (
+            // `organizations.lead_origem_id` só é escrito na promoção
+            // (`promoverLeadACliente`), então **toda** empresa ainda não
+            // promovida chega aqui com a coluna nula — inclusive a que nasceu
+            // do cadastro público. Dizer "foi lançada direto no Painel" aqui
+            // contradiz, oito painéis acima, o aviso "ela tem cadastro, mas
+            // não foi promovida". Achado na revisão independente.
+            <span>
+              O vínculo com o cadastro de origem é registrado quando a empresa é promovida a
+              cliente. Enquanto isso não acontece, o acompanhamento dela é o do interessado, na
+              fila.
             </span>
           )}
         </p>

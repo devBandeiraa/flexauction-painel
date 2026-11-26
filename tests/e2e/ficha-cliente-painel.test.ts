@@ -50,6 +50,7 @@ const {
   MENSAGEM_SEM_ACESSO_A_CLIENTES,
   MENSAGEM_SEM_PERMISSAO_CPF,
 } = await import('../../lib/clientes/fluxo-cpf.ts');
+const { MENSAGEM_SESSAO_PAINEL } = await import('../../lib/painel/porteiro.ts');
 const { fichaDoCliente } = await import('../../lib/clientes/ficha-cliente.ts');
 const { carteiraDeClientes, filtroDaCarteira } = await import('../../lib/clientes/carteira.ts');
 const { navegacaoDoPainel } = await import('../../components/painel/navegacao.ts');
@@ -198,11 +199,19 @@ function empresa(opcoes: { comCadastro?: boolean; comCpf?: boolean; promovida?: 
         AGORA,
       ],
     );
-    db.run('UPDATE organizations SET lead_origem_id = ? WHERE id = ?', [leadId, id]);
   }
 
+  // `lead_origem_id` e `cliente_desde` são escritos **juntos**, e só na
+  // promoção (`promoverLeadACliente`). Escrever o vínculo sem a promoção, como
+  // a primeira versão deste apoio fazia, é um estado que a produção nunca
+  // produz — e foi por isso que passou despercebido que empresa não promovida
+  // chega à ficha sem cadastro de origem. Achado na revisão independente.
   if (promovida) {
-    db.run('UPDATE organizations SET cliente_desde = ? WHERE id = ?', [AGORA, id]);
+    db.run('UPDATE organizations SET cliente_desde = ?, lead_origem_id = ? WHERE id = ?', [
+      AGORA,
+      leadId,
+      id,
+    ]);
   }
 
   return { id, leadId };
@@ -340,6 +349,40 @@ describe('revelação do CPF pela ficha do cliente', () => {
     assert.equal(trilhaDaRevelacao(alvo.id).length, 0);
   });
 
+  test('Financeiro revela o número, e a ficha dele mostra a máscara e o botão', () => {
+    // **O papel que faltava.** FINANCEIRO tem `cliente.ler` e
+    // `documento.sensivel.ler` e **não** tem `lead.ler` — é a única combinação
+    // em que a permissão do CPF e a do cadastro divergem, e a ficha dizia
+    // "registrado no cadastro de origem, que o seu perfil não abre" enquanto a
+    // ação entregava o número. Achado na revisão independente.
+    const alvo = empresa();
+    const op = operador('financeiro', 'rol_financeiro');
+    const ctx = contextoDe(op);
+
+    const ficha = fichaDoCliente(banco(), ctx, alvo.id);
+    assert.ok(ficha, 'a ficha não abriu para o Financeiro');
+    assert.equal(ficha.representante.cpfMascarado, CPF_MASCARA);
+    assert.equal(ficha.representante.cpfRevelavel, true);
+    // O resto do cadastro continua fechado: o CPF é governado pela permissão
+    // de documento sensível, o cadastro por `lead.ler` (D-173 e D-175).
+    assert.equal(ficha.cadastroDeOrigem, null);
+    assert.equal(ficha.cadastroRestrito, true);
+    // E a conta da Central é dado do cadastro, não do CPF: abrir a leitura do
+    // lead para o CPF não pode entregá-la de carona.
+    assert.equal(ficha.representante.conta, null);
+  });
+
+  test('o que a ficha do Financeiro promete, a ação cumpre', async () => {
+    const alvo = empresa();
+    const op = operador('financeiro_acao', 'rol_financeiro');
+
+    const estado = await revelar({ op, organizacao: alvo.id });
+
+    assert.equal(estado.erro, undefined, estado.erro);
+    assert.equal(estado.cpf, '529.982.247-25');
+    assert.equal(trilhaDaRevelacao(alvo.id).length, 1);
+  });
+
   test('a sessão da Central não revela CPF nenhum', async () => {
     const alvo = empresa();
     const op = cliente(alvo.id);
@@ -347,7 +390,11 @@ describe('revelação do CPF pela ficha do cliente', () => {
     const estado = await revelar({ op, organizacao: alvo.id });
 
     assert.equal(estado.cpf, undefined);
-    assert.ok(estado.erro, 'a recusa não trouxe mensagem');
+    // A frase exata, e não só "alguma recusa": o auxiliar `cliente()` grava o
+    // segredo da Central no cofre de nome do Painel, então uma assertiva frouxa
+    // continuaria verde se a conferência de **sessão** sumisse — a de CSRF
+    // recusaria no lugar dela. Achado na revisão independente.
+    assert.equal(estado.erro, MENSAGEM_SESSAO_PAINEL);
     assert.equal(trilhaDaRevelacao(alvo.id).length, 0);
   });
 
@@ -443,6 +490,17 @@ describe('o que a página desenha', () => {
     // dado é verdadeiro, só não é carteira.
     const ficha = fichaDoCliente(banco(), contextoDe(op), nao.id);
     assert.equal(ficha?.promovido, false);
+    // **E ela não tem cadastro de origem vinculado**, porque `lead_origem_id`
+    // só é escrito na promoção — mesmo tendo nascido de um cadastro público.
+    // É o que obriga a tela a não dizer "foi lançada direto no Painel" aqui.
+    assert.equal(ficha?.cadastroDeOrigem, null);
+    assert.equal(ficha?.cadastroRestrito, false);
+    assert.ok(nao.leadId, 'o apoio deveria ter criado o cadastro');
+    const lead = banco().one<{ organization_id: string }>(
+      'SELECT organization_id FROM leads WHERE id = ?',
+      [nao.leadId],
+    );
+    assert.equal(lead?.organization_id, nao.id, 'o cadastro existe e aponta para a empresa');
   });
 
   test('o item "Clientes" da navegação depende de `cliente.ler`', () => {
