@@ -622,7 +622,14 @@ export async function solicitarComplementacao(
   let documento: string | null = null;
   if (referencia) {
     const tipo = tipoPorChave(db, referencia);
-    if (!tipo) return { ok: false, motivo: 'referencia_desconhecida', campo: 'referencia' };
+    // Tipo desativado é referência desconhecida para efeito de pedido novo: a
+    // Central só lista tipo ativo, então o interessado veria "anexar o
+    // documento X" e não acharia onde anexar. `referenciasDeDocumento` já
+    // oferece só os ativos; esta é a conferência do servidor, que é a que vale
+    // (seção 11: a lista filtra, mas quem decide é o servidor).
+    if (!tipo || tipo.ativo !== 1) {
+      return { ok: false, motivo: 'referencia_desconhecida', campo: 'referencia' };
+    }
     documento = tipo.nome;
   }
 

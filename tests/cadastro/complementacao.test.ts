@@ -346,6 +346,24 @@ describe('recusas na abertura', () => {
     if (!r.ok) assert.equal(r.motivo, 'referencia_desconhecida');
   });
 
+  test('documento de tipo desativado é recusado como fora do catálogo', async () => {
+    const { db, ctxFlex, cadastro } = montar();
+    // A equipe tirou o tipo de circulação (tarefa 3.7). A Central lista só tipo
+    // ativo, então pedir este documento deixaria o interessado com uma
+    // pendência que ele não acharia onde cumprir.
+    db.run("UPDATE tipos_documento SET ativo = 0 WHERE chave = 'COMPROVANTE_ENDERECO'");
+
+    const r = await pedirDocumento(db, ctxFlex, cadastro, {
+      referencia: 'COMPROVANTE_ENDERECO',
+    });
+    assert.equal(r.ok, false);
+    if (!r.ok) assert.equal(r.motivo, 'referencia_desconhecida');
+    assert.equal(
+      pendenciasVivas(db, ctxFlex, cadastro.leadId, { organizacao: cadastro.orgId }).length,
+      0,
+    );
+  });
+
   test('lead de outra organização não é alcançado nem com o id certo', async () => {
     prepararEmail();
     const db = bancoMigrado();

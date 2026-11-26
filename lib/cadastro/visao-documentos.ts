@@ -34,6 +34,7 @@ import {
   statusDoDocumento,
   varreduraInconclusiva,
   EXTENSOES_POR_MIME,
+  formatosDeJson,
   type Obrigatoriedade,
   type StatusAntivirus,
   type StatusDocumento,
@@ -122,14 +123,7 @@ function obrigatoriedadeDe(tipo: TipoDocumento): Obrigatoriedade {
 }
 
 function formatosDoTipo(tipo: TipoDocumento): string[] {
-  try {
-    const lista = JSON.parse(tipo.formatos_mime) as unknown;
-    if (Array.isArray(lista) && lista.every((x) => typeof x === 'string')) return lista;
-  } catch {
-    // Catálogo com JSON quebrado não libera formato nenhum na tela, do mesmo
-    // jeito que não libera no envio.
-  }
-  return [];
+  return formatosDeJson(tipo.formatos_mime);
 }
 
 function extensoesDe(mimes: readonly string[]): string[] {

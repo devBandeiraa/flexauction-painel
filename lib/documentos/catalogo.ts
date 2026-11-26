@@ -8,7 +8,7 @@
  * permite à equipe mexer nelas sem abrir o banco, com validação e trilha.
  *
  * ---------------------------------------------------------------------------
- * Quatro regras que este módulo não negocia
+ * Cinco regras que este módulo não negocia
  * ---------------------------------------------------------------------------
  * **a chave é imutável.** `chave` identifica o tipo em código e em
  * `lead_pendencias.referencia`: reescrevê-la órfanaria todo pedido de
@@ -19,14 +19,23 @@
  * sabendo a que exigência respondeu, e `documentos.tipo_documento_id` é
  * `ON DELETE RESTRICT` justamente por isso. Não existe função de exclusão aqui.
  *
- * **desativar não abandona pedido vivo.** Os leitores do cadastro só enxergam
- * tipo ativo (`tiposDeDocumento`), então desativar um tipo com pedido aberto
- * deixaria o interessado com uma pendência que ele não tem onde cumprir. A
- * desativação é recusada enquanto houver pedido `ABERTA` ou `RESPONDIDA`.
+ * **desativar não abandona trabalho em curso.** Os leitores do cadastro e da
+ * análise só enxergam tipo ativo (`tiposDeDocumento`), então desativar leva
+ * embora o que está no meio do caminho: pendência que o interessado não teria
+ * onde cumprir, e arquivo esperando análise que ninguém poderia mais decidir. A
+ * desativação é recusada enquanto houver pedido `ABERTA`/`RESPONDIDA` ou dossiê
+ * que não esteja aprovado. Documento aprovado não trava: ali a exigência está
+ * cumprida e retirá-la do catálogo é decisão legítima da Flex.
  *
  * **só entra formato que a aplicação sabe conferir.** `validarArquivo` recusa
- * MIME sem assinatura conhecida (`EXTENSOES_POR_MIME`); aceitar um no catálogo
- * seria anunciar na tela um formato que o envio sempre recusaria.
+ * MIME sem assinatura conhecida; a lista vem de `formatosVerificaveis()`, lida
+ * da mesma tabela de assinaturas que o envio consulta. Aceitar outro no
+ * catálogo seria anunciar na tela um formato que o envio sempre recusaria.
+ *
+ * **rebaixar a sensibilidade é ato deliberado.** `acesso.ts` lê
+ * `tipos_documento.sensivel` ao vivo, então tirar a marca declassifica de uma
+ * vez todo arquivo já guardado daquele tipo, em todas as empresas. Com dossiê
+ * existente, a alteração exige `confirmarDeclassificacao`.
  *
  * ---------------------------------------------------------------------------
  * Trilha dentro da transação
@@ -44,13 +53,14 @@ import { config } from '../config/ambiente.ts';
 import { novoId } from '../dominio/id.ts';
 import {
   ESCOPOS_DOCUMENTO,
-  EXTENSOES_POR_MIME,
   FORMATOS_MIME_PADRAO,
   OBRIGATORIEDADES,
+  formatosDeJson,
   type EscopoDocumento,
   type Obrigatoriedade,
 } from '../dominio/documentos.ts';
 import type { Contexto } from '../tenant/contexto.ts';
+import { formatosVerificaveis, semControle } from './arquivo.ts';
 import { tiposDeDocumento, type TipoDocumento } from './upload.ts';
 
 /** Verbos da trilha, no padrão `entidade.acao` da auditoria. */
@@ -80,8 +90,25 @@ export const LIMITES_CATALOGO = {
 /** Formato da chave: maiúscula, dígito e sublinhado, começando por letra. */
 const CHAVE_VALIDA = /^[A-Z][A-Z0-9_]*$/;
 
-/** Formatos que a aplicação sabe conferir por assinatura de conteúdo. */
-export const FORMATOS_VERIFICAVEIS = Object.keys(EXTENSOES_POR_MIME);
+/**
+ * Formatos que a aplicação sabe conferir por assinatura de conteúdo.
+ *
+ * Vem de `arquivo.ts`, que é quem lê a tabela de assinaturas usada por
+ * `validarArquivo`. Derivar da tabela de extensões deixaria as duas divergirem
+ * sem ninguém notar.
+ */
+export const FORMATOS_VERIFICAVEIS = formatosVerificaveis();
+
+/**
+ * Chave normalizada: maiúscula, espaço virando sublinhado.
+ *
+ * Usada na criação **e** na edição. Fazer a normalização de um lado só
+ * significava que a tela recebia `BALANCO_PATRIMONIAL`, devolvia a grafia
+ * digitada pelo operador e ouvia "o identificador não muda".
+ */
+function normalizarChave(valor: string | null | undefined): string {
+  return (limpar(valor) ?? '').toUpperCase().replace(/\s/g, '_');
+}
 
 export type ContextoCatalogo = {
   ator: Ator;
@@ -122,6 +149,12 @@ export type EntradaEdicao = CamposTipo & {
   tipoId: string;
   /** Aceita por conveniência da tela, mas tem de ser igual à chave gravada. */
   chave?: string;
+  /**
+   * Confirmação explícita para tirar a sensibilidade de um tipo que já tem
+   * arquivo guardado. Sem ela a alteração é recusada: declassificar é ato
+   * deliberado, não efeito colateral de salvar um formulário.
+   */
+  confirmarDeclassificacao?: boolean;
 };
 
 export type MotivoRecusaCatalogo =
@@ -147,7 +180,9 @@ export type MotivoRecusaCatalogo =
   | 'tamanho_acima_do_global'
   | 'ordem_invalida'
   | 'multiplos_em_uso'
-  | 'pendencia_viva';
+  | 'pendencia_viva'
+  | 'dossie_vivo'
+  | 'declassificacao_nao_confirmada';
 
 export type ResultadoCatalogo =
   | { ok: true; tipoId: string; chave: string; alterou: boolean }
@@ -157,7 +192,14 @@ export type ResultadoCatalogo =
 export type UsoDoTipo = {
   /** Dossiês vivos (não excluídos) do tipo, em qualquer empresa. */
   dossies: number;
-  /** Empresas com mais de um dossiê do tipo — o que trava desligar `multiplos`. */
+  /**
+   * Dossiês que ainda esperam algo: na fila de análise, recusados, com reenvio
+   * pedido ou sem nenhuma versão. É o número que trava a desativação.
+   */
+  dossiesAguardando: number;
+  /** Dossiês com título — só existem em tipo que aceita vários arquivos. */
+  dossiesComTitulo: number;
+  /** Empresas com mais de um dossiê do tipo. Informativo, para a tela. */
   organizacoesComVarios: number;
   /** Pedidos de complementação abertos ou respondidos apontando para o tipo. */
   pendenciasVivas: number;
@@ -167,59 +209,94 @@ type LinhaTipo = TipoDocumento;
 
 function limpar(valor: string | null | undefined): string | null {
   if (valor === undefined || valor === null) return null;
-  const texto = valor.replace(/\s+/g, ' ').trim();
+  // `semControle` tira byte nulo e quebra de linha: o nome e a condição vão
+  // para a tela do interessado, e byte de controle trunca texto em silêncio.
+  const texto = semControle(valor).replace(/\s+/g, ' ').trim();
   return texto.length === 0 ? null : texto;
 }
 
-/** Lista crua de formatos gravada no tipo, já normalizada. */
+/** Lista crua de formatos gravada no tipo. */
 export function formatosDoTipo(tipo: Pick<TipoDocumento, 'formatos_mime'>): string[] {
-  try {
-    const lista = JSON.parse(tipo.formatos_mime) as unknown;
-    if (Array.isArray(lista) && lista.every((x) => typeof x === 'string')) return lista;
-  } catch {
-    // JSON quebrado no catálogo: lista vazia, que é o lado seguro — o envio
-    // recusa por formato em vez de aceitar qualquer arquivo.
-  }
-  return [];
+  return formatosDeJson(tipo.formatos_mime);
 }
 
-export function usoDoTipo(db: Banco, tipoId: string): UsoDoTipo {
-  const dossies =
-    db.one<{ total: number }>(
-      `SELECT count(*) AS total FROM documentos
-        WHERE tipo_documento_id = ? AND excluido_em IS NULL`,
-      [tipoId],
-    )?.total ?? 0;
+/**
+ * Quanto de dado já depende do tipo, somando **todas** as empresas.
+ *
+ * É agregado deliberadamente cross-tenant: a pergunta que ele responde é da
+ * Flex ("posso desativar esta exigência?"), não de um cliente. Por isso não
+ * passa pelo repositório — `escopoDeDados` exigiria uma organização, e não há
+ * uma — e por isso exige `catalogo_documento.gerenciar`: o número é agregado,
+ * mas nenhum papel sem a permissão de configurar precisa dele. Nenhum dado de
+ * empresa (razão social, nome de arquivo, título de dossiê) sai daqui: só
+ * contagens.
+ */
+export function usoDoTipo(db: Banco, ctx: Contexto, tipoId: string): UsoDoTipo {
+  exigirPermissao(ctx, PERMISSAO_CATALOGO);
 
-  const organizacoesComVarios =
-    db.one<{ total: number }>(
-      `SELECT count(*) AS total FROM (
-         SELECT organization_id FROM documentos
-          WHERE tipo_documento_id = ? AND excluido_em IS NULL
-          GROUP BY organization_id
-         HAVING count(*) > 1
-       )`,
-      [tipoId],
-    )?.total ?? 0;
+  const contar = (sql: string) => db.one<{ total: number }>(sql, [tipoId])?.total ?? 0;
+
+  const dossies = contar(
+    `SELECT count(*) AS total FROM documentos
+      WHERE tipo_documento_id = ? AND excluido_em IS NULL`,
+  );
+
+  // Dossiê que ainda espera algo de alguém: versão sem decisão (fila de
+  // análise), recusada ou com reenvio pedido, e também dossiê sem nenhuma
+  // versão. Desativar o tipo faria esses desaparecerem das duas telas.
+  const dossiesAguardando = contar(
+    `SELECT count(*) AS total FROM documentos d
+      WHERE d.tipo_documento_id = ? AND d.excluido_em IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM documento_versoes v
+           WHERE v.documento_id = d.id AND v.atual = 1 AND v.decisao = 'APROVADO'
+        )`,
+  );
+
+  // Dossiê com título só existe em tipo que aceita vários. É este o número que
+  // trava desligar `multiplos`, e não "empresa com dois dossiês": com um só
+  // dossiê titulado, o envio seguinte iria sem título, não encontraria o
+  // existente e criaria um segundo dossiê num tipo que aceita um.
+  const dossiesComTitulo = contar(
+    `SELECT count(*) AS total FROM documentos
+      WHERE tipo_documento_id = ? AND excluido_em IS NULL AND titulo IS NOT NULL`,
+  );
+
+  const organizacoesComVarios = contar(
+    `SELECT count(*) AS total FROM (
+       SELECT organization_id FROM documentos
+        WHERE tipo_documento_id = ? AND excluido_em IS NULL
+        GROUP BY organization_id
+       HAVING count(*) > 1
+     )`,
+  );
 
   // A pendência aponta para a CHAVE do tipo, não para o id (ver tarefa 3.22).
-  const pendenciasVivas =
-    db.one<{ total: number }>(
-      `SELECT count(*) AS total FROM lead_pendencias p
-         JOIN tipos_documento t ON t.chave = p.referencia
-        WHERE t.id = ? AND p.tipo = 'DOCUMENTO'
-          AND p.status IN ('ABERTA', 'RESPONDIDA')`,
-      [tipoId],
-    )?.total ?? 0;
+  const pendenciasVivas = contar(
+    `SELECT count(*) AS total FROM lead_pendencias p
+       JOIN tipos_documento t ON t.chave = p.referencia
+      WHERE t.id = ? AND p.tipo = 'DOCUMENTO'
+        AND p.status IN ('ABERTA', 'RESPONDIDA')`,
+  );
 
-  return { dossies, organizacoesComVarios, pendenciasVivas };
+  return {
+    dossies,
+    dossiesAguardando,
+    dossiesComTitulo,
+    organizacoesComVarios,
+    pendenciasVivas,
+  };
 }
 
 /** O catálogo inteiro, ativo e inativo, com o uso de cada tipo. Para a tela. */
-export function catalogoComUso(db: Banco): Array<{ tipo: TipoDocumento; uso: UsoDoTipo }> {
+export function catalogoComUso(
+  db: Banco,
+  ctx: Contexto,
+): Array<{ tipo: TipoDocumento; uso: UsoDoTipo }> {
+  exigirPermissao(ctx, PERMISSAO_CATALOGO);
   return tiposDeDocumento(db, { incluirInativos: true }).map((tipo) => ({
     tipo,
-    uso: usoDoTipo(db, tipo.id),
+    uso: usoDoTipo(db, ctx, tipo.id),
   }));
 }
 
@@ -268,7 +345,9 @@ function validar(campos: CamposTipo, atual: LinhaTipo | null): Validado | Recusa
   if (!(OBRIGATORIEDADES as readonly string[]).includes(String(obrigatoriedadeBruta))) {
     return recusar('obrigatoriedade_invalida', 'obrigatoriedade');
   }
-  const obrigatoriedade = obrigatoriedadeBruta as Obrigatoriedade;
+  // A string coagida é a que vale: valor que não é string passaria a
+  // conferência por String(x) e seria gravado cru, estourando no driver.
+  const obrigatoriedade = String(obrigatoriedadeBruta) as Obrigatoriedade;
 
   // Condição só existe em tipo condicional. Em OBRIGATORIO e OPCIONAL ela é
   // apagada: texto de "quando se aplica" pendurado em exigência que vale
@@ -285,11 +364,12 @@ function validar(campos: CamposTipo, atual: LinhaTipo | null): Validado | Recusa
     }
   }
 
-  const escopoBruto = campos.escopo !== undefined ? campos.escopo : atual?.escopo;
+  const escopoBruto =
+    campos.escopo !== undefined ? campos.escopo : (atual?.escopo ?? 'EMPRESA');
   if (!(ESCOPOS_DOCUMENTO as readonly string[]).includes(String(escopoBruto))) {
     return recusar('escopo_invalido', 'escopo');
   }
-  const escopo = escopoBruto as EscopoDocumento;
+  const escopo = String(escopoBruto) as EscopoDocumento;
 
   const formatosBrutos =
     campos.formatosMime !== undefined
@@ -365,6 +445,12 @@ function eRecusa(valor: Validado | Recusa): valor is Recusa {
   return 'ok' in valor && valor.ok === false;
 }
 
+/** O erro do driver é a UNIQUE de `tipos_documento.chave`? */
+function eChaveDuplicada(erro: unknown): boolean {
+  const mensagem = erro instanceof Error ? erro.message : String(erro);
+  return /UNIQUE constraint failed: tipos_documento\.chave/i.test(mensagem);
+}
+
 /** Como o campo entra na trilha: um objeto por linha de `tipos_documento`. */
 function paraTrilha(valido: Validado) {
   return {
@@ -417,54 +503,63 @@ export function criarTipoDocumento(
   const id = novoId('tpd');
   const depois = paraTrilha(valido);
 
-  db.transacao(() => {
-    db.run(
-      `INSERT INTO tipos_documento (
-         id, chave, nome, descricao, obrigatoriedade, condicao, escopo,
-         formatos_mime, tamanho_maximo_bytes, sensivel, multiplos, ordem, ativo,
-         criado_em, atualizado_em, atualizado_por_user_id
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        chave,
-        valido.nome,
-        valido.descricao,
-        valido.obrigatoriedade,
-        valido.condicao,
-        valido.escopo,
-        JSON.stringify(valido.formatos),
-        valido.tamanhoMaximoBytes,
-        valido.sensivel,
-        valido.multiplos,
-        valido.ordem,
-        valido.ativo,
-        iso,
-        iso,
-        ctx.userId,
-      ],
-    );
+  try {
+    db.transacao(() => {
+      db.run(
+        `INSERT INTO tipos_documento (
+           id, chave, nome, descricao, obrigatoriedade, condicao, escopo,
+           formatos_mime, tamanho_maximo_bytes, sensivel, multiplos, ordem, ativo,
+           criado_em, atualizado_em, atualizado_por_user_id
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          chave,
+          valido.nome,
+          valido.descricao,
+          valido.obrigatoriedade,
+          valido.condicao,
+          valido.escopo,
+          JSON.stringify(valido.formatos),
+          valido.tamanhoMaximoBytes,
+          valido.sensivel,
+          valido.multiplos,
+          valido.ordem,
+          valido.ativo,
+          iso,
+          iso,
+          ctx.userId,
+        ],
+      );
 
-    registrarAlteracao(
-      db,
-      {
-        ator: contexto.ator,
-        origem: contexto.origem,
-        // Configuração da plataforma, não dado de cliente: evento interno da
-        // Flex, sem tenant (`organization_id` nulo em `audit_log`).
-        organizationId: null,
-        acao: ACAO_CATALOGO.criado,
-        entidade: 'tipos_documento',
-        entidadeId: id,
-        antes: {},
-        depois,
-        // `tipoDocumento` e não `chave`: o redator do log trata todo campo que
-        // contém "chave" como segredo, e a trilha gravaria `[redigido]` no
-        // lugar do identificador do tipo. Mesma grafia de `analise.ts`.
-        detalhe: { tipoDocumento: chave },
-      },
-      agora,
-    );
-  });
+      registrarAlteracao(
+        db,
+        {
+          ator: contexto.ator,
+          origem: contexto.origem,
+          // Configuração da plataforma, não dado de cliente: evento interno da
+          // Flex, sem tenant (`organization_id` nulo em `audit_log`).
+          organizationId: null,
+          acao: ACAO_CATALOGO.criado,
+          entidade: 'tipos_documento',
+          entidadeId: id,
+          antes: {},
+          depois,
+          // `tipoDocumento` e não `chave`: o redator do log trata todo campo que
+          // contém "chave" como segredo, e a trilha gravaria `[redigido]` no
+          // lugar do identificador do tipo. Mesma grafia de `analise.ts`.
+            detalhe: { tipoDocumento: chave },
+          },
+          agora,
+        );
+    });
+  } catch (erro) {
+    // A conferência de chave acima é lê-então-escreve: duas criações da mesma
+    // chave em paralelo passam as duas e a UNIQUE do banco derruba a segunda.
+    // A garantia é do banco; aqui o erro de driver volta a ser a mesma recusa
+    // com mensagem de tela, em vez de página de erro.
+    if (eChaveDuplicada(erro)) return recusar('chave_em_uso', 'chave');
+    throw erro;
+  }
 
   return { ok: true, tipoId: id, chave, alterou: true };
 }
@@ -492,26 +587,44 @@ export function editarTipoDocumento(
 
   // A tela devolve a chave junto; divergência é tentativa de renomear o que é
   // referência de pendência já aberta.
-  const chaveEnviada = limpar(entrada.chave);
-  if (chaveEnviada && chaveEnviada.toUpperCase() !== atual.chave) {
+  const chaveEnviada = entrada.chave === undefined ? null : normalizarChave(entrada.chave);
+  if (chaveEnviada && chaveEnviada !== atual.chave) {
     return recusar('chave_imutavel', 'chave');
   }
 
   const valido = validar(entrada, atual);
   if (eRecusa(valido)) return valido;
 
-  const uso = usoDoTipo(db, atual.id);
+  const uso = usoDoTipo(db, ctx, atual.id);
 
-  if (atual.multiplos === 1 && valido.multiplos === 0 && uso.organizacoesComVarios > 0) {
-    return recusar(
-      'multiplos_em_uso',
-      'multiplos',
-      String(uso.organizacoesComVarios),
-    );
+  // Dossiê titulado existe porque o tipo aceitava vários. Desligar `multiplos`
+  // com um deles vivo faria o envio seguinte ignorar o dossiê titulado e criar
+  // um segundo no tipo que passou a aceitar um só.
+  if (atual.multiplos === 1 && valido.multiplos === 0 && uso.dossiesComTitulo > 0) {
+    return recusar('multiplos_em_uso', 'multiplos', String(uso.dossiesComTitulo));
   }
 
-  if (atual.ativo === 1 && valido.ativo === 0 && uso.pendenciasVivas > 0) {
-    return recusar('pendencia_viva', 'ativo', String(uso.pendenciasVivas));
+  if (atual.ativo === 1 && valido.ativo === 0) {
+    if (uso.pendenciasVivas > 0) {
+      return recusar('pendencia_viva', 'ativo', String(uso.pendenciasVivas));
+    }
+    // Arquivo na fila de análise, recusado ou esperando reenvio sai das duas
+    // telas quando o tipo é desativado: o Painel perde o que decidir e o
+    // interessado perde onde enviar. Documento já aprovado, não — ali a
+    // exigência está cumprida e retirá-la do catálogo é decisão legítima.
+    if (uso.dossiesAguardando > 0) {
+      return recusar('dossie_vivo', 'ativo', String(uso.dossiesAguardando));
+    }
+  }
+
+  // Rebaixar a sensibilidade declassifica, de uma vez, todo arquivo já guardado
+  // daquele tipo em todas as empresas: `acesso.ts` lê a coluna ao vivo, então
+  // quem não podia abrir passa a poder. A alteração fica na trilha, mas não
+  // pode acontecer por descuido de formulário.
+  if (atual.sensivel === 1 && valido.sensivel === 0 && uso.dossies > 0) {
+    if (entrada.confirmarDeclassificacao !== true) {
+      return recusar('declassificacao_nao_confirmada', 'sensivel', String(uso.dossies));
+    }
   }
 
   const antes = paraTrilha({
@@ -634,5 +747,9 @@ export function mensagemRecusaCatalogo(
       return 'Já existe empresa com mais de um arquivo deste tipo. Não é possível voltar a aceitar só um.';
     case 'pendencia_viva':
       return 'Há pedido deste documento em aberto com um interessado. Encerre o pedido antes de desativar o tipo.';
+    case 'dossie_vivo':
+      return `Há ${detalhe ?? 'um'} arquivo deste tipo esperando análise ou reenvio. Decida esses arquivos antes de desativar o tipo.`;
+    case 'declassificacao_nao_confirmada':
+      return `Este tipo já tem ${detalhe ?? 'arquivo'} documento(s) guardado(s) como sensíveis. Tirar a sensibilidade libera todos eles para quem só tem permissão de ler documento comum — confirme para continuar.`;
   }
 }

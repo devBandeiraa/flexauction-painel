@@ -38,7 +38,12 @@ import {
   type PortaArmazenamento,
 } from '../integracoes/armazenamento/index.ts';
 import { portaAntivirus, type PortaAntivirus } from '../integracoes/antivirus/index.ts';
-import { decisaoDoBanco, statusDoDocumento, type StatusDocumento } from '../dominio/documentos.ts';
+import {
+  decisaoDoBanco,
+  formatosDeJson,
+  statusDoDocumento,
+  type StatusDocumento,
+} from '../dominio/documentos.ts';
 import {
   validarArquivo,
   mensagemRecusaArquivo,
@@ -131,14 +136,7 @@ export function tipoPorChave(db: Banco, chave: string): TipoDocumento | null {
 }
 
 function formatosDoTipo(tipo: TipoDocumento): string[] {
-  try {
-    const lista = JSON.parse(tipo.formatos_mime) as unknown;
-    if (Array.isArray(lista) && lista.every((x) => typeof x === 'string')) return lista;
-  } catch {
-    // Catálogo com JSON quebrado não libera formato: cai na lista vazia e o
-    // envio é recusado por formato, que é o lado seguro do erro.
-  }
-  return [];
+  return formatosDeJson(tipo.formatos_mime);
 }
 
 type LinhaDocumento = {

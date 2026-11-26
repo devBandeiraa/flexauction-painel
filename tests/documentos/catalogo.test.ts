@@ -35,11 +35,13 @@ import {
   editarTipoDocumento,
   mensagemRecusaCatalogo,
   usoDoTipo,
+  FORMATOS_VERIFICAVEIS,
   type ContextoCatalogo,
   type EntradaCriacao,
   type MotivoRecusaCatalogo,
 } from '../../lib/documentos/catalogo.ts';
 import { tipoPorChave, tiposDeDocumento } from '../../lib/documentos/upload.ts';
+import { formatoVerificavel } from '../../lib/documentos/arquivo.ts';
 import { visaoDosDocumentos } from '../../lib/cadastro/visao-documentos.ts';
 import { config } from '../../lib/config/ambiente.ts';
 
@@ -493,17 +495,17 @@ describe('vários arquivos por tipo', () => {
     assert.equal(tipoPorChave(cenario.db, 'BALANCO_PATRIMONIAL')!.multiplos, 1);
   });
 
-  test('um dossiê por empresa não trava, mesmo em duas empresas', () => {
+  test('um dossiê sem título por empresa não trava, mesmo em duas empresas', () => {
     const id = tipoId(criar({ multiplos: true }));
-    inserirDossie(cenario.db, id, 'org_a', 'doc_1', 'Balanço');
-    inserirDossie(cenario.db, id, 'org_b', 'doc_2', 'Balanço');
+    inserirDossie(cenario.db, id, 'org_a', 'doc_1', null);
+    inserirDossie(cenario.db, id, 'org_b', 'doc_2', null);
 
     assert.equal(editar(id, { multiplos: false }).ok, true);
   });
 
-  test('dossiê excluído não conta', () => {
+  test('dossiê titulado já excluído não trava', () => {
     const id = tipoId(criar({ multiplos: true }));
-    inserirDossie(cenario.db, id, 'org_a', 'doc_1', 'Balanço 2024');
+    inserirDossie(cenario.db, id, 'org_a', 'doc_1', null);
     inserirDossie(cenario.db, id, 'org_a', 'doc_2', 'Balanço 2025');
     cenario.db.run("UPDATE documentos SET excluido_em = ? WHERE id = 'doc_2'", [AGORA]);
 
@@ -526,8 +528,10 @@ describe('uso de cada tipo (o que a tela precisa dizer antes de desativar)', () 
     inserirLead(cenario.db);
     inserirPendencia(cenario.db, 'BALANCO_PATRIMONIAL', 'ABERTA');
 
-    assert.deepEqual(usoDoTipo(cenario.db, id), {
+    assert.deepEqual(usoDoTipo(cenario.db, cenario.ctxFlex, id), {
       dossies: 3,
+      dossiesAguardando: 3,
+      dossiesComTitulo: 3,
       organizacoesComVarios: 1,
       pendenciasVivas: 1,
     });
@@ -537,11 +541,17 @@ describe('uso de cada tipo (o que a tela precisa dizer antes de desativar)', () 
     const id = tipoId(criar({ ordem: 1 }));
     assert.equal(editar(id, { ativo: false }).ok, true);
 
-    const lista = catalogoComUso(cenario.db);
+    const lista = catalogoComUso(cenario.db, cenario.ctxFlex);
     assert.equal(lista.length, 7);
     assert.equal(lista[0]!.tipo.id, id, 'ordem 1 vem antes do catálogo inicial, que começa em 10');
     assert.equal(lista[0]!.tipo.ativo, 0);
-    assert.deepEqual(lista[0]!.uso, { dossies: 0, organizacoesComVarios: 0, pendenciasVivas: 0 });
+    assert.deepEqual(lista[0]!.uso, {
+      dossies: 0,
+      dossiesAguardando: 0,
+      dossiesComTitulo: 0,
+      organizacoesComVarios: 0,
+      pendenciasVivas: 0,
+    });
   });
 });
 
@@ -686,6 +696,195 @@ describe('mensagens de recusa', () => {
       assert.doesNotMatch(texto, /MIME|SQL|null|CHECK/i, `jargão em ${motivo}`);
       assert.equal(vistas.has(texto), false, `mensagem repetida em ${motivo}`);
       vistas.add(texto);
+    }
+  });
+});
+
+describe('achados da revisão independente da 3.7', () => {
+  /** Dossiê com uma versão: `decisao` nula é "na fila de análise". */
+  function inserirVersao(
+    db: Banco,
+    documentoId: string,
+    org: string,
+    id: string,
+    decisao: string | null,
+  ) {
+    db.run(
+      `INSERT INTO documento_versoes
+         (id, organization_id, documento_id, numero, atual, nome_original, tipo_mime,
+          tamanho_bytes, sha256, storage_chave, storage_adaptador, antivirus_status,
+          antivirus_verificado_em, enviado_em, enviado_por_email, enviado_por_area,
+          decisao, decidido_em, motivo)
+       VALUES (?, ?, ?, 1, 1, 'arquivo.pdf', 'application/pdf', 1024, ?, ?, 'local',
+               'LIMPO', ?, ?, 'ana@alfa.test', 'CENTRAL', ?, ?, ?)`,
+      [
+        id,
+        org,
+        documentoId,
+        'a'.repeat(64),
+        `documentos/${id}`,
+        AGORA,
+        AGORA,
+        decisao,
+        decisao ? AGORA : null,
+        decisao === 'RECUSADO' || decisao === 'REENVIAR' ? 'Ilegível.' : null,
+      ],
+    );
+  }
+
+  test('não se desativa tipo com arquivo esperando análise', () => {
+    const id = tipoId(criar());
+    inserirDossie(cenario.db, id, 'org_a', 'doc_1', null);
+    inserirVersao(cenario.db, 'doc_1', 'org_a', 'dvs_1', null);
+
+    assert.equal(recusa(editar(id, { ativo: false }) as ReturnType<typeof criar>), 'dossie_vivo');
+    assert.equal(tipoPorChave(cenario.db, 'BALANCO_PATRIMONIAL')!.ativo, 1);
+  });
+
+  test('arquivo recusado também trava: o interessado perderia onde reenviar', () => {
+    const id = tipoId(criar());
+    inserirDossie(cenario.db, id, 'org_a', 'doc_1', null);
+    inserirVersao(cenario.db, 'doc_1', 'org_a', 'dvs_1', 'RECUSADO');
+
+    assert.equal(recusa(editar(id, { ativo: false }) as ReturnType<typeof criar>), 'dossie_vivo');
+  });
+
+  test('arquivo aprovado não trava: a exigência está cumprida', () => {
+    const id = tipoId(criar());
+    inserirDossie(cenario.db, id, 'org_a', 'doc_1', null);
+    inserirVersao(cenario.db, 'doc_1', 'org_a', 'dvs_1', 'APROVADO');
+
+    assert.equal(editar(id, { ativo: false }).ok, true);
+  });
+
+  test('dossiê sem nenhuma versão conta como esperando envio', () => {
+    const id = tipoId(criar());
+    inserirDossie(cenario.db, id, 'org_a', 'doc_1', null);
+
+    assert.equal(recusa(editar(id, { ativo: false }) as ReturnType<typeof criar>), 'dossie_vivo');
+  });
+
+  test('um único dossiê com título já trava desligar "vários"', () => {
+    const id = tipoId(criar({ multiplos: true }));
+    inserirDossie(cenario.db, id, 'org_a', 'doc_1', 'Procuração de Maria');
+    inserirVersao(cenario.db, 'doc_1', 'org_a', 'dvs_1', 'APROVADO');
+
+    // Sem esta guarda o envio seguinte iria sem título, não encontraria o
+    // dossiê titulado e criaria um segundo num tipo que aceita um só.
+    assert.equal(
+      recusa(editar(id, { multiplos: false }) as ReturnType<typeof criar>),
+      'multiplos_em_uso',
+    );
+  });
+
+  test('tirar a sensibilidade de tipo com arquivo guardado exige confirmação', () => {
+    const contrato = tipoPorChave(cenario.db, 'CONTRATO_SOCIAL')!;
+    assert.equal(contrato.sensivel, 1);
+    inserirDossie(cenario.db, contrato.id, 'org_a', 'doc_1', null);
+    inserirVersao(cenario.db, 'doc_1', 'org_a', 'dvs_1', 'APROVADO');
+
+    assert.equal(
+      recusa(editar(contrato.id, { sensivel: false }) as ReturnType<typeof criar>),
+      'declassificacao_nao_confirmada',
+    );
+    assert.equal(tipoPorChave(cenario.db, 'CONTRATO_SOCIAL')!.sensivel, 1);
+
+    assert.equal(
+      editar(contrato.id, { sensivel: false, confirmarDeclassificacao: true }).ok,
+      true,
+    );
+    assert.equal(tipoPorChave(cenario.db, 'CONTRATO_SOCIAL')!.sensivel, 0);
+  });
+
+  test('tipo sem nenhum arquivo troca de sensibilidade sem confirmação', () => {
+    const id = tipoId(criar({ sensivel: true }));
+    assert.equal(editar(id, { sensivel: false }).ok, true);
+  });
+
+  test('a contagem de dossiês ignora o excluído', () => {
+    const id = tipoId(criar({ multiplos: true }));
+    inserirDossie(cenario.db, id, 'org_a', 'doc_1', 'A');
+    inserirDossie(cenario.db, id, 'org_a', 'doc_2', 'B');
+    cenario.db.run("UPDATE documentos SET excluido_em = ? WHERE id = 'doc_2'", [AGORA]);
+
+    const uso = usoDoTipo(cenario.db, cenario.ctxFlex, id);
+    assert.equal(uso.dossies, 1);
+    assert.equal(uso.dossiesComTitulo, 1);
+    assert.equal(uso.organizacoesComVarios, 0);
+  });
+
+  test('pendência de DADO com a mesma referência não trava a desativação', () => {
+    const id = tipoId(criar());
+    inserirLead(cenario.db);
+    cenario.db.run(
+      `INSERT INTO lead_pendencias
+         (id, organization_id, lead_id, tipo, referencia, descricao, status, criado_em, atualizado_em)
+       VALUES ('pnd_dado', 'org_a', 'lead_1', 'DADO', 'BALANCO_PATRIMONIAL',
+               'Confirme o faturamento declarado no cadastro.', 'ABERTA', ?, ?)`,
+      [AGORA, AGORA],
+    );
+
+    assert.equal(usoDoTipo(cenario.db, cenario.ctxFlex, id).pendenciasVivas, 0);
+    assert.equal(editar(id, { ativo: false }).ok, true);
+  });
+
+  test('o uso do tipo exige a permissão de configurar', () => {
+    const id = tipoId(criar());
+    const ctx = ctxComPapel(cenario.db, 'COMERCIAL');
+    assert.throws(() => usoDoTipo(cenario.db, ctx, id), PermissaoNegadaError);
+    assert.throws(() => catalogoComUso(cenario.db, ctx), PermissaoNegadaError);
+  });
+
+  test('criar sem escopo assume o documento como da empresa', () => {
+    const resultado = criarTipoDocumento(
+      cenario.db,
+      cenario.ctxFlex,
+      {
+        chave: 'CERTIDAO_FGTS',
+        nome: 'Certidão de regularidade do FGTS',
+        obrigatoriedade: 'OPCIONAL',
+      },
+      CTX,
+    );
+    assert.equal(resultado.ok, true);
+    assert.equal(tipoPorChave(cenario.db, 'CERTIDAO_FGTS')!.escopo, 'EMPRESA');
+  });
+
+  test('a edição normaliza a chave como a criação normalizou', () => {
+    const id = tipoId(criar({ chave: 'balanco patrimonial' }));
+    // O operador digitou com espaço e a criação gravou com sublinhado; devolver
+    // a própria grafia digitada não pode soar como tentativa de renomear.
+    assert.equal(editar(id, { chave: 'balanco patrimonial', ordem: 12 }).ok, true);
+    assert.equal(tipoPorChave(cenario.db, 'BALANCO_PATRIMONIAL')!.ordem, 12);
+  });
+
+  test('byte de controle no nome não entra: ele truncaria o texto no driver', () => {
+    const comNulo = `Balanço${String.fromCharCode(0)}patrimonial consolidado`;
+    const resultado = criar({ nome: comNulo });
+    assert.equal(resultado.ok, true);
+    assert.equal(
+      tipoPorChave(cenario.db, 'BALANCO_PATRIMONIAL')!.nome,
+      'Balançopatrimonial consolidado',
+    );
+  });
+
+  test('valor que não é texto vale pela sua forma de texto, sem estourar no driver', () => {
+    const naoTexto = { obrigatoriedade: { toString: () => 'CONDICIONAL' } } as unknown as {
+      obrigatoriedade: string;
+    };
+    const resultado = criar({ ...naoTexto, condicao: 'Quando a empresa for sociedade anônima.' });
+    assert.equal(resultado.ok, true);
+    assert.equal(tipoPorChave(cenario.db, 'BALANCO_PATRIMONIAL')!.obrigatoriedade, 'CONDICIONAL');
+  });
+
+  test('a lista de formatos aceitos é a do envio, não uma segunda', () => {
+    assert.deepEqual(FORMATOS_VERIFICAVEIS.slice().sort(), [
+      'application/pdf',
+      'image/jpeg',
+      'image/png',
+    ]);
+    for (const mime of FORMATOS_VERIFICAVEIS) {
+      assert.equal(formatoVerificavel(mime), true, `${mime} tem de ser conferível no envio`);
     }
   });
 });

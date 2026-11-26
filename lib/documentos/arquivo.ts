@@ -53,6 +53,24 @@ const ASSINATURAS: Record<string, readonly number[][]> = {
   'image/png': [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
 };
 
+/**
+ * A aplicação sabe conferir o conteúdo deste formato?
+ *
+ * Lido de `ASSINATURAS` — a tabela que `validarArquivo` de fato consulta —, e
+ * não da tabela de extensões: o catálogo de documentos (tarefa 3.7) usa este
+ * predicado para não anunciar formato que o envio sempre recusaria, e derivar a
+ * lista da tabela errada deixaria as duas divergirem em silêncio.
+ */
+export function formatoVerificavel(tipoMime: string): boolean {
+  const mime = tipoMime.split(';')[0]!.trim().toLowerCase();
+  return Boolean(ASSINATURAS[mime]) && (EXTENSOES_POR_MIME[mime]?.length ?? 0) > 0;
+}
+
+/** Formatos que a aplicação sabe conferir, na ordem da tabela de assinaturas. */
+export function formatosVerificaveis(): string[] {
+  return Object.keys(ASSINATURAS).filter((mime) => formatoVerificavel(mime));
+}
+
 function comecaCom(conteudo: Uint8Array, assinatura: readonly number[]): boolean {
   if (conteudo.byteLength < assinatura.length) return false;
   return assinatura.every((byte, i) => conteudo[i] === byte);
@@ -83,7 +101,7 @@ const CODIGO_DELETE = 127;
  * Feito por ponto de código, e não por classe de regex, para o arquivo-fonte
  * não precisar carregar byte de controle literal.
  */
-function semControle(texto: string): string {
+export function semControle(texto: string): string {
   return [...texto]
     .filter((caractere) => {
       const codigo = caractere.codePointAt(0) ?? 0;

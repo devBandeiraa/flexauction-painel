@@ -254,3 +254,25 @@ export function eStatusDocumento(valor: unknown): valor is StatusDocumento {
 export function decisaoDoBanco(valor: unknown): DecisaoDocumento | null {
   return eDecisaoDocumento(valor) ? valor : null;
 }
+
+/**
+ * Formatos aceitos por um tipo do catálogo, a partir do JSON gravado em
+ * `tipos_documento.formatos_mime`.
+ *
+ * Existia três vezes — no envio, na tela do cadastro e no catálogo — com o
+ * mesmo corpo e três comentários dizendo a mesma coisa. Mora aqui porque é
+ * leitura de coluna do catálogo, do mesmo jeito que `obrigatoriedadeConhecida`.
+ *
+ * JSON quebrado devolve lista vazia, que é o lado seguro do erro: o envio
+ * recusa por formato em vez de aceitar qualquer arquivo.
+ */
+export function formatosDeJson(json: string | null | undefined): string[] {
+  if (!json) return [];
+  try {
+    const lista = JSON.parse(json) as unknown;
+    if (Array.isArray(lista) && lista.every((x) => typeof x === 'string')) return lista;
+  } catch {
+    // Catálogo ilegível não libera formato nenhum.
+  }
+  return [];
+}
