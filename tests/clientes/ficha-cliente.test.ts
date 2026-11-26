@@ -33,11 +33,54 @@ import {
   POR_PAGINA_PADRAO,
 } from '../../lib/clientes/carteira.ts';
 import { PermissaoNegadaError, EscopoIncorretoError } from '../../lib/auth/rbac.ts';
-import { registrarEvento } from '../../lib/auditoria.ts';
+import { registrarEvento, registrarAlteracao } from '../../lib/auditoria.ts';
+import { ACAO_ANALISE } from '../../lib/documentos/analise.ts';
+import { ACAO_FUNIL } from '../../lib/crm/funil.ts';
+import {
+  salvarDadosEmpresa,
+  type EntradaEmpresa,
+} from '../../lib/cadastro/dados-empresa.ts';
 import type { Banco } from '../../lib/db/driver.ts';
 
 const AGORA = T0.toISOString();
 const CPF = '39053344705';
+/** O CPF que o escritor real grava, para o teste não conferir o próprio dado. */
+const CPF_DO_ESCRITOR = '52998224725';
+
+/** Cadastro em rascunho, que é o que `salvarDadosEmpresa` exige para gravar. */
+function comCadastroRascunho(c: Cenario, organizacao: string): string {
+  const id = 'led_rascunho';
+  c.db.run(
+    `INSERT INTO leads (id, organization_id, status, status_em, razao_social, cnpj,
+                        criado_em, atualizado_em)
+     VALUES (?, ?, 'RASCUNHO', ?, 'Alfa Leilões Ltda', '11111111000191', ?, ?)`,
+    [id, organizacao, AGORA, AGORA, AGORA],
+  );
+  return id;
+}
+
+function entradaDaEmpresa(): EntradaEmpresa {
+  return {
+    razaoSocial: 'Alfa Leilões Ltda',
+    nomeFantasia: 'Alfa Leilões',
+    inscricaoEstadual: '1234567890',
+    inscricaoMunicipal: '',
+    cep: '80010-010',
+    logradouro: 'Rua XV de Novembro',
+    numero: '1200',
+    complemento: 'Sala 42',
+    bairro: 'Centro',
+    cidade: 'Curitiba',
+    uf: 'pr',
+    site: 'alfaleiloes.com.br',
+    emailGeral: 'contato@alfaleiloes.test',
+    telefoneGeral: '(41) 3333-4444',
+    representanteNome: 'Ana Pereira',
+    representanteCpf: '529.982.247-25',
+    representanteCargo: 'Sócia administradora',
+    representantePoderes: 'Poderes isolados conforme cláusula 8 do contrato social.',
+  };
+}
 
 /** Cadastro ganho com CPF, e a organização promovida apontando para ele. */
 function comClientePromovido(c: Cenario, organizacao = 'org_a', leadId = 'led_1'): void {
@@ -220,13 +263,12 @@ describe('fichaDoCliente — cadastro e estado', () => {
 });
 
 describe('fichaDoCliente — CPF do representante', () => {
-  test('sai mascarado para quem pode revelar e para quem não pode', () => {
+  test('o número inteiro não sai da ficha para papel nenhum', () => {
     const c = cenarioDuasEmpresas();
     comClientePromovido(c);
 
     for (const papel of ['ADMIN_MASTER', 'COMERCIAL', 'FINANCEIRO', 'SUPORTE', 'TECNICO']) {
       const ficha = fichaDoCliente(c.db, ctxComPapel(c.db, papel), 'org_a');
-      assert.equal(ficha?.representante.cpfMascarado, '***.533.447-**', papel);
       assert.ok(
         !JSON.stringify(ficha).includes(CPF),
         `o CPF inteiro apareceu na ficha lida por ${papel}`,
@@ -234,18 +276,52 @@ describe('fichaDoCliente — CPF do representante', () => {
     }
   });
 
-  test('cpfRevelavel separa os papéis que têm documento.sensivel.ler', () => {
+  test('o CPF mascarado é dado do cadastro, e só sai com lead.ler', () => {
     const c = cenarioDuasEmpresas();
     comClientePromovido(c);
 
-    const revelavel = (papel: string) =>
-      fichaDoCliente(c.db, ctxComPapel(c.db, papel), 'org_a')?.representante.cpfRevelavel;
+    const mascara = (papel: string) =>
+      fichaDoCliente(c.db, ctxComPapel(c.db, papel), 'org_a')?.representante.cpfMascarado;
 
+    // `lead.ler` existe em ADMIN_MASTER e COMERCIAL (001_base.sql).
+    assert.equal(mascara('ADMIN_MASTER'), '***.533.447-**');
+    assert.equal(mascara('COMERCIAL'), '***.533.447-**');
+    // Os três que têm `cliente.ler` e não têm `lead.ler` não recebem nem a
+    // máscara: o CPF é dado do cadastro, e a ficha do cliente não pode ser a
+    // porta lateral para ele. Achado na revisão independente.
+    assert.equal(mascara('FINANCEIRO'), null);
+    assert.equal(mascara('SUPORTE'), null);
+    assert.equal(mascara('TECNICO'), null);
+  });
+
+  test('cpfRevelavel exige as duas permissões, e um CPF que exista', () => {
+    const c = cenarioDuasEmpresas();
+    comClientePromovido(c);
+
+    // `ctxComPapel` cria usuário novo a cada chamada, e dois do mesmo papel
+    // colidem no índice único de e-mail: o contexto é criado uma vez por papel.
+    const ctxs = new Map(
+      ['ADMIN_MASTER', 'COMERCIAL', 'FINANCEIRO', 'SUPORTE', 'TECNICO'].map((p) => [
+        p,
+        ctxComPapel(c.db, p),
+      ]),
+    );
+    const revelavel = (papel: string) =>
+      fichaDoCliente(c.db, ctxs.get(papel)!, 'org_a')?.representante.cpfRevelavel;
+
+    // `lead.ler` + `documento.sensivel.ler`.
     assert.equal(revelavel('ADMIN_MASTER'), true);
     assert.equal(revelavel('COMERCIAL'), true);
-    assert.equal(revelavel('FINANCEIRO'), true);
+    // Tem `documento.sensivel.ler` e não tem `lead.ler`.
+    assert.equal(revelavel('FINANCEIRO'), false);
+    // Não tem nenhuma das duas.
     assert.equal(revelavel('SUPORTE'), false);
     assert.equal(revelavel('TECNICO'), false);
+
+    // Sem CPF no cadastro, ninguém revela: botão onde não há número é promessa
+    // que a ação não cumpre.
+    c.db.run("UPDATE leads SET representante_cpf = NULL WHERE id = 'led_1'");
+    assert.equal(revelavel('ADMIN_MASTER'), false);
   });
 
   test('a conta do representante na Central vem com nome e e-mail', () => {
@@ -258,6 +334,26 @@ describe('fichaDoCliente — CPF do representante', () => {
       nome: 'Ana (Alfa)',
       email: 'ana@alfa.test',
     });
+    // Ela também é dado do cadastro: quem não tem `lead.ler` não a recebe.
+    assert.equal(
+      fichaDoCliente(c.db, ctxComPapel(c.db, 'SUPORTE'), 'org_a')?.representante.conta,
+      null,
+    );
+  });
+
+  test('cadastro de origem excluído não deixa a ficha prometer CPF', () => {
+    const c = cenarioDuasEmpresas();
+    comClientePromovido(c);
+    c.db.run('UPDATE leads SET excluido_em = ? WHERE id = ?', [AGORA, 'led_1']);
+
+    const ficha = fichaDoCliente(c.db, c.ctxFlex, 'org_a');
+
+    // Sem `excluido_em IS NULL` na leitura do representante, a ficha dizia
+    // "***.533.447-**" com botão de revelar, e o clique caía em laço de
+    // "volte para a ficha e abra de novo". Achado na revisão independente.
+    assert.equal(ficha?.cadastroDeOrigem, null);
+    assert.equal(ficha?.representante.cpfMascarado, null);
+    assert.equal(ficha?.representante.cpfRevelavel, false);
   });
 });
 
@@ -469,32 +565,134 @@ describe('fichaDoCliente — histórico e seções futuras', () => {
     assert.equal(LIMITE_ATIVIDADES, 30);
   });
 
-  test('o CPF não aparece na lista de atividades, nem como valor alterado', () => {
+  test('o CPF não aparece na lista de atividades — pelo escritor de verdade', () => {
+    const c = cenarioDuasEmpresas();
+    // A primeira versão deste teste inseria ela mesma a linha de trilha com
+    // `valorNovo: 'informado'` e conferia que o CPF não aparecia: tautologia.
+    // Se `salvarDadosEmpresa` passasse a gravar o número cru, o teste
+    // continuaria verde. Agora ele chama o escritor real. Achado na revisão.
+    const rascunho = comCadastroRascunho(c, 'org_a');
+    const r = salvarDadosEmpresa(
+      c.db,
+      c.ctxClienteA,
+      entradaDaEmpresa(),
+      { ator: { tipo: 'USUARIO', userId: 'usr_a', email: 'ana@alfa.test' }, origem: { area: 'CENTRAL' }, agora: T0 },
+    );
+    assert.equal(r.ok, true, 'o escritor real recusou a massa do teste');
+    c.db.run(
+      'UPDATE leads SET status = ?, enviado_em = ?, protocolo = ? WHERE id = ?',
+      ['GANHO', AGORA, 'FX-2026-0001', rascunho],
+    );
+    c.db.run('UPDATE organizations SET cliente_desde = ?, lead_origem_id = ? WHERE id = ?', [
+      AGORA,
+      rascunho,
+      'org_a',
+    ]);
+
+    // O CPF foi gravado em `leads.representante_cpf` de verdade...
+    assert.equal(
+      c.db.one<{ cpf: string }>('SELECT representante_cpf AS cpf FROM leads WHERE id = ?', [
+        rascunho,
+      ])?.cpf,
+      CPF_DO_ESCRITOR,
+    );
+    // ...e não aparece em ficha nenhuma, nem para quem tem tudo.
+    for (const papel of ['ADMIN_MASTER', 'SUPORTE']) {
+      const ficha = fichaDoCliente(c.db, ctxComPapel(c.db, papel), 'org_a');
+      const texto = JSON.stringify(ficha);
+      assert.ok(!texto.includes(CPF_DO_ESCRITOR), `CPF cru na ficha de ${papel}`);
+      assert.ok(!texto.includes('529.982.247-25'), `CPF formatado na ficha de ${papel}`);
+    }
+  });
+
+  test('motivo e nota interna de documento não vazam pela lista de atividades', () => {
     const c = cenarioDuasEmpresas();
     comClientePromovido(c);
-    // É assim que `dados-empresa.ts` grava a alteração do CPF: o par de
-    // valores diz "informado", nunca o número. Se alguém trocar isso, este
-    // teste falha aqui, onde o vazamento apareceria.
-    registrarEvento(
+    // É o que `analise.ts` grava ao recusar: o par antes/depois leva o texto
+    // que a equipe escreveu sobre o conteúdo do arquivo. Sem recorte, um
+    // Suporte lia isso na ficha enquanto o bloco de documentos, duas linhas
+    // acima, escondia até o nome do arquivo (D-139). Achado na revisão.
+    registrarAlteracao(
       c.db,
       {
-        ator: { tipo: 'USUARIO', userId: 'usr_a', nome: 'Ana (Alfa)' },
-        origem: { area: 'CENTRAL' },
+        ator: { tipo: 'USUARIO', userId: 'usr_f', nome: 'Caio (Flex)' },
+        origem: { area: 'PAINEL' },
         organizationId: 'org_a',
-        acao: 'lead.empresa.atualizada',
-        entidade: 'leads',
-        entidadeId: 'led_1',
-        campo: 'representante_cpf',
-        valorAnterior: null,
-        valorNovo: 'informado',
+        acao: ACAO_ANALISE.decidida,
+        entidade: 'documento_versoes',
+        entidadeId: 'dvs_1',
+        antes: { decisao: null, motivo: null, nota_interna: null },
+        depois: {
+          decisao: 'RECUSADO',
+          motivo: 'A procuração está revogada desde 2024.',
+          nota_interna: 'A sócia saiu da empresa; checar antes de ligar.',
+        },
+        campos: ['decisao', 'motivo', 'nota_interna'],
       },
       T0,
     );
 
-    const ficha = fichaDoCliente(c.db, ctxComPapel(c.db, 'SUPORTE'), 'org_a');
+    const ctxs = new Map(
+      ['SUPORTE', 'TECNICO', 'COMERCIAL'].map((p) => [p, ctxComPapel(c.db, p)]),
+    );
+    const texto = (papel: string) =>
+      JSON.stringify(fichaDoCliente(c.db, ctxs.get(papel)!, 'org_a'));
 
-    assert.equal(ficha?.atividades[0]?.valorNovo, 'informado');
-    assert.ok(!JSON.stringify(ficha).includes(CPF));
+    for (const papel of ['SUPORTE', 'TECNICO']) {
+      assert.ok(!texto(papel).includes('revogada desde 2024'), `motivo vazou para ${papel}`);
+      assert.ok(!texto(papel).includes('sócia saiu da empresa'), `nota vazou para ${papel}`);
+    }
+    // Quem pode abrir documento sensível continua vendo o texto.
+    assert.ok(texto('COMERCIAL').includes('revogada desde 2024'));
+
+    // E a linha não desaparece para quem não vê o valor: a atividade existiu.
+    const ficha = fichaDoCliente(c.db, ctxs.get('SUPORTE')!, 'org_a');
+    const decisao = ficha?.atividades.filter((a) => a.acao === ACAO_ANALISE.decidida) ?? [];
+    assert.equal(decisao.length, 3, 'uma linha por campo alterado, como a trilha grava');
+    assert.ok(decisao.every((a) => a.rotulo === 'Documento analisado'));
+
+    // A conferência é **por campo**, não por posição: as três linhas nascem no
+    // mesmo instante e o desempate é por id opaco, então a ordem entre elas é
+    // arbitrária. A primeira versão deste teste olhava `decisao[0]` e falhava
+    // em uma execução a cada três — defeito do teste, não do código, e achado
+    // justamente por rodar a suíte mais de uma vez.
+    // `decisao` não é texto sobre o conteúdo do arquivo: o estado aparece.
+    assert.equal(decisao.find((a) => a.campo === 'decisao')?.valorNovo, 'RECUSADO');
+    // `motivo` e `nota_interna` são: as duas linhas vêm sem valor e marcadas.
+    const restritas = decisao.filter((a) => a.valoresRestritos);
+    assert.equal(restritas.length, 2);
+    assert.ok(restritas.every((a) => a.campo === null && a.valorNovo === null));
+  });
+
+  test('valor de entidade de cadastro só sai com lead.ler', () => {
+    const c = cenarioDuasEmpresas();
+    comClientePromovido(c);
+    registrarEvento(
+      c.db,
+      {
+        ator: { tipo: 'USUARIO', userId: 'usr_f', nome: 'Caio (Flex)' },
+        origem: { area: 'PAINEL' },
+        organizationId: 'org_a',
+        acao: ACAO_FUNIL.etapaAlterada,
+        entidade: 'leads',
+        entidadeId: 'led_1',
+        campo: 'status',
+        valorAnterior: 'EM_ANALISE',
+        valorNovo: 'NEGOCIACAO',
+      },
+      T0,
+    );
+
+    const comLead = fichaDoCliente(c.db, ctxComPapel(c.db, 'COMERCIAL'), 'org_a');
+    const semLead = fichaDoCliente(c.db, ctxComPapel(c.db, 'SUPORTE'), 'org_a');
+
+    assert.equal(comLead?.atividades[0]?.valorNovo, 'NEGOCIACAO');
+    assert.equal(comLead?.atividades[0]?.rotulo, 'Etapa do funil alterada');
+    assert.equal(semLead?.atividades[0]?.valorNovo, null);
+    assert.equal(semLead?.atividades[0]?.valoresRestritos, true);
+    // O rótulo legível vem da constante do módulo de origem, não de string
+    // digitada: a primeira versão do mapa tinha dez chaves que não existiam.
+    assert.equal(semLead?.atividades[0]?.rotulo, 'Etapa do funil alterada');
   });
 
   test('o histórico de estado vem do mais recente para o mais antigo, com rótulos', () => {
@@ -575,15 +773,23 @@ describe('fichaDoCliente — permissão e isolamento', () => {
     comClientePromovido(c, 'org_b', 'led_2');
     comContato(c.db, 'org_b', 'oct_b', 'FINANCEIRO', 'Contato de Beta');
     comDocumento(c.db, 'org_b', 'doc_b', 'tpd_cartao_cnpj', { titulo: 'Dossie de Beta' });
+    // A atividade de Beta precisa de valor **nas colunas que a função lê**. A
+    // primeira versão deste teste só dava `entidadeId: 'led_2'`, e a consulta
+    // nem selecionava `entidade_id`: a asserção não podia falhar. Provado na
+    // revisão independente, que tirou o `WHERE organization_id = ?` e viu os
+    // 34 testes passando. Agora o valor é identificável.
     registrarEvento(
       c.db,
       {
-        ator: { tipo: 'SISTEMA' },
-        origem: { area: 'SISTEMA' },
+        ator: { tipo: 'USUARIO', userId: 'usr_b', nome: 'Bia (Beta)' },
+        origem: { area: 'CENTRAL' },
         organizationId: 'org_b',
-        acao: 'lead.enviado',
+        acao: ACAO_FUNIL.etapaAlterada,
         entidade: 'leads',
         entidadeId: 'led_2',
+        campo: 'razao_social',
+        valorAnterior: 'Beta Leilões Ltda',
+        valorNovo: 'Beta Leilões e Participações Ltda',
       },
       T0,
     );
@@ -596,6 +802,9 @@ describe('fichaDoCliente — permissão e isolamento', () => {
     assert.ok(!texto.includes('Contato de Beta'));
     assert.ok(!texto.includes('Dossie de Beta'));
     assert.ok(!texto.includes('usr_b'));
+    assert.ok(!texto.includes('Beta Leilões'), 'a trilha de Beta entrou na ficha de Alfa');
+    assert.ok(!texto.includes('Bia (Beta)'));
+    assert.deepEqual(ficha?.atividades, [], 'Alfa não tem atividade própria nesta massa');
   });
 
   test('cadastro de origem apontando para outra empresa não é lido', () => {

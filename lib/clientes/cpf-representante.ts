@@ -68,6 +68,20 @@ export const PERMISSAO_CPF = 'documento.sensivel.ler';
 export const ORIGENS_DA_REVELACAO = ['FICHA_CLIENTE', 'FICHA_INTERESSADO'] as const;
 export type OrigemDaRevelacao = (typeof ORIGENS_DA_REVELACAO)[number];
 
+/**
+ * A permissão de **leitura** da tela de onde a revelação sai.
+ *
+ * `documento.sensivel.ler` sozinho não bastava, e a revisão independente
+ * provou por que: tirando `cliente.ler` do papel Financeiro — ato que a seção
+ * 6.6 autoriza a Flex a fazer —, sobrava um perfil que não abre ficha nenhuma
+ * e extraía o CPF de qualquer empresa com o id da organização na mão. Quem não
+ * pode ver a tela não pode pedir o que a tela mostra.
+ */
+const PERMISSAO_DA_ORIGEM: Record<OrigemDaRevelacao, 'cliente.ler' | 'lead.ler'> = {
+  FICHA_CLIENTE: 'cliente.ler',
+  FICHA_INTERESSADO: 'lead.ler',
+};
+
 export type AlvoDoCpf =
   | { leadId: string; organizacao: string }
   /** A empresa; o cadastro de origem é resolvido por `lead_origem_id`. */
@@ -84,12 +98,18 @@ export type ResultadoCpf =
   | { ok: false; motivo: MotivoSemCpf };
 
 /**
- * Quem pode pedir a revelação. A tela usa isto para **não** desenhar o botão
- * de revelar a quem a função recusaria — e a recusa continua existindo, porque
- * tela é conveniência e a função é a barreira.
+ * Quem pode pedir a revelação, naquela tela. A tela usa isto para **não**
+ * desenhar o botão de revelar a quem a função recusaria — e a recusa continua
+ * existindo, porque tela é conveniência e a função é a barreira.
+ *
+ * A origem entra no cálculo porque ela decide a permissão de leitura exigida:
+ * sem isso, a tela do interessado desenharia o botão para quem tem
+ * `cliente.ler` e não tem `lead.ler`, e a ação recusaria depois do clique.
  */
-export function cpfRevelavelPor(ctx: Contexto): boolean {
-  return ctx.escopo === 'FLEX' && pode(ctx, PERMISSAO_CPF);
+export function cpfRevelavelPor(ctx: Contexto, de: OrigemDaRevelacao): boolean {
+  return (
+    ctx.escopo === 'FLEX' && pode(ctx, PERMISSAO_DA_ORIGEM[de]) && pode(ctx, PERMISSAO_CPF)
+  );
 }
 
 type LeadComCpf = {
@@ -102,10 +122,15 @@ type LeadComCpf = {
 /**
  * Revela o CPF do representante e registra a leitura.
  *
- * A organização chega sempre explícita e é conferida por `escopoDeDados`; o id
- * do cadastro, quando vem, é lido **dentro** daquela organização. Trocar o id
- * no formulário para o cadastro de outra empresa não encontra linha: o
- * repositório impõe `organization_id = ?` em toda consulta.
+ * A organização chega sempre explícita, e o id do cadastro, quando vem, é lido
+ * **dentro** dela. Quem impõe o isolamento é o repositório, que acrescenta
+ * `organization_id = ?` e `excluido_em IS NULL` a toda consulta — trocar o id
+ * no formulário para o cadastro de outra empresa não encontra linha.
+ * `escopoDeDados` tem outro papel: para sessão de cliente ele levanta em
+ * acesso cruzado, e para sessão da Flex ele só recusa organização vazia,
+ * porque a equipe atravessa por dever de ofício. Dar a ele o crédito do
+ * isolamento, como a primeira versão deste comentário dava, é apontar a guarda
+ * errada (observação da revisão independente).
  */
 export function revelarCpfDoRepresentante(
   db: Banco,
@@ -116,6 +141,9 @@ export function revelarCpfDoRepresentante(
   // Escopo antes da permissão só por clareza da mensagem de erro: `pode` já
   // recusaria sessão de Central, porque a permissão é de área PAINEL.
   exigirEscopo(ctx, 'FLEX');
+  // Duas permissões, nesta ordem: a de ver a tela e a de ver o número. A
+  // segunda sem a primeira era o furo que a revisão achou.
+  exigirPermissao(ctx, PERMISSAO_DA_ORIGEM[contexto.de]);
   exigirPermissao(ctx, PERMISSAO_CPF);
 
   const organizacao = escopoDeDados(ctx, alvo.organizacao);

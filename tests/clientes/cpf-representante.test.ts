@@ -183,7 +183,7 @@ describe('quem pode revelar', () => {
 
     for (const papel of ['SUPORTE', 'TECNICO']) {
       const ctx = ctxComPapel(c.db, papel);
-      assert.equal(cpfRevelavelPor(ctx), false, `${papel} não devia revelar`);
+      assert.equal(cpfRevelavelPor(ctx, 'FICHA_CLIENTE'), false, `${papel} não devia revelar`);
       assert.throws(
         () => revelarCpfDoRepresentante(c.db, ctx, { organizacao: 'org_a' }, CONTEXTO),
         PermissaoNegadaError,
@@ -199,12 +199,70 @@ describe('quem pode revelar', () => {
 
     for (const papel of ['ADMIN_MASTER', 'COMERCIAL', 'FINANCEIRO']) {
       const ctx = ctxComPapel(c.db, papel);
-      assert.equal(cpfRevelavelPor(ctx), true, `${papel} devia revelar`);
+      assert.equal(cpfRevelavelPor(ctx, 'FICHA_CLIENTE'), true, `${papel} devia revelar`);
       const r = revelarCpfDoRepresentante(c.db, ctx, { organizacao: 'org_a' }, CONTEXTO);
       assert.equal(r.ok, true, `${papel} foi recusado`);
     }
     // Uma linha de trilha por leitura: três papéis, três leituras.
     assert.equal(trilhaDeCpf(c.db).length, 3);
+  });
+
+  test('quem não pode abrir a tela não revela o CPF dela', () => {
+    const c = cenarioDuasEmpresas();
+    comCadastroPromovido(c);
+
+    // A seção 6.6 deixa a Flex editar perfis, e tirar `cliente.ler` do
+    // Financeiro é edição plausível. Sem a conferência da permissão de
+    // leitura, sobrava um perfil que não abre ficha nenhuma e extraía o CPF de
+    // qualquer empresa com o id da organização na mão. Achado na revisão
+    // independente — e o comportamento tem de estar certo **antes** de o
+    // perfil existir, que é o critério já usado na tela de documentos.
+    c.db.run(
+      "DELETE FROM role_permissions WHERE role_id = 'rol_financeiro' AND permission_id = 'per_cliente_ler'",
+    );
+    const ctx = ctxComPapel(c.db, 'FINANCEIRO');
+
+    assert.equal(cpfRevelavelPor(ctx, 'FICHA_CLIENTE'), false);
+    assert.throws(
+      () => revelarCpfDoRepresentante(c.db, ctx, { organizacao: 'org_a' }, CONTEXTO),
+      PermissaoNegadaError,
+    );
+    assert.equal(trilhaDeCpf(c.db).length, 0);
+  });
+
+  test('na ficha do interessado a permissão de leitura é lead.ler', () => {
+    const c = cenarioDuasEmpresas();
+    comCadastroPromovido(c);
+
+    // Financeiro tem `cliente.ler` e `documento.sensivel.ler`, e **não** tem
+    // `lead.ler`: ele revela pela ficha do cliente e não pela do interessado.
+    const ctx = ctxComPapel(c.db, 'FINANCEIRO');
+
+    assert.equal(cpfRevelavelPor(ctx, 'FICHA_CLIENTE'), true);
+    assert.equal(cpfRevelavelPor(ctx, 'FICHA_INTERESSADO'), false);
+    assert.throws(
+      () =>
+        revelarCpfDoRepresentante(
+          c.db,
+          ctx,
+          { leadId: 'led_1', organizacao: 'org_a' },
+          { ...CONTEXTO, de: 'FICHA_INTERESSADO' },
+        ),
+      PermissaoNegadaError,
+    );
+    assert.equal(trilhaDeCpf(c.db).length, 0);
+
+    // Comercial tem as duas, e a origem vai para a trilha.
+    const comercial = ctxComPapel(c.db, 'COMERCIAL');
+    const r = revelarCpfDoRepresentante(
+      c.db,
+      comercial,
+      { leadId: 'led_1', organizacao: 'org_a' },
+      { ...CONTEXTO, de: 'FICHA_INTERESSADO' },
+    );
+    assert.equal(r.ok, true);
+    const detalhe = JSON.parse(String(trilhaDeCpf(c.db)[0]?.detalhe)) as Record<string, unknown>;
+    assert.equal(detalhe.de, 'FICHA_INTERESSADO');
   });
 
   test('sessão de cliente não alcança o CPF nem do próprio cadastro', () => {

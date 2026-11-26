@@ -72,6 +72,22 @@ import { eStatusLead, rotuloInterno as rotuloInternoLead, type StatusLead } from
 import { statusDoDocumento, decisaoDoBanco, type StatusDocumento } from '../dominio/documentos.ts';
 import { cpfMascarado, formatarCnpj } from '../dominio/documentos-br.ts';
 import { cpfRevelavelPor } from './cpf-representante.ts';
+import { ACAO_CLIENTE } from './gestao-cliente.ts';
+import { ACAO_CPF_REPRESENTANTE } from './cpf-representante.ts';
+import { ACAO_CADASTRO } from '../cadastro/conta-representante.ts';
+import { ACAO_CONFIRMACAO } from '../cadastro/confirmacao-email.ts';
+import { ACAO_EMPRESA } from '../cadastro/dados-empresa.ts';
+import { ACAO_QUESTIONARIO } from '../cadastro/questionario.ts';
+import { ACAO_ENVIO } from '../cadastro/envio.ts';
+import { ACAO_COMPLEMENTACAO } from '../cadastro/complementacao.ts';
+import { ACAO_SITUACAO } from '../cadastro/situacao-cnpj.ts';
+import { ACAO_CRM } from '../crm/gestao-lead.ts';
+import { ACAO_FUNIL } from '../crm/funil.ts';
+import { ACAO_INTERACAO } from '../crm/interacoes.ts';
+import { ACAO_DOCUMENTO } from '../documentos/upload.ts';
+import { ACAO_ANALISE } from '../documentos/analise.ts';
+import { ACAO_ACESSO_AUDITORIA } from '../documentos/acesso.ts';
+import { ACAO as ACAO_AUTENTICACAO } from '../auditoria.ts';
 
 /** Porteiro único da leitura de cliente feita pelo backoffice. */
 export function exigirAcessoDeClientes(ctx: Contexto): void {
@@ -144,9 +160,17 @@ export type AtividadeDaFicha = {
   acao: string;
   rotulo: string;
   entidade: string;
+  entidadeId: string | null;
+  /**
+   * O que mudou, e de que para quê. Nulos quando o perfil não pode ver o
+   * valor daquela entidade — e aí `valoresRestritos` é `true`, para a tela
+   * dizer "alteração registrada, detalhe restrito ao seu perfil" em vez de
+   * mostrar um vazio que parece defeito.
+   */
   campo: string | null;
   valorAnterior: string | null;
   valorNovo: string | null;
+  valoresRestritos: boolean;
   autor: string;
   autorTipo: string;
   origemArea: string;
@@ -267,32 +291,63 @@ export function tipoContatoClienteRotulo(valor: string): string {
 /**
  * Rótulo das ações que a ficha já é capaz de mostrar.
  *
- * Ação fora do mapa aparece com a própria chave (`lead.status.mudou`), e isso
- * é melhor que esconder a linha: a trilha é append-only e cresce com cada
- * fase, então uma ficha que só mostrasse o que este mapa conhece esconderia
- * atividade real. A chave crua é feia e verdadeira.
+ * **As chaves vêm das constantes de cada módulo, nunca digitadas aqui.** A
+ * primeira versão deste mapa tinha vinte chaves escritas à mão e **dez não
+ * existiam** — `lead.status.mudou` em vez de `lead.etapa.alterada`,
+ * `documento.analisado` em vez de `documento.analise.decidida`,
+ * `pendencia.aberta` em vez de `cadastro.complementacao.solicitada`. O efeito
+ * era pior que a falta do rótulo: a ficha prometia texto legível e entregava
+ * chave de banco justamente nas atividades mais frequentes. Achado na revisão
+ * independente. Com a constante importada, o renome da ação quebra a
+ * compilação em vez de apagar o rótulo em silêncio.
+ *
+ * Ação fora do mapa aparece com a própria chave, e isso continua certo: a
+ * trilha é append-only e cresce com cada fase, então uma ficha que só
+ * mostrasse o que este mapa conhece esconderia atividade real. A chave crua é
+ * feia e verdadeira.
  */
 const ROTULO_ACAO: Record<string, string> = {
-  'cliente.promovido': 'Empresa promovida a cliente',
-  'cliente.status.alterado': 'Estado do cliente alterado',
-  'cliente.ficha.atualizada': 'Ficha cadastral atualizada',
-  'cliente.cpf_representante.revelado': 'CPF do representante consultado',
-  'lead.criado': 'Cadastro iniciado',
-  'lead.enviado': 'Cadastro enviado',
-  'lead.status.mudou': 'Etapa do cadastro alterada',
-  'lead.classificado': 'Interessado classificado',
-  'lead.atribuido': 'Responsável comercial definido',
-  'lead.liberado': 'Responsável comercial liberado',
-  'lead.origem.registrada': 'Origem e campanha registradas',
-  'lead.previsao.definida': 'Previsão de fechamento definida',
-  'lead.empresa.atualizada': 'Dados da empresa atualizados',
-  'documento.enviado': 'Documento enviado',
-  'documento.analisado': 'Documento analisado',
-  'documento.baixado': 'Documento aberto',
-  'pendencia.aberta': 'Complementação solicitada',
-  'pendencia.resolvida': 'Complementação resolvida',
-  'login.sucesso': 'Entrada na plataforma',
-  'senha.alterada': 'Senha alterada',
+  [ACAO_CLIENTE.promovido]: 'Empresa promovida a cliente',
+  [ACAO_CLIENTE.statusAlterado]: 'Estado do cliente alterado',
+  [ACAO_CLIENTE.fichaAtualizada]: 'Ficha cadastral atualizada',
+  [ACAO_CPF_REPRESENTANTE]: 'CPF do representante consultado',
+
+  [ACAO_CADASTRO.contaCriada]: 'Conta do representante criada',
+  [ACAO_CADASTRO.leadAberto]: 'Cadastro iniciado',
+  [ACAO_CADASTRO.consentimento]: 'Consentimento do aviso de privacidade registrado',
+  [ACAO_CONFIRMACAO.confirmado]: 'E-mail do representante confirmado',
+  [ACAO_EMPRESA.salvo]: 'Dados da empresa salvos',
+  [ACAO_EMPRESA.contatoSalvo]: 'Contato do cadastro salvo',
+  [ACAO_EMPRESA.contatoRemovido]: 'Contato do cadastro removido',
+  [ACAO_QUESTIONARIO.salvo]: 'Questionário de dimensionamento salvo',
+  [ACAO_SITUACAO]: 'Situação cadastral do CNPJ consultada',
+  [ACAO_ENVIO.enviado]: 'Cadastro enviado para análise',
+
+  [ACAO_CRM.classificado]: 'Interessado classificado',
+  [ACAO_CRM.atribuido]: 'Responsável comercial definido',
+  [ACAO_CRM.liberado]: 'Responsável comercial liberado',
+  [ACAO_CRM.origemRegistrada]: 'Origem e campanha registradas',
+  [ACAO_FUNIL.etapaAlterada]: 'Etapa do funil alterada',
+  [ACAO_FUNIL.previsaoAlterada]: 'Previsão de fechamento alterada',
+  [ACAO_INTERACAO.registrada]: 'Interação registrada',
+  [ACAO_INTERACAO.tarefaAlterada]: 'Tarefa alterada',
+  [ACAO_INTERACAO.excluida]: 'Interação excluída',
+
+  [ACAO_DOCUMENTO.enviado]: 'Documento enviado',
+  [ACAO_ANALISE.decidida]: 'Documento analisado',
+  [ACAO_ANALISE.pendenciaDispensada]: 'Pendência de documento dispensada',
+  [ACAO_ACESSO_AUDITORIA.visualizado]: 'Documento visualizado',
+  [ACAO_ACESSO_AUDITORIA.baixado]: 'Documento baixado',
+  [ACAO_COMPLEMENTACAO.solicitada]: 'Complementação solicitada',
+  [ACAO_COMPLEMENTACAO.respondida]: 'Complementação respondida',
+  [ACAO_COMPLEMENTACAO.resolvida]: 'Complementação resolvida',
+  [ACAO_COMPLEMENTACAO.cancelada]: 'Complementação cancelada',
+  [ACAO_COMPLEMENTACAO.statusLead]: 'Etapa do cadastro ajustada pela complementação',
+
+  [ACAO_AUTENTICACAO.loginSucesso]: 'Entrada na plataforma',
+  [ACAO_AUTENTICACAO.senhaAlterada]: 'Senha alterada',
+  [ACAO_AUTENTICACAO.senhaResetConcluido]: 'Senha redefinida',
+  [ACAO_AUTENTICACAO.permissaoAlterada]: 'Permissão alterada',
 };
 
 export function rotuloDaAcao(acao: string): string {
@@ -470,17 +525,35 @@ export function fichaDoCliente(
     observacaoInterna: org.observacao_interna,
 
     representante: representanteDaFicha(db, ctx, org),
-    cadastroDeOrigem: cadastroDeOrigem(db, org.lead_origem_id, org.id),
+    cadastroDeOrigem: cadastroDeOrigem(db, ctx, org.lead_origem_id, org.id),
 
     contatos: contatosDoCliente(db, org.id),
     usuarios: usuariosVinculados(db, ctx, org.id),
     documentos: documentosDaFicha(db, ctx, org.id),
 
     historicoStatus: historicoDeStatusDaFicha(db, org.id),
-    ...atividadesDaFicha(db, org.id, opcoes?.limiteAtividades ?? LIMITE_ATIVIDADES),
+    ...atividadesDaFicha(db, ctx, org.id, opcoes?.limiteAtividades ?? LIMITE_ATIVIDADES),
 
     secoesFuturas: SECOES_FUTURAS.map((s) => ({ ...s })),
   };
+}
+
+/**
+ * O que a ficha pode contar sobre o **cadastro** que originou a empresa.
+ *
+ * `cliente.ler` abre a ficha do cliente; o dado do cadastro é guardado por
+ * `lead.ler` em todo o resto do projeto (`exigirAcessoDeBackoffice`). E os
+ * papéis semeados separam as duas: Suporte, Técnico e Financeiro têm
+ * `cliente.ler` e **não** têm `lead.ler`.
+ *
+ * Sem esta conferência, `/admin/clientes/<id>` era a porta lateral para a
+ * ficha do interessado: protocolo, etapa do cadastro, CPF mascarado e a
+ * trilha inteira do lead chegavam a quem `fichaDoInteressado` recusa. Achado
+ * na revisão independente, com a empresa nunca promovida como cenário — ali a
+ * ficha do cliente é, na prática, a ficha de um interessado.
+ */
+function podeVerCadastro(ctx: Contexto): boolean {
+  return pode(ctx, 'lead.ler');
 }
 
 /**
@@ -489,23 +562,28 @@ export function fichaDoCliente(
  * O número mora em `leads.representante_cpf` e não foi copiado para a ficha
  * (decisão 2 de `011_clientes.sql`): duplicar dado pessoal dobra a superfície
  * de exposição. Nome, cargo e poderes vêm da ficha, que é o que a equipe
- * corrige; o CPF vem do cadastro, que é o que a empresa declarou.
+ * corrige; o CPF vem do cadastro, que é o que a empresa declarou — e por isso
+ * ele, junto da conta da Central, depende de `lead.ler`.
  */
 function representanteDaFicha(
   db: Banco,
   ctx: Contexto,
   org: OrganizacaoBruta,
 ): RepresentanteDaFicha {
-  const lead = org.lead_origem_id
-    ? db.one<{
-        representante_cpf: string | null;
-        representante_user_id: string | null;
-      }>(
-        `SELECT representante_cpf, representante_user_id
-           FROM leads WHERE id = ? AND organization_id = ?`,
-        [org.lead_origem_id, org.id],
-      )
-    : null;
+  const lead =
+    org.lead_origem_id && podeVerCadastro(ctx)
+      ? db.one<{
+          representante_cpf: string | null;
+          representante_user_id: string | null;
+        }>(
+          // `excluido_em IS NULL` junto da organização: sem ele a ficha
+          // anunciava CPF registrado num cadastro que ela mesma dizia não
+          // existir, e o botão de revelar caía em laço. Achado na revisão.
+          `SELECT representante_cpf, representante_user_id
+           FROM leads WHERE id = ? AND organization_id = ? AND excluido_em IS NULL`,
+          [org.lead_origem_id, org.id],
+        )
+      : null;
 
   const contaBruta = lead?.representante_user_id
     ? db.one<{ nome: string; email: string }>(
@@ -514,12 +592,16 @@ function representanteDaFicha(
       )
     : null;
 
+  const temCpf = Boolean(lead?.representante_cpf);
   return {
     nome: org.representante_nome,
     cargo: org.representante_cargo,
     poderes: org.representante_poderes,
     cpfMascarado: lead?.representante_cpf ? cpfMascarado(lead.representante_cpf) : null,
-    cpfRevelavel: cpfRevelavelPor(ctx),
+    // Permissão **e** existência: botão de revelar onde não há número é
+    // promessa que a ação não cumpre, e a mensagem que ela devolve ("o
+    // cadastro não informou o CPF") seria lida como defeito da tela.
+    cpfRevelavel: temCpf && cpfRevelavelPor(ctx, 'FICHA_CLIENTE'),
     // Cópia campo a campo: linha de `node:sqlite` tem protótipo `null` e o
     // React a recusa na fronteira servidor/cliente.
     conta: contaBruta ? { nome: contaBruta.nome, email: contaBruta.email } : null,
@@ -528,10 +610,11 @@ function representanteDaFicha(
 
 function cadastroDeOrigem(
   db: Banco,
+  ctx: Contexto,
   leadId: string | null,
   organizacaoId: string,
 ): CadastroDeOrigem | null {
-  if (!leadId) return null;
+  if (!leadId || !podeVerCadastro(ctx)) return null;
   const lead = db.one<{
     id: string;
     protocolo: string | null;
@@ -579,7 +662,8 @@ function contatosDoCliente(db: Banco, organizacaoId: string): ContatoDoCliente[]
                  WHEN 'TECNICO' THEN 4
                  ELSE 5
                END,
-               nome COLLATE NOCASE ASC`,
+               nome COLLATE NOCASE ASC,
+               id ASC`,
     [organizacaoId],
   );
   return linhas.map((c) => ({
@@ -707,12 +791,16 @@ function documentosDaFicha(
     `SELECT d.id, d.lead_id, d.titulo,
             t.chave AS tipo_chave, t.nome AS tipo_nome, t.sensivel, t.ordem,
             v.id AS versao_id, v.nome_original, v.decisao, v.decidido_em, v.enviado_em,
-            (SELECT COUNT(*) FROM documento_versoes WHERE documento_id = d.id) AS versoes
+            (SELECT COUNT(*) FROM documento_versoes
+              WHERE documento_id = d.id AND organization_id = d.organization_id) AS versoes
        FROM documentos d
        JOIN tipos_documento t ON t.id = d.tipo_documento_id
-       LEFT JOIN documento_versoes v ON v.documento_id = d.id AND v.atual = 1
+       LEFT JOIN documento_versoes v
+              ON v.documento_id = d.id
+             AND v.organization_id = d.organization_id
+             AND v.atual = 1
       WHERE d.organization_id = ? AND d.excluido_em IS NULL
-      ORDER BY t.ordem, t.nome, d.criado_em`,
+      ORDER BY t.ordem, t.nome, d.criado_em, d.id`,
     [organizacaoId],
   );
 
@@ -764,21 +852,54 @@ function historicoDeStatusDaFicha(db: Banco, organizacaoId: string): TransicaoDe
       ORDER BY ocorrido_em DESC, id DESC`,
     [organizacaoId],
   );
-  return linhas
-    .filter((l) => eStatusCliente(l.de) && eStatusCliente(l.para))
-    .map((l) => ({
+  // Levanta, e não filtra. A primeira versão descartava a transição ilegível
+  // em silêncio, enquanto `fichaDoCliente` levanta no mesmo caso — dois
+  // critérios para o mesmo dado torto (observação da revisão). Histórico com
+  // uma linha a menos mente por omissão sobre a cronologia, que é exatamente
+  // o que este bloco existe para contar.
+  return linhas.map((l) => {
+    if (!eStatusCliente(l.de) || !eStatusCliente(l.para)) {
+      throw new Error(
+        `Transição de estado desconhecida no banco: ${String(l.de)} → ${String(l.para)}`,
+      );
+    }
+    return {
       id: l.id,
-      de: l.de as StatusCliente,
-      para: l.para as StatusCliente,
-      rotuloDe: rotuloInternoCliente(l.de as StatusCliente),
-      rotuloPara: rotuloInternoCliente(l.para as StatusCliente),
+      de: l.de,
+      para: l.para,
+      rotuloDe: rotuloInternoCliente(l.de),
+      rotuloPara: rotuloInternoCliente(l.para),
       motivo: l.motivo,
       notaInterna: l.nota_interna,
       autor: l.ator_nome ?? 'Sistema',
       origemArea: l.origem_area,
       ocorridoEm: l.ocorrido_em,
-    }));
+    };
+  });
 }
+
+/**
+ * Entidades da trilha que são dado do **cadastro**, e não da empresa.
+ *
+ * Linha com uma destas entidades só traz valor para quem tem `lead.ler`, pelo
+ * mesmo motivo de `podeVerCadastro`. A linha continua aparecendo — "cadastro
+ * enviado para análise" é atividade legítima da empresa —, o que sai é o par
+ * de valores.
+ */
+const ENTIDADES_DO_CADASTRO = new Set([
+  'leads',
+  'lead_contatos',
+  'lead_origens',
+  'lead_atribuicoes',
+  'lead_interacoes',
+  'lead_pendencias',
+  'lead_respostas_questionario',
+  'cadastro_rascunhos',
+  'consentimentos',
+]);
+
+/** Entidades da trilha que são dado de documento. */
+const ENTIDADES_DE_DOCUMENTO = new Set(['documentos', 'documento_versoes']);
 
 /**
  * Histórico de atividades e alterações da empresa (seção 6.3, último item).
@@ -788,20 +909,37 @@ function historicoDeStatusDaFicha(db: Banco, organizacaoId: string): TransicaoDe
  * a resposta inclui documento enviado, etapa movida, estado alterado e login
  * da conta dela.
  *
- * **O que esta lista não pode conter é dado sensível**, porque `cliente.ler`
- * é de todos os cinco papéis da Flex e `auditoria.ler` só do administrador
- * master. Hoje o único valor sensível que poderia aparecer num par
- * anterior/novo é o CPF, e `dados-empresa.ts` já grava `'informado'` em vez do
- * número. O teste `cpf nunca aparece na lista de atividades` guarda essa
- * invariante: se um dia alguém auditar o CPF por valor, o teste falha aqui, no
- * lugar em que o vazamento apareceria.
+ * ---------------------------------------------------------------------------
+ * O par de valores é recortado por permissão, a linha não
+ * ---------------------------------------------------------------------------
+ * `cliente.ler` é dos cinco papéis da Flex; `lead.ler`, `documento.ler` e
+ * `documento.sensivel.ler` não são. E a trilha guarda texto de verdade no par
+ * antes/depois: `analise.ts` grava `motivo` e `nota_interna` da decisão sobre
+ * um documento, e `complementacao.ts` grava a `descricao` do pedido.
+ *
+ * A primeira versão desta função não tinha recorte nenhum, com a justificativa
+ * escrita de que "o único valor sensível possível é o CPF, e `dados-empresa`
+ * já grava 'informado'". **A justificativa era falsa**, e a revisão
+ * independente provou com o fluxo real: um Suporte lia, na lista de
+ * atividades, a nota interna da recusa de uma procuração — enquanto o bloco de
+ * documentos, duas linhas acima, cumpria D-139 e escondia até o nome do
+ * arquivo. A lição é a de sempre neste projeto: afirmação sobre o que o
+ * sistema inteiro grava precisa de varredura, não de memória.
+ *
+ * Então: quem não tem a permissão vê **que** algo mudou, quando e por quem, e
+ * não vê o quê. Esconder a linha seria pior — a atividade existiu.
  */
 function atividadesDaFicha(
   db: Banco,
+  ctx: Contexto,
   organizacaoId: string,
   limite: number,
 ): { atividades: AtividadeDaFicha[]; atividadesCortadas: boolean } {
   const teto = Math.min(Math.max(Math.trunc(limite), 1), 200);
+  const verCadastro = podeVerCadastro(ctx);
+  const verDocumento = pode(ctx, 'documento.ler');
+  const verSensivel = pode(ctx, 'documento.sensivel.ler');
+
   // Um a mais que o pedido: é como se sabe que há mais sem contar a tabela
   // inteira. Mesmo truque do histórico de interações (D-113).
   const linhas = db.query<{
@@ -809,6 +947,7 @@ function atividadesDaFicha(
     ocorrido_em: string;
     acao: string;
     entidade: string;
+    entidade_id: string | null;
     campo: string | null;
     valor_anterior: string | null;
     valor_novo: string | null;
@@ -817,7 +956,8 @@ function atividadesDaFicha(
     ator_tipo: string;
     origem_area: string;
   }>(
-    `SELECT id, ocorrido_em, acao, entidade, campo, valor_anterior, valor_novo,
+    `SELECT id, ocorrido_em, acao, entidade, entidade_id, campo,
+            valor_anterior, valor_novo,
             ator_nome, ator_email, ator_tipo, origem_area
        FROM audit_log
       WHERE organization_id = ?
@@ -828,19 +968,44 @@ function atividadesDaFicha(
 
   const cortadas = linhas.length > teto;
   return {
-    atividades: linhas.slice(0, teto).map((l) => ({
-      id: l.id,
-      ocorridoEm: l.ocorrido_em,
-      acao: l.acao,
-      rotulo: rotuloDaAcao(l.acao),
-      entidade: l.entidade,
-      campo: l.campo,
-      valorAnterior: l.valor_anterior,
-      valorNovo: l.valor_novo,
-      autor: l.ator_nome ?? l.ator_email ?? (l.ator_tipo === 'SISTEMA' ? 'Sistema' : 'Anônimo'),
-      autorTipo: l.ator_tipo,
-      origemArea: l.origem_area,
-    })),
+    atividades: linhas.slice(0, teto).map((l) => {
+      const deDocumento = ENTIDADES_DE_DOCUMENTO.has(l.entidade);
+      const mostrarValores =
+        (!ENTIDADES_DO_CADASTRO.has(l.entidade) || verCadastro) &&
+        (!deDocumento || verDocumento) &&
+        // `motivo` e `nota_interna` de documento são o texto que a equipe
+        // escreveu sobre o conteúdo do arquivo: mesma sensibilidade do nome do
+        // arquivo em D-139, mesma permissão.
+        (!deDocumento || !ehCampoSensivelDeDocumento(l.campo) || verSensivel);
+      return {
+        id: l.id,
+        ocorridoEm: l.ocorrido_em,
+        acao: l.acao,
+        rotulo: rotuloDaAcao(l.acao),
+        entidade: l.entidade,
+        entidadeId: l.entidade_id,
+        campo: mostrarValores ? l.campo : null,
+        valorAnterior: mostrarValores ? l.valor_anterior : null,
+        valorNovo: mostrarValores ? l.valor_novo : null,
+        /** O par de valores existe e foi omitido por permissão. */
+        valoresRestritos: !mostrarValores && l.campo !== null,
+        autor: l.ator_nome ?? l.ator_email ?? (l.ator_tipo === 'SISTEMA' ? 'Sistema' : 'Anônimo'),
+        autorTipo: l.ator_tipo,
+        origemArea: l.origem_area,
+      };
+    }),
     atividadesCortadas: cortadas,
   };
+}
+
+/**
+ * Campos de documento cujo valor conta o conteúdo do arquivo.
+ *
+ * Lista curta e explícita: `motivo` é o que a equipe respondeu ao interessado,
+ * `nota_interna` é o que ela escreveu para si. Os dois citam o que está no
+ * documento — foi assim que a revisão achou "o CPF do outorgante está
+ * ilegível" e "a sócia saiu da empresa" chegando a quem não abre o arquivo.
+ */
+function ehCampoSensivelDeDocumento(campo: string | null): boolean {
+  return campo === 'motivo' || campo === 'nota_interna' || campo === 'titulo';
 }
