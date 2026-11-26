@@ -43,16 +43,29 @@ const AGORA = T0.toISOString();
 const CTX_TRILHA = { ator: ATOR_SISTEMA, origem: ORIGEM_SISTEMA, agora: T0 };
 const CPF = '52998224725';
 
+/**
+ * Lead do cenário.
+ *
+ * `representante_user_id` entra sempre, porque o cadastro público grava essa
+ * coluna em **todo** lead que ele cria (`lib/cadastro/conta-representante.ts`).
+ * Sem ela, a massa exercitava um caminho que não existe na prática — e foi
+ * assim que `representanteConta` escapou da cópia para objeto plano e só
+ * apareceu na revisão.
+ */
 function inserirLead(db: Banco, id: string, org: string): string {
+  // Usuário cliente dono do cadastro. `cenarioDuasEmpresas` já cria `usr_a`
+  // (Alfa) e `usr_b` (Beta); o lead aponta para o da sua organização.
+  const representante = org === 'org_b' ? 'usr_b' : 'usr_a';
   db.run(
     `INSERT INTO leads
        (id, organization_id, protocolo, status, status_em, enviado_em,
+        representante_user_id,
         razao_social, nome_fantasia, cnpj, inscricao_estadual,
         cep, logradouro, numero, complemento, bairro, cidade, uf,
         site, email_geral, telefone_geral,
         representante_nome, representante_cpf, representante_cargo,
         criado_em, atualizado_em)
-     VALUES (?, ?, ?, 'EM_ANALISE', ?, ?, ?, ?, ?, ?,
+     VALUES (?, ?, ?, 'EM_ANALISE', ?, ?, ?, ?, ?, ?, ?,
              '80010000', 'Rua das Flores', '120', 'Sala 4', 'Centro', 'Curitiba', 'PR',
              'https://exemplo.test', 'contato@exemplo.test', '41999998888',
              'Marina Duarte', ?, 'Sócia-administradora', ?, ?)`,
@@ -62,6 +75,7 @@ function inserirLead(db: Banco, id: string, org: string): string {
       `FX-${id}`,
       AGORA,
       AGORA,
+      representante,
       `Empresa ${id} Leilões Ltda`,
       `Fantasia ${id}`,
       '11222333000181',
@@ -403,6 +417,11 @@ describe('a ficha sai em objeto plano', () => {
     assert.deepEqual(naoPlanos(ficha.responsavel, 'responsavel'), []);
     assert.deepEqual(naoPlanos(ficha.historicoResponsaveis, 'historico'), []);
     assert.deepEqual(naoPlanos(ficha.origem, 'origem'), []);
+    // A conta do representante existe neste cenário: é o campo que escapou da
+    // cópia na primeira versão, e sem esta asserção o caso passaria com ele
+    // nulo.
+    assert.ok(ficha.representanteConta, 'o cenário precisa de conta de representante');
+    assert.deepEqual(naoPlanos(ficha.representanteConta, 'representanteConta'), []);
   });
 
   test('a lista de responsáveis possíveis também, porque alimenta o seletor', () => {

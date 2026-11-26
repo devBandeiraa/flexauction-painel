@@ -405,28 +405,27 @@ function ControleOrigem({
               >
                 {utmAberto ? 'Esconder parâmetros UTM' : 'Preencher parâmetros UTM'}
               </button>
-              {utmAberto ? (
-                <div id="campos-utm" className="mt-3 grid gap-3">
-                  {utms.map((u) => (
-                    <Campo
-                      key={u.campo}
-                      id={u.campo}
-                      name={u.campo}
-                      rotulo={u.rotulo}
-                      defaultValue={u.valor}
-                      maxLength={LIMITE_UTM}
-                      erro={estado.campos?.[u.campo] ?? null}
-                    />
-                  ))}
-                </div>
-              ) : (
-                // Fechado, os valores continuam no formulário: sem isto,
-                // salvar com o bloco recolhido apagaria os UTM que o cadastro
-                // público gravou.
-                utms.map((u) => (
-                  <input key={u.campo} type="hidden" name={u.campo} value={u.valor} />
-                ))
-              )}
+              {/* Escondido por `hidden`, e não desmontado. Os campos continuam
+                  no formulário nos dois estados, o que resolve as duas coisas
+                  de uma vez: recolher não apaga os UTM que o cadastro público
+                  gravou, e não descarta o que a pessoa acabou de digitar.
+                  Trocar os campos por `<input type="hidden">` com o valor do
+                  servidor fazia exatamente isso — abrir, editar, recolher,
+                  salvar, e a edição sumia em silêncio. `hidden` também tira o
+                  bloco da árvore de acessibilidade enquanto está fechado. */}
+              <div id="campos-utm" className="mt-3 grid gap-3" hidden={!utmAberto}>
+                {utms.map((u) => (
+                  <Campo
+                    key={u.campo}
+                    id={u.campo}
+                    name={u.campo}
+                    rotulo={u.rotulo}
+                    defaultValue={u.valor}
+                    maxLength={LIMITE_UTM}
+                    erro={estado.campos?.[u.campo] ?? null}
+                  />
+                ))}
+              </div>
             </div>
           </fieldset>
 

@@ -239,12 +239,16 @@ export function fichaDoInteressado(
   );
   if (!lead) return null;
 
-  const conta = lead.representante_user_id
+  const contaBruta = lead.representante_user_id
     ? db.one<{ nome: string; email: string }>(
         'SELECT nome, email FROM users WHERE id = ? AND excluido_em IS NULL',
         [lead.representante_user_id],
       ) ?? null
     : null;
+  // Cópia, como todo o resto: esta linha escapou da regra na primeira versão e
+  // só não quebrou a tela porque a massa de teste não tinha
+  // `representante_user_id` — que o cadastro público grava em todo lead.
+  const conta = contaBruta ? { nome: contaBruta.nome, email: contaBruta.email } : null;
 
   const contatos = db.query<{
     id: string;

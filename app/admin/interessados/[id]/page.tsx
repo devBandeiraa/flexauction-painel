@@ -87,11 +87,14 @@ export default function FichaInteressadoPage({
   if (!ficha) notFound();
 
   const voltarPara = urlDoFiltro(filtroDaUrl(searchParams ?? {}), FILA);
-  const responsaveis = responsaveisPossiveis(db, ctx);
   const permissoes = {
     editar: pode(ctx, 'lead.editar'),
     atribuir: pode(ctx, 'lead.atribuir'),
   };
+  // A lista de quem pode receber interessado só é consultada e enviada quando
+  // o seletor vai existir. Sem a permissão, o controle fecha e a lista de
+  // nomes e ids da equipe iria no payload sem ninguém usar.
+  const responsaveis = permissoes.atribuir ? responsaveisPossiveis(db, ctx) : [];
 
   return (
     <MolduraPainel {...moldura}>

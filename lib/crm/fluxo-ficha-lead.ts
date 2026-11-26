@@ -35,7 +35,7 @@ import {
   type MotivoFalhaCrm,
   type ResultadoCrm,
 } from './gestao-lead.ts';
-import { eClassificacaoLead, eCanalOrigem } from '../dominio/crm.ts';
+import { eClassificacaoLead, eCanalOrigem, LIMITE_MOTIVO } from '../dominio/crm.ts';
 import {
   CAMPO,
   SEM_CLASSIFICACAO,
@@ -68,7 +68,9 @@ const MENSAGEM_CAMPO: Partial<Record<MotivoFalhaCrm, string>> = {
     'Esta pessoa não está mais ativa no sistema. Atualize a página e escolha outra.',
   responsavel_sem_permissao:
     'Esta pessoa não pode receber interessados: o perfil dela não tem permissão de atribuição.',
-  motivo_longo: 'O motivo passou de 500 caracteres. Resuma o essencial.',
+  // Interpolado, e não escrito à mão: com o número fixo, mudar o limite faria
+  // a mensagem mentir sem nenhum teste reclamar.
+  motivo_longo: `O motivo passou de ${LIMITE_MOTIVO} caracteres. Resuma o essencial.`,
   campo_longo: 'Este texto é longo demais. Encurte.',
 };
 
