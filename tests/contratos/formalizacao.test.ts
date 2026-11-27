@@ -8,9 +8,10 @@
  *     cobrança — a regra inegociável da seção 2;
  *  2. o envio congela a versão 1 e grava o documento no armazenamento privado,
  *     com `sha256` igual ao do objeto, e a versão congelada não se reescreve;
- *  3. o aceite exige pessoa **desta empresa** com vínculo ativo, guarda nome e
+ *  3. o aceite exige pessoa **desta empresa** com vínculo ativo **e com
+ *     `contrato.aceitar`** (o representante legal, seção 5.3), guarda nome e
  *     e-mail do cadastro (não da entrada), diz que a origem é `PAINEL` e nomeia
- *     quem transcreveu;
+ *     quem transcreveu — autoria lida da sessão, nunca do ator recebido;
  *  4. `ATIVO` só com aceite e início de vigência, e o fim da vigência é
  *     calculado do prazo herdado — sem redigitação;
  *  5. a formalização deixa trilha com autor, data, valor anterior e valor novo;
@@ -28,6 +29,7 @@ import { converterPropostaEmContrato } from '../../lib/contratos/conversao.ts';
 import {
   ACAO_FORMALIZACAO,
   DECLARACAO_ACEITE_PAINEL,
+  LIMITE_DECLARACAO,
   enviarContrato,
   fimDaVigencia,
   registrarAceitePeloPainel,
@@ -90,6 +92,24 @@ function comLead(c: Cenario, organizacao = 'org_a', leadId = 'led_1', status = '
       AGORA,
     ],
   );
+}
+
+/**
+ * O representante legal da empresa: o único papel com `contrato.aceitar`.
+ *
+ * `rol_cli_admin` **não** tem a permissão — o seed de `001_base.sql` diz, ao lado
+ * do papel, "tudo o que a Central oferece ao cliente, menos aceitar contrato
+ * (ato do representante legal)" —, e por isso o aceitante do caminho feliz é
+ * este, e não `usr_a` (bloqueante 1 da revisão da 3.14b).
+ */
+function representanteLegal(c: Cenario, organizacao = 'org_a'): string {
+  const id = 'usr_cliente_representante_legal';
+  // Idempotente: um teste que registra dois aceites chama esta função duas
+  // vezes, e `ctxComPapel` insere o usuário sem conferir se ele já existe.
+  if (!c.db.one<{ id: string }>('SELECT id FROM users WHERE id = ?', [id])) {
+    ctxComPapel(c.db, 'CLIENTE_REPRESENTANTE_LEGAL', organizacao);
+  }
+  return id;
 }
 
 /** Contrato `RASCUNHO` com a versão 1 aberta: o ponto de partida da 3.14b. */
@@ -418,7 +438,7 @@ describe('aceite registrado pelo Painel e vigência', () => {
     const aceite = registrarAceitePeloPainel(
       c.db,
       c.ctxFlex,
-      { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: 'usr_a' },
+      { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: representanteLegal(c) },
       em(ACEITE),
     );
     assert.equal(aceite.ok, true, JSON.stringify(aceite));
@@ -431,10 +451,10 @@ describe('aceite registrado pelo Painel e vigência', () => {
     assert.ok(linha);
     assert.equal(linha.origem, 'PAINEL');
     assert.equal(linha.organization_id, 'org_a');
-    assert.equal(linha.user_id, 'usr_a');
+    assert.equal(linha.user_id, 'usr_cliente_representante_legal');
     // Nome e e-mail vêm do cadastro, não da entrada.
-    assert.equal(linha.usuario_nome, 'Ana (Alfa)');
-    assert.equal(linha.usuario_email, 'ana@alfa.test');
+    assert.equal(linha.usuario_nome, 'CLIENTE_REPRESENTANTE_LEGAL');
+    assert.equal(linha.usuario_email, 'cliente_representante_legal@teste.test');
     assert.equal(linha.registrado_por_user_id, 'usr_f');
     assert.equal(linha.registrado_por_nome, 'Caio (Flex)');
     assert.equal(linha.declaracao, DECLARACAO_ACEITE_PAINEL);
@@ -472,7 +492,7 @@ describe('aceite registrado pelo Painel e vigência', () => {
     const aceite = registrarAceitePeloPainel(
       c.db,
       c.ctxFlex,
-      { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: 'usr_a' },
+      { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: representanteLegal(c) },
       em(ACEITE),
     );
     assert.equal(aceite.ok, true, JSON.stringify(aceite));
@@ -546,7 +566,7 @@ describe('aceite registrado pelo Painel e vigência', () => {
     const antesDoEnvio = registrarAceitePeloPainel(
       c.db,
       c.ctxFlex,
-      { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: 'usr_a' },
+      { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: representanteLegal(c) },
       em(ACEITE),
     );
     assert.deepEqual(antesDoEnvio, { ok: false, motivo: 'contrato_nao_aguarda_aceite' });
@@ -562,7 +582,7 @@ describe('aceite registrado pelo Painel e vigência', () => {
     const primeiro = registrarAceitePeloPainel(
       c.db,
       c.ctxFlex,
-      { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: 'usr_a' },
+      { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: representanteLegal(c) },
       em(ACEITE),
     );
     assert.equal(primeiro.ok, true, JSON.stringify(primeiro));
@@ -570,7 +590,7 @@ describe('aceite registrado pelo Painel e vigência', () => {
     const segundo = registrarAceitePeloPainel(
       c.db,
       c.ctxFlex,
-      { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: 'usr_a' },
+      { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: representanteLegal(c) },
       em(new Date('2026-12-02T09:00:00.000Z')),
     );
     assert.deepEqual(segundo, { ok: false, motivo: 'contrato_nao_aguarda_aceite' });
@@ -589,7 +609,7 @@ describe('aceite registrado pelo Painel e vigência', () => {
       {
         organizacao: 'org_a',
         contratoId: base.contratoId,
-        aceitanteUserId: 'usr_a',
+        aceitanteUserId: representanteLegal(c),
         vigenciaInicioEm: '01/12/2026',
       },
       em(ACEITE),
@@ -606,7 +626,7 @@ describe('aceite registrado pelo Painel e vigência', () => {
       {
         organizacao: 'org_a',
         contratoId: base.contratoId,
-        aceitanteUserId: 'usr_a',
+        aceitanteUserId: representanteLegal(c),
         vigenciaInicioEm: '2026-11-01',
         declaracao: 'Contrato assinado em papel, recebido por e-mail em 30/11/2026.',
       },
@@ -635,11 +655,306 @@ describe('aceite registrado pelo Painel e vigência', () => {
         registrarAceitePeloPainel(
           c.db,
           c.ctxClienteA,
-          { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: 'usr_a' },
+          { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: representanteLegal(c) },
           em(ACEITE),
         ),
       EscopoIncorretoError,
     );
+    c.db.close();
+  });
+});
+
+describe('achados da revisão da 3.14b', () => {
+  test('quem não pode aceitar contrato não entra na evidência, nem sendo da empresa', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoApresentado(c);
+
+    // `usr_a` é `CLIENTE_ADMIN`: tem vínculo ativo e **não** tem
+    // `contrato.aceitar`. `CLIENTE_CONSULTA` é o caso extremo — "visualização
+    // limitada, sem alterações".
+    ctxComPapel(c.db, 'CLIENTE_CONSULTA', 'org_a');
+    for (const aceitanteUserId of ['usr_a', 'usr_cliente_consulta']) {
+      const r = registrarAceitePeloPainel(
+        c.db,
+        c.ctxFlex,
+        { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId },
+        em(ACEITE),
+      );
+      assert.deepEqual(
+        r,
+        { ok: false, motivo: 'aceitante_sem_poder', campo: 'aceitanteUserId' },
+        `aceite aceitou ${aceitanteUserId}`,
+      );
+    }
+    assert.equal(c.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM aceites')?.n, 0);
+    assert.equal(
+      c.db.one<{ status: string }>('SELECT status FROM contratos WHERE id = ?', [base.contratoId])
+        ?.status,
+      'AGUARDANDO_ACEITE',
+    );
+    c.db.close();
+  });
+
+  test('a autoria vem da sessão: ator sem usuário ou de outra pessoa não formaliza', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoEmRascunho(c);
+    const anonimo = { ...CTX, ator: { tipo: 'SISTEMA' as const, nome: 'Fulano que não existe' } };
+    const outro = {
+      ...CTX,
+      ator: { ...CTX.ator, userId: 'usr_a', nome: 'Ana (Alfa)' },
+    };
+
+    for (const contexto of [anonimo, outro]) {
+      const r = await enviarContrato(
+        c.db,
+        c.ctxFlex,
+        { organizacao: 'org_a', contratoId: base.contratoId },
+        { ...contexto, agora: ENVIO },
+      );
+      assert.deepEqual(r, { ok: false, motivo: 'autoria_invalida' });
+    }
+    // Nada congelou: instrumento sem autor é evidência que não se corrige mais.
+    assert.equal(
+      c.db.one<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM contrato_versoes WHERE congelada_em IS NOT NULL',
+      )?.n,
+      0,
+    );
+
+    const envio = await enviarContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', contratoId: base.contratoId },
+      em(ENVIO),
+    );
+    assert.equal(envio.ok, true, JSON.stringify(envio));
+    const aceiteSemAutor = registrarAceitePeloPainel(
+      c.db,
+      c.ctxFlex,
+      {
+        organizacao: 'org_a',
+        contratoId: base.contratoId,
+        aceitanteUserId: representanteLegal(c),
+      },
+      { ...anonimo, agora: ACEITE },
+    );
+    assert.deepEqual(aceiteSemAutor, { ok: false, motivo: 'autoria_invalida' });
+    assert.equal(c.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM aceites')?.n, 0);
+    c.db.close();
+  });
+
+  test('o aceite do Painel recusa requisição vinda da Central', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoApresentado(c);
+    const r = registrarAceitePeloPainel(
+      c.db,
+      c.ctxFlex,
+      {
+        organizacao: 'org_a',
+        contratoId: base.contratoId,
+        aceitanteUserId: representanteLegal(c),
+      },
+      { ...CTX, origem: { area: 'CENTRAL' as const, ip: '198.51.100.9', userAgent: 'teste' }, agora: ACEITE },
+    );
+    assert.deepEqual(r, { ok: false, motivo: 'origem_invalida' });
+    c.db.close();
+  });
+
+  test('data que não existe no calendário e vigência no futuro são recusadas com motivo', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoApresentado(c);
+    const aceitante = representanteLegal(c);
+
+    assert.deepEqual(
+      registrarAceitePeloPainel(
+        c.db,
+        c.ctxFlex,
+        {
+          organizacao: 'org_a',
+          contratoId: base.contratoId,
+          aceitanteUserId: aceitante,
+          vigenciaInicioEm: '2026-02-31',
+        },
+        em(ACEITE),
+      ),
+      { ok: false, motivo: 'vigencia_invalida', campo: 'vigenciaInicioEm' },
+    );
+    assert.deepEqual(
+      registrarAceitePeloPainel(
+        c.db,
+        c.ctxFlex,
+        {
+          organizacao: 'org_a',
+          contratoId: base.contratoId,
+          aceitanteUserId: aceitante,
+          vigenciaInicioEm: '2226-01-01',
+        },
+        em(ACEITE),
+      ),
+      { ok: false, motivo: 'vigencia_futura', campo: 'vigenciaInicioEm' },
+    );
+    assert.equal(c.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM aceites')?.n, 0);
+    c.db.close();
+  });
+
+  test('declaração acima do teto é recusada antes de qualquer escrita', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoApresentado(c);
+    const r = registrarAceitePeloPainel(
+      c.db,
+      c.ctxFlex,
+      {
+        organizacao: 'org_a',
+        contratoId: base.contratoId,
+        aceitanteUserId: representanteLegal(c),
+        declaracao: 'x'.repeat(LIMITE_DECLARACAO + 1),
+      },
+      em(ACEITE),
+    );
+    assert.deepEqual(r, { ok: false, motivo: 'declaracao_longa', campo: 'declaracao' });
+    assert.equal(c.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM aceites')?.n, 0);
+    c.db.close();
+  });
+
+  test('versão que dispensa aceite vai a ENVIADO, e aí o aceite não cabe', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoEmRascunho(c);
+    // Hoje a conversão grava sempre `exige_aceite = 1` (D-231); a dispensa é do
+    // aditivo da tarefa 4.11, e este teste é a rede do ramo até lá.
+    c.db.run('UPDATE contrato_versoes SET exige_aceite = 0 WHERE contrato_id = ?', [
+      base.contratoId,
+    ]);
+
+    const envio = await enviarContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', contratoId: base.contratoId },
+      em(ENVIO),
+    );
+    assert.equal(envio.ok, true, JSON.stringify(envio));
+    if (!envio.ok) throw new Error('inalcançável');
+    assert.equal(envio.status, 'ENVIADO');
+
+    const r = registrarAceitePeloPainel(
+      c.db,
+      c.ctxFlex,
+      {
+        organizacao: 'org_a',
+        contratoId: base.contratoId,
+        aceitanteUserId: representanteLegal(c),
+      },
+      em(ACEITE),
+    );
+    assert.deepEqual(r, { ok: false, motivo: 'aceite_dispensado' });
+    c.db.close();
+  });
+
+  test('o que mudou entre o documento e o congelamento recusa o envio', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoEmRascunho(c);
+
+    const r = await enviarContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', contratoId: base.contratoId },
+      {
+        ...em(ENVIO),
+        armazenamento: {
+          ...armazenamento,
+          async gravar(arquivo: Parameters<typeof armazenamento.gravar>[0]) {
+            // O título entra no documento e é alterável sem tocar `status_em`:
+            // é exatamente a janela que a impressão digital fecha.
+            c.db.run('UPDATE contratos SET titulo = ? WHERE id = ?', [
+              'Outro título, gravado no meio do caminho',
+              base.contratoId,
+            ]);
+            return armazenamento.gravar(arquivo);
+          },
+        },
+      },
+    );
+    assert.deepEqual(r, { ok: false, motivo: 'contrato_mudou' });
+    assert.equal(
+      c.db.one<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM contrato_versoes WHERE congelada_em IS NOT NULL',
+      )?.n,
+      0,
+    );
+    c.db.close();
+  });
+
+  test('a versão congelada não se reescreve: o banco recusa', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoApresentado(c);
+    const versao = versaoAtualDoContrato(c.db, c.ctxFlex, base.contratoId, 'org_a');
+
+    for (const [coluna, valor] of [
+      ['escopo', 'Escopo trocado depois de apresentar'],
+      ['prazo_meses', 60],
+      ['documento_sha256', 'a'.repeat(64)],
+    ] as [string, string | number][]) {
+      assert.throws(
+        () =>
+          c.db.run(`UPDATE contrato_versoes SET ${coluna} = ? WHERE id = ?`, [
+            valor,
+            versao?.id as string,
+          ]),
+        /congelada e imutavel/,
+        `a coluna ${coluna} aceitou reescrita depois do congelamento`,
+      );
+    }
+    c.db.close();
+  });
+
+  test('a formalização escreve só nas quatro tabelas que ela tem o direito de tocar', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoApresentado(c);
+
+    // A conferência por nome de tabela proibida pula tudo enquanto `product_access`
+    // e as tabelas de cobrança não existem (fases 4 e 5). Esta compara a contagem
+    // de **todas** as tabelas antes e depois: no dia em que a formalização
+    // escrever onde não deve, o teste falha em vez de passar em silêncio
+    // (bloqueante 3 da revisão).
+    const contagens = () =>
+      Object.fromEntries(
+        c.db
+          .query<{ name: string }>(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+          )
+          .map((t) => [
+            t.name,
+            c.db.one<{ n: number }>(`SELECT COUNT(*) AS n FROM "${t.name}"`)?.n ?? 0,
+          ]),
+      );
+
+    // O representante legal nasce **antes** da medição: só o ato do aceite deve
+    // aparecer na diferença.
+    const aceitante = representanteLegal(c);
+    const antes = contagens();
+    const aceite = registrarAceitePeloPainel(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: aceitante },
+      em(ACEITE),
+    );
+    assert.equal(aceite.ok, true, JSON.stringify(aceite));
+    const depois = contagens();
+
+    const mexidas = Object.keys(depois)
+      .filter((t) => (antes[t] ?? 0) !== depois[t])
+      .sort();
+    // `aceites` é a evidência e `audit_log` é a trilha. Mais nada: o contrato
+    // muda de status, mas isso é UPDATE, não linha nova.
+    assert.deepEqual(mexidas, ['aceites', 'audit_log']);
     c.db.close();
   });
 });
@@ -653,7 +968,7 @@ describe('trilha da formalização', () => {
     const aceite = registrarAceitePeloPainel(
       c.db,
       c.ctxFlex,
-      { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: 'usr_a' },
+      { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: representanteLegal(c) },
       em(ACEITE),
     );
     assert.equal(aceite.ok, true, JSON.stringify(aceite));

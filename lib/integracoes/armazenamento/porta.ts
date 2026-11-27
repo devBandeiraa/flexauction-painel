@@ -175,6 +175,32 @@ export function chaveDaVersao(entrada: {
  * gera hexadecimal minúsculo: ids que diferissem apenas na caixa
  * compartilhariam prefixo.
  */
+export function chaveDaVersaoDeProposta(entrada: {
+  organizationId: string;
+  propostaId: string;
+  numero: number;
+  tipoMime: string;
+  /** sha256 do conteúdo. Entra no nome para que a chave não se repita. */
+  sha256: string;
+}): string {
+  const { organizationId, propostaId, numero, tipoMime, sha256 } = entrada;
+  if (!Number.isInteger(numero) || numero < 1) {
+    throw new ChaveInvalidaError(String(numero), 'número de versão inválido');
+  }
+  if (!/^[0-9a-f]{64}$/.test(sha256)) {
+    throw new ChaveInvalidaError(sha256, 'sha256 inválido');
+  }
+  const chave = [
+    'organizacoes',
+    organizationId.toLowerCase(),
+    'propostas',
+    propostaId.toLowerCase(),
+    `v${numero}-${sha256.slice(0, 16)}.${extensaoDoMime(tipoMime)}`,
+  ].join('/');
+  validarChave(chave);
+  return chave;
+}
+
 /**
  * Monta a chave do documento de uma versão de contrato (tarefa 3.14b).
  *
@@ -206,32 +232,6 @@ export function chaveDaVersaoDeContrato(entrada: {
     organizationId.toLowerCase(),
     'contratos',
     contratoId.toLowerCase(),
-    `v${numero}-${sha256.slice(0, 16)}.${extensaoDoMime(tipoMime)}`,
-  ].join('/');
-  validarChave(chave);
-  return chave;
-}
-
-export function chaveDaVersaoDeProposta(entrada: {
-  organizationId: string;
-  propostaId: string;
-  numero: number;
-  tipoMime: string;
-  /** sha256 do conteúdo. Entra no nome para que a chave não se repita. */
-  sha256: string;
-}): string {
-  const { organizationId, propostaId, numero, tipoMime, sha256 } = entrada;
-  if (!Number.isInteger(numero) || numero < 1) {
-    throw new ChaveInvalidaError(String(numero), 'número de versão inválido');
-  }
-  if (!/^[0-9a-f]{64}$/.test(sha256)) {
-    throw new ChaveInvalidaError(sha256, 'sha256 inválido');
-  }
-  const chave = [
-    'organizacoes',
-    organizationId.toLowerCase(),
-    'propostas',
-    propostaId.toLowerCase(),
     `v${numero}-${sha256.slice(0, 16)}.${extensaoDoMime(tipoMime)}`,
   ].join('/');
   validarChave(chave);

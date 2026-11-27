@@ -120,8 +120,12 @@ export type MotivoFalhaFormalizacao =
   | 'aceite_existente'
   | 'aceite_dispensado'
   | 'aceitante_invalido'
+  | 'aceitante_sem_poder'
+  | 'autoria_invalida'
+  | 'origem_invalida'
   | 'declaracao_longa'
-  | 'vigencia_invalida';
+  | 'vigencia_invalida'
+  | 'vigencia_futura';
 
 export type ResultadoFormalizacao =
   | { ok: true; contratoId: string; versaoId: string; status: string; aceiteId?: string }
@@ -145,6 +149,37 @@ export type ContratoBruto = {
   atualizado_em: string;
   excluido_em: string | null;
 };
+
+/**
+ * Quem assina o ato, **lido da sessão** e não do ator que veio junto.
+ *
+ * O ator de auditoria é um objeto montado por quem chama: ele aceita `userId`
+ * nulo (há atores de sistema no projeto) e um `nome` qualquer. Nas duas
+ * escritas deste módulo isso era buraco de evidência — `registrado_por_nome`
+ * passava a aceitar "Fulano que não existe" quando o id vinha nulo, porque
+ * `trg_aceites_registrado_por_equipe` só dispara com id preenchido, e a versão
+ * congelava sem autor, para sempre, porque depois do congelamento a coluna é
+ * imutável (bloqueante 2 da revisão da 3.14b).
+ *
+ * Aqui a autoria vem de `ctx.userId`, que nasce da sessão, e o nome vem do
+ * cadastro — nunca da entrada. O ator continua sendo usado na trilha, e é por
+ * isso que ele também tem de **concordar** com a sessão: trilha que nomeia uma
+ * pessoa e evidência que nomeia outra, no mesmo ato, é pior que uma só.
+ */
+function autoriaDaSessao(
+  db: Banco,
+  ctx: Contexto,
+  contexto: ContextoMontagem,
+): { userId: string; nome: string } | null {
+  if (!contexto.ator.userId || contexto.ator.userId !== ctx.userId) return null;
+  const usuario = db.one<{ nome: string }>(
+    `SELECT nome FROM users
+      WHERE id = ? AND escopo = 'FLEX' AND ativo = 1 AND excluido_em IS NULL`,
+    [ctx.userId],
+  );
+  if (!usuario) return null;
+  return { userId: ctx.userId, nome: usuario.nome };
+}
 
 /** O contrato da empresa, pela leitura do repositório (exclusão lógica fora). */
 export function contratoDaEquipe(
@@ -321,6 +356,12 @@ export async function enviarContrato(
   const organizacao = escopoDeDados(ctx, entrada.organizacao);
   const relogio = contexto.agora ?? new Date();
 
+  // A autoria vem da sessão, e é conferida **antes** de gerar o documento: o
+  // nome de quem apresenta sai impresso nele, e a coluna que o guarda é
+  // imutável depois do congelamento.
+  const autoria = autoriaDaSessao(db, ctx, contexto);
+  if (!autoria) return { ok: false, motivo: 'autoria_invalida' };
+
   // --- passo 1: a prévia, que só existe para gerar o documento --------------
   const contratoPrevio = contratoDaEquipe(db, ctx, entrada.contratoId, organizacao);
   if (!contratoPrevio) return { ok: false, motivo: 'contrato_inexistente' };
@@ -340,7 +381,7 @@ export async function enviarContrato(
 
   const impressao = impressaoDoContrato(previa.dados);
   const documento = documentoDoContrato(
-    { ...previa.dados, apresentadoPor: contexto.ator.nome ?? null },
+    { ...previa.dados, apresentadoPor: autoria.nome },
     agora,
   );
 
@@ -433,11 +474,11 @@ export async function enviarContrato(
         {
           congelada_em: iso,
           enviada_em: iso,
-          enviada_por_user_id: contexto.ator.userId ?? null,
+          enviada_por_user_id: autoria.userId,
           // O nome fica **copiado** na versão, e não só o id: é a evidência de
           // quem apresentou, e ela continua legível depois de a pessoa sair da
           // Flex — `ON DELETE SET NULL` apaga o vínculo, não o fato.
-          enviada_por_nome: contexto.ator.nome ?? null,
+          enviada_por_nome: autoria.nome,
           auditoria_id: auditoriaId,
           documento_storage_chave: gravado.chave,
           documento_storage_adaptador: gravado.adaptador,
@@ -490,6 +531,7 @@ export async function enviarContrato(
         antes: {
           congelada_em: versao.congelada_em,
           enviada_em: versao.enviada_em,
+          enviada_por_nome: versao.enviada_por_nome,
           documento_sha256: null,
           documento_storage_adaptador: null,
           documento_gerado_em: null,
@@ -497,13 +539,22 @@ export async function enviarContrato(
         depois: {
           congelada_em: iso,
           enviada_em: iso,
+          // O autor entra no par de valores porque é o campo que a seção 2
+          // nomeia primeiro, e porque depois deste UPDATE a coluna é imutável:
+          // se ela estiver errada, a trilha é o único lugar que diz o que foi
+          // gravado (achado 4 da revisão).
+          enviada_por_nome: autoria.nome,
           documento_sha256: documento.sha256,
           documento_storage_adaptador: gravado.adaptador,
           documento_gerado_em: documento.geradoEm,
         },
+        // `documento_storage_chave` fica fora: o filtro de segredos redige todo
+        // campo chamado "chave", então o par sairia vazio na trilha. Ela vive
+        // na coluna, e o adaptador mais o hash identificam o objeto.
         campos: [
           'congelada_em',
           'enviada_em',
+          'enviada_por_nome',
           'documento_sha256',
           'documento_storage_adaptador',
           'documento_gerado_em',
@@ -582,6 +633,19 @@ function limpar(valor: string | null | undefined): string | null {
   return texto === '' ? null : texto;
 }
 
+/** `AAAA-MM-DD` que existe no calendário. Mesma conferência do `date()` da 014. */
+function eDataDeCalendario(valor: string): boolean {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor);
+  if (!partes) return false;
+  const ano = Number(partes[1]);
+  const mes = Number(partes[2]);
+  const dia = Number(partes[3]);
+  const data = new Date(Date.UTC(ano, mes - 1, dia));
+  return (
+    data.getUTCFullYear() === ano && data.getUTCMonth() === mes - 1 && data.getUTCDate() === dia
+  );
+}
+
 /** Mesma guarda de `ciclo.ts`: escrita que não achou a linha perdeu a corrida. */
 function exigirUmaLinha(alteradas: number, tabela: string, id: string): void {
   if (alteradas !== 1) {
@@ -623,13 +687,35 @@ export function registrarAceitePeloPainel(
   const organizacao = escopoDeDados(ctx, entrada.organizacao);
   const relogio = contexto.agora ?? new Date();
 
+  // Esta função **é** o caminho do Painel: a coluna `origem` existe para
+  // separar os dois caminhos para sempre, e uma trilha que diz `CENTRAL` ao
+  // lado de uma evidência que diz `PAINEL` desfaz essa separação (achado 3 da
+  // revisão). O aceite da Central é a tarefa 4.12, com IP e agente de quem
+  // aceitou.
+  if (contexto.origem.area !== 'PAINEL') {
+    return { ok: false, motivo: 'origem_invalida' };
+  }
+  const autoria = autoriaDaSessao(db, ctx, contexto);
+  if (!autoria) return { ok: false, motivo: 'autoria_invalida' };
+
   const declaracao = limpar(entrada.declaracao) ?? DECLARACAO_ACEITE_PAINEL;
   if (declaracao.length > LIMITE_DECLARACAO) {
     return { ok: false, motivo: 'declaracao_longa', campo: 'declaracao' };
   }
   const inicioPedido = limpar(entrada.vigenciaInicioEm);
-  if (inicioPedido !== null && !/^\d{4}-\d{2}-\d{2}$/.test(inicioPedido)) {
+  // Forma **e** calendário: `2026-02-31` passa pela expressão e morre no
+  // `CHECK` da 014 como erro de banco cru, quebrando a promessa
+  // `{ ok: false, motivo }` (achado 1 da revisão). A conferência é remontar a
+  // data em UTC e exigir que ela volte igual.
+  if (inicioPedido !== null && !eDataDeCalendario(inicioPedido)) {
     return { ok: false, motivo: 'vigencia_invalida', campo: 'vigenciaInicioEm' };
+  }
+  // E vigência não começa no futuro. O campo existe para o aceite retroativo —
+  // contrato assinado em papel na semana passada —, e `ATIVO` é o que a fase 5
+  // lê para cobrar e a 4.14 lê como status válido: um ano digitado errado
+  // produziria contrato vigente fora de qualquer realidade (achado 2).
+  if (inicioPedido !== null && inicioPedido > dataDoDia(contexto.agora ?? new Date())) {
+    return { ok: false, motivo: 'vigencia_futura', campo: 'vigenciaInicioEm' };
   }
 
   const aceiteId = novoId('ace');
@@ -667,8 +753,12 @@ export function registrarAceitePeloPainel(
     // recusa saia como motivo legível em vez de erro de banco cru. O nome e o
     // e-mail são copiados do cadastro, não recebidos da entrada — evidência
     // com nome digitado por terceiro não prova nada.
-    const aceitante = db.one<{ id: string; nome: string; email: string }>(
-      `SELECT u.id, u.nome, u.email
+    const aceitante = db.one<{ id: string; nome: string; email: string; pode: number }>(
+      `SELECT u.id, u.nome, u.email,
+              EXISTS (SELECT 1
+                        FROM role_permissions rp
+                        JOIN permissions p ON p.id = rp.permission_id
+                       WHERE rp.role_id = m.role_id AND p.chave = 'contrato.aceitar') AS pode
          FROM users u
          JOIN memberships m ON m.user_id = u.id
         WHERE u.id = ? AND u.escopo = 'CLIENTE' AND u.ativo = 1 AND u.excluido_em IS NULL
@@ -677,6 +767,17 @@ export function registrarAceitePeloPainel(
     );
     if (!aceitante) {
       return { ok: false, motivo: 'aceitante_invalido', campo: 'aceitanteUserId' };
+    }
+    // **Vínculo não é poder.** A seção 5.4 pede aceite "por usuário
+    // autorizado", e a 5.3 põe a aprovação de contrato no representante legal:
+    // no catálogo de `001_base.sql`, `contrato.aceitar` é de `rol_cli_legal` e
+    // de mais ninguém — o comentário do próprio seed diz que o administrador da
+    // empresa tem tudo "menos aceitar contrato". Sem esta conferência, o perfil
+    // de consulta aparecia na evidência como quem aceitou e o contrato ia a
+    // `ATIVO` (bloqueante 1 da revisão da 3.14b). O motivo é próprio para
+    // separar "não é desta empresa" de "é, mas não pode aceitar".
+    if (aceitante.pode !== 1) {
+      return { ok: false, motivo: 'aceitante_sem_poder', campo: 'aceitanteUserId' };
     }
 
     const agora = instanteDoAto(contrato.status_em, relogio);
@@ -721,8 +822,8 @@ export function registrarAceitePeloPainel(
         aceito_em: iso,
         declaracao,
         origem: 'PAINEL',
-        registrado_por_user_id: contexto.ator.userId ?? null,
-        registrado_por_nome: contexto.ator.nome ?? null,
+        registrado_por_user_id: autoria.userId,
+        registrado_por_nome: autoria.nome,
         // `ip` e `user_agent` ficam nulos de propósito: eles são a evidência
         // técnica de **quem aceitou**, e aqui quem está no navegador é a equipe
         // da Flex. Gravar o IP do Painel como se fosse o da empresa seria
