@@ -145,7 +145,9 @@ export function CabecalhoContrato({
         className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
       >
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-        Voltar à proposta
+        {/* O destino tem dois ramos (proposta de origem ou ficha da empresa):
+            um rótulo fixo mentia o segundo. */}
+        {proposta ? 'Voltar à proposta' : 'Voltar à empresa'}
       </Link>
 
       <div className="space-y-1.5">
@@ -175,9 +177,13 @@ export function CabecalhoContrato({
         <div className="flex min-w-0 items-baseline gap-1.5">
           <dt>Empresa</dt>
           <dd className="min-w-0 truncate">
+            {/* `title` com a truncagem, como na carteira e na ficha do
+                interessado: em 320 px a contraparte do instrumento fica
+                ilegível e não há outro lugar que mostre o nome inteiro. */}
             <Link
               href={`/admin/clientes/${empresa.id}`}
               className="font-medium text-ink-soft underline-offset-4 hover:text-ink hover:underline"
+              title={empresa.nome}
             >
               {empresa.nome}
             </Link>

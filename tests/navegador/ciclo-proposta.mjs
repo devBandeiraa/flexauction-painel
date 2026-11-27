@@ -393,6 +393,21 @@ const ABRIR_RECUSA = `
   })()
 `;
 
+/**
+ * Abre o passo de aceite. Usado pela tela e pelas três medições da 3.27: o
+ * foco tem de sair do `<body>`, o `Esc` tem de fechar o passo e o foco tem de
+ * voltar ao botão que o abriu.
+ */
+const ABRIR_ACEITE = `
+  (() => {
+    const botao = [...document.querySelectorAll('button')]
+      .find((b) => b.textContent.trim() === 'Registrar aceite');
+    if (!botao) return 'botao-nao-encontrado';
+    botao.click();
+    return 'clicado';
+  })()
+`;
+
 const telas = [
   ['3-12-01-pronta-desktop', `/admin/propostas/${pronta.propostaId}`, 1440, 1000, false],
   ['3-12-02-pendente-desktop', `/admin/propostas/${propostaPendente}`, 1440, 1000, false],
@@ -409,6 +424,8 @@ const telas = [
   ['3-12-13-enviada-320', `/admin/propostas/${enviada.propostaId}`, 320, 700, true],
   ['3-12-14-recusa-aberta-320', `/admin/propostas/${enviada.propostaId}`, 320, 700, true, ABRIR_RECUSA],
   ['3-12-15-recusada-pior-320', `/admin/propostas/${recusada.propostaId}`, 320, 700, true],
+  ['3-12-16-aceite-aberto-desktop', `/admin/propostas/${enviada.propostaId}`, 1440, 1000, false, ABRIR_ACEITE],
+  ['3-12-17-aceite-aberto-320', `/admin/propostas/${enviada.propostaId}`, 320, 700, true, ABRIR_ACEITE],
 ];
 
 const problemas = [];
@@ -437,6 +454,79 @@ for (const [nome, caminho, largura, altura, celular, antesDaCaptura] of telas) {
     `${nome} | ${titulo} | h1=${String(h1).slice(0, 48)} | largura=${rolagem}/${visivel} | ${arquivo}`,
   );
 }
+
+// ---------------------------------------------------------------------------
+// Itens 7 e 8 da auditoria de interface: a trava do envio e o foco do aceite
+// ---------------------------------------------------------------------------
+// Nenhum dos três aparece em captura: foco e `Esc` são comportamento, e um
+// botão travado por `disabled` é indistinguível, na imagem, de um travado por
+// `aria-disabled`.
+
+await aba.tamanho(1440, 1000, false);
+await aba.ir(`${BASE}/admin/propostas/${propostaPendente}`, 1600);
+const trava = JSON.parse(
+  await aba.avaliar(`
+    (() => {
+      const botao = [...document.querySelectorAll('button')]
+        .find((b) => b.textContent.trim().startsWith('Enviar à empresa'));
+      if (!botao) return JSON.stringify({ achou: false });
+      const id = botao.getAttribute('aria-describedby');
+      const frase = id ? document.getElementById(id) : null;
+      return JSON.stringify({
+        achou: true,
+        desabilitado: botao.disabled,
+        inerte: botao.getAttribute('aria-disabled') === 'true',
+        alcancavel: botao.tabIndex >= 0,
+        explica: Boolean(frase && frase.textContent.includes('Antes de enviar')),
+      });
+    })()
+  `),
+);
+if (!trava.achou) {
+  problemas.push('trava do envio: o botão "Enviar à empresa" não está na proposta pendente');
+} else {
+  if (trava.desabilitado) problemas.push('trava do envio: o botão está travado por disabled');
+  if (!trava.inerte) problemas.push('trava do envio: falta aria-disabled no botão travado');
+  if (!trava.alcancavel) problemas.push('trava do envio: o botão saiu da ordem de tabulação');
+  if (!trava.explica) {
+    problemas.push('trava do envio: o aria-describedby não aponta a frase que explica a trava');
+  }
+  console.log(
+    `trava do envio: inerte=${trava.inerte} alcançável=${trava.alcancavel} explicada=${trava.explica}`,
+  );
+}
+
+await aba.ir(`${BASE}/admin/propostas/${enviada.propostaId}`, 1600);
+await aba.avaliar(ABRIR_ACEITE);
+await aba.avaliar('new Promise((r) => setTimeout(r, 350))');
+const focoAberto = await aba.avaliar(
+  "document.activeElement === document.body ? 'body' : (document.activeElement.getAttribute('aria-label') ?? document.activeElement.tagName)",
+);
+if (String(focoAberto) !== 'Confirmar o aceite desta versão') {
+  problemas.push(`aceite: ao abrir, o foco ficou em "${focoAberto}" em vez do passo`);
+}
+// `Esc` fecha sem gravar, e o foco volta ao botão que abriu o passo.
+await aba.tecla('Escape');
+await aba.avaliar('new Promise((r) => setTimeout(r, 350))');
+const depoisDoEsc = JSON.parse(
+  await aba.avaliar(`
+    JSON.stringify({
+      fechou: ![...document.querySelectorAll('button')].some(
+        (b) => b.textContent.trim() === 'Confirmar o aceite',
+      ),
+      foco: document.activeElement === document.body
+        ? 'body'
+        : document.activeElement.textContent.trim(),
+    })
+  `),
+);
+if (!depoisDoEsc.fechou) problemas.push('aceite: o Esc não fechou o passo');
+if (depoisDoEsc.foco !== 'Registrar aceite') {
+  problemas.push(`aceite: depois do Esc o foco ficou em "${depoisDoEsc.foco}"`);
+}
+console.log(
+  `aceite: foco=${focoAberto} | esc fechou=${depoisDoEsc.fechou} e devolveu=${depoisDoEsc.foco}`,
+);
 
 const erros = [
   ...aba.falhas,

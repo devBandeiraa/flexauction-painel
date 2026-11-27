@@ -290,6 +290,7 @@ function Envio({
 }) {
   const { estado, enviando, formulario, enviar } = useEnvio(acao, tokenCsrf, visao.proposta.id);
   const impedido = visao.pendencias.length > 0;
+  const idTrava = React.useId();
 
   // Versão congelada e nunca enviada: estado que nenhuma ação desta tela
   // produz, e que o painel não deve tentar resolver no escuro.
@@ -303,12 +304,40 @@ function Envio({
 
   return (
     <div className="space-y-2.5">
-      <FormaDeAcao aoEnviar={(dados) => void enviar(dados)} enviando={enviando} formulario={formulario}>
-        <Botao type="submit" carregando={enviando} rotuloCarregando="Registrando o envio" disabled={impedido} largura="cheia">
+      <FormaDeAcao
+        aoEnviar={(dados) => {
+          if (impedido) return;
+          void enviar(dados);
+        }}
+        enviando={enviando}
+        formulario={formulario}
+      >
+        {/* Inerte por `aria-disabled`, nunca por `disabled`: é a convenção
+            escrita em `CatalogoDocumentos`. Com `disabled` o botão saía da
+            ordem de tabulação e quem usa teclado não achava nem o controle nem
+            o motivo da trava; aqui ele continua alcançável e o
+            `aria-describedby` aponta a frase que diz o que falta. */}
+        <Botao
+          type="submit"
+          carregando={enviando}
+          rotuloCarregando="Registrando o envio"
+          aria-disabled={impedido || undefined}
+          aria-describedby={idTrava}
+          className={impedido ? 'opacity-55' : undefined}
+          largura="cheia"
+          onClick={(evento) => {
+            if (!impedido) return;
+            // O gesto não grava nada e leva a frase da trava à área visível —
+            // mesmo tratamento do catálogo. O servidor recusa de novo, por
+            // `montagem_pendente`, para quem chegar por outro caminho.
+            evento.preventDefault();
+            document.getElementById(idTrava)?.scrollIntoView({ block: 'nearest' });
+          }}
+        >
           Enviar à empresa
         </Botao>
       </FormaDeAcao>
-      <p className="text-xs leading-relaxed text-muted">
+      <p id={idTrava} className="text-xs leading-relaxed text-muted">
         {impedido
           ? 'Antes de enviar, resolva o que o painel “Antes de apresentar” lista: congelar é definitivo.'
           : 'Congelar é definitivo: a versão passa a ser o registro do que foi apresentado, com autor e data. Enviar não contrata e não libera acesso ao sistema de leilões.'}
@@ -351,6 +380,11 @@ function Decisao({
 }) {
   const { estado, enviando, formulario, enviar } = useEnvio(acao, tokenCsrf, visao.proposta.id);
   const [gesto, setGesto] = React.useState<'nenhum' | 'aceite' | 'recusa'>('nenhum');
+  const passoAceite = React.useRef<HTMLDivElement>(null);
+  const gatilhoAceite = React.useRef<HTMLButtonElement>(null);
+  const gatilhoRecusa = React.useRef<HTMLButtonElement>(null);
+  // Qual gatilho abriu o passo: ao fechar sem gravar, o foco volta para ele.
+  const gatilhoAberto = React.useRef<'aceite' | 'recusa' | null>(null);
 
   // O foco vai para o campo de motivo assim que ele abre: sem isto a pessoa
   // clica em "Registrar recusa", o campo aparece abaixo do botão e o foco
@@ -358,14 +392,36 @@ function Decisao({
   // busca é pelo nome do campo, e não por `ref`, porque `AreaTexto` é
   // componente de função sem repasse de referência; é o mesmo caminho que
   // `useEnvio` usa para levar o foco ao campo recusado.
+  // O passo de aceite não tem campo: o foco vai para o próprio contêiner, que
+  // é onde está o `onKeyDown` — antes o efeito retornava cedo para tudo que
+  // não era recusa, o foco caía no `<body>` quando o gatilho saía do DOM, e o
+  // `Esc` prometido na documentação deste arquivo nunca chegava a ninguém.
   React.useEffect(() => {
-    if (gesto !== 'recusa') return;
-    formulario.current
-      ?.querySelector<HTMLTextAreaElement>(`[name="${CAMPO_CICLO.motivo}"]`)
-      ?.focus();
+    if (gesto === 'recusa') {
+      formulario.current
+        ?.querySelector<HTMLTextAreaElement>(`[name="${CAMPO_CICLO.motivo}"]`)
+        ?.focus();
+      return;
+    }
+    if (gesto === 'aceite') {
+      passoAceite.current?.focus();
+      return;
+    }
+    const aberto = gatilhoAberto.current;
+    gatilhoAberto.current = null;
+    if (aberto === 'aceite') gatilhoAceite.current?.focus();
+    else if (aberto === 'recusa') gatilhoRecusa.current?.focus();
   }, [gesto, formulario]);
 
+  const abrir = (qual: 'aceite' | 'recusa') => {
+    gatilhoAberto.current = qual;
+    setGesto(qual);
+  };
+
   const decidir = (decisao: string, dados: FormData) => {
+    // Gravou: o foco não volta ao gatilho, porque o desfecho definitivo troca
+    // o que a tela oferece. Quem anuncia o resultado é o `Resultado`.
+    gatilhoAberto.current = null;
     dados.set(CAMPO_CICLO.decisao, decisao);
     void enviar(dados).then((resposta) => {
       if (resposta.salvo) setGesto('nenhum');
@@ -410,7 +466,14 @@ function Decisao({
               </div>
             </div>
           ) : gesto === 'aceite' ? (
-            <div className="animate-fade-up space-y-2.5" onKeyDown={escFecha}>
+            <div
+              ref={passoAceite}
+              tabIndex={-1}
+              role="group"
+              aria-label="Confirmar o aceite desta versão"
+              className="animate-fade-up space-y-2.5"
+              onKeyDown={escFecha}
+            >
               <p className="text-[0.8125rem] leading-relaxed text-ink-soft">
                 O aceite fica registrado nesta versão, com o seu nome e a data, e não se reescreve
                 depois — nem por quem o registrou. A proposta aceita também não recebe versão nova:
@@ -428,14 +491,20 @@ function Decisao({
           ) : (
             <div className="space-y-2">
               <Botao
+                ref={gatilhoAceite}
                 type="button"
                 largura="cheia"
-                onClick={() => setGesto('aceite')}
+                onClick={() => abrir('aceite')}
               >
                 Registrar aceite
               </Botao>
               <div className="flex flex-wrap gap-2">
-                <Botao type="button" variante="neutro" onClick={() => setGesto('recusa')}>
+                <Botao
+                  ref={gatilhoRecusa}
+                  type="button"
+                  variante="neutro"
+                  onClick={() => abrir('recusa')}
+                >
                   Registrar recusa
                 </Botao>
                 {validadeVencida ? (

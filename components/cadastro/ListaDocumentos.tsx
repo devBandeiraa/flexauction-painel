@@ -255,19 +255,24 @@ function ArquivoAtual({
  * barra parada parece envio travado.
  */
 function EnvioEmAndamento({ nome, enviando }: { nome: string | null; enviando: boolean }) {
-  if (!enviando) return null;
-
+  // A região vive no DOM desde a primeira pintura, e só o conteúdo entra e sai:
+  // região inserida já com o texto dentro não é anunciada por leitor de tela.
+  // É o padrão de `components/painel/CpfRepresentante.tsx`.
   return (
-    <div className="mt-3" aria-live="polite">
-      <p className="text-xs font-medium text-ink-soft">
-        Enviando {nome ?? 'o arquivo'}…
-      </p>
-      <div
-        className="mt-1.5 h-0.5 w-full overflow-hidden rounded-full bg-line motion-reduce:hidden"
-        aria-hidden="true"
-      >
-        <div className="h-full w-1/3 rounded-full bg-coral-deep animate-desliza" />
-      </div>
+    <div aria-live="polite">
+      {enviando ? (
+        <div className="mt-3">
+          <p className="text-xs font-medium text-ink-soft">
+            Enviando {nome ?? 'o arquivo'}…
+          </p>
+          <div
+            className="mt-1.5 h-0.5 w-full overflow-hidden rounded-full bg-line motion-reduce:hidden"
+            aria-hidden="true"
+          >
+            <div className="h-full w-1/3 rounded-full bg-coral-deep animate-desliza" />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

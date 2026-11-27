@@ -231,6 +231,26 @@ export async function novaAba(nav) {
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
       return r.result.value;
     },
+    /**
+     * Uma tecla pelo caminho real do navegador (`Input.dispatchKeyEvent`), e
+     * não um `KeyboardEvent` sintético por `Runtime.evaluate`: o evento
+     * fabricado não é confiável e handlers que dependem do foco corrente se
+     * comportam diferente. Hoje só o que as medições usam: teclas nomeadas.
+     */
+    async tecla(nome) {
+      const codigos = { Escape: 27, Enter: 13, Tab: 9 };
+      const codigo = codigos[nome];
+      if (codigo === undefined) throw new Error(`tecla não mapeada: ${nome}`);
+      for (const type of ['keyDown', 'keyUp']) {
+        await tentar('Input.dispatchKeyEvent', {
+          type,
+          key: nome,
+          code: nome,
+          windowsVirtualKeyCode: codigo,
+          nativeVirtualKeyCode: codigo,
+        });
+      }
+    },
     async capturar(caminho, completa = true) {
       mkdirSync(dirname(caminho), { recursive: true });
       const r = await enviar('Page.captureScreenshot', {

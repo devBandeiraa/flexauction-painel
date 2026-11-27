@@ -643,7 +643,11 @@ function LinhaItem({
   return (
     <li className="px-3 py-2.5">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1">
+        {/* `flex-[1_1_10rem]`: com `flex-1` e o irmão `shrink-0`, em 320 px a
+            descrição colapsa para ~36 px e os 200 caracteres do limite viram
+            uma tira de um caractere por linha. A base de 10rem segura a coluna;
+            o `flex-wrap` do pai quebra o grupo do valor para a linha de baixo. */}
+        <div className="min-w-0 flex-[1_1_10rem]">
           <p className="text-[0.9375rem] font-medium leading-snug text-ink">
             <span className="break-words">{item.descricao}</span>
           </p>
@@ -694,9 +698,9 @@ function LinhaItem({
           aviso no topo da tela, a seis linhas de distância, não se liga ao
           gesto que o produziu. */}
       {estado.erro ? (
-        <p className="mt-2 text-xs font-medium text-danger" key={estado.tentativa}>
+        <Aviso tom="erro" urgente className="mt-2" key={estado.tentativa}>
           {estado.erro}
-        </p>
+        </Aviso>
       ) : null}
     </li>
   );

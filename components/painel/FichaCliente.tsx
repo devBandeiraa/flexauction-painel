@@ -940,7 +940,7 @@ export function PainelSecoesFuturas({ ficha }: { ficha: Ficha }) {
             <dt className="text-[0.8125rem] font-medium text-ink-soft">{secao.titulo}</dt>
             <dd className="mt-0.5 text-xs leading-relaxed text-muted">
               {secao.conteudo}
-              <span className="mt-1 block text-muted/80">Previsto na {secao.tarefa}.</span>
+              <span className="mt-1 block text-muted">Previsto na {secao.tarefa}.</span>
             </dd>
           </div>
         ))}

@@ -702,7 +702,10 @@ function LinhaDoCatalogo({
           ) : null}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+        {/* Sem `shrink-0`: as cinco etiquetas somam ~457 px contra 256 px
+            úteis, e "Restrito" e "Vários arquivos" — que mudam a regra do
+            documento — eram as primeiras a sair pelo corte do `<ul>`. */}
+        <div className="flex flex-wrap items-center gap-1.5">
           {tipo.ativo ? null : <Etiqueta tom="neutro">Desativado</Etiqueta>}
           <Etiqueta tom={TOM_EXIGENCIA[tipo.obrigatoriedade]}>
             {tipo.rotuloObrigatoriedade}
@@ -1006,6 +1009,16 @@ export function CatalogoDocumentos({ visao, tokenCsrf, acoes }: CatalogoDocument
         </Aviso>
       ) : (
         <>
+          {/* Desativar o último tipo ativo é alcançável pelo botão da linha, e
+              o bloco "Em vigor" simplesmente desaparecia: a tela precisa dizer
+              que o cadastro deixou de pedir documento algum. */}
+          {ativos.length === 0 ? (
+            <Aviso tom="alerta" titulo="Nenhum tipo está em vigor">
+              Todos os tipos foram desativados, então o cadastro não pede documento nenhum e a
+              análise documental não tem o que conferir. Reative ao menos os itens que a Flex exige
+              de toda empresa.
+            </Aviso>
+          ) : null}
           <Bloco
             titulo="Em vigor"
             explicacao="Nesta ordem, é o que o interessado vê no cadastro e o que a análise documental cobra."

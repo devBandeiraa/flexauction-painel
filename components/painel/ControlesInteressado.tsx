@@ -1243,7 +1243,10 @@ function ControleProposta({
                       {p.congelada ? ' · congelada' : ''}
                     </span>
                   </span>
-                  <span className="shrink-0 text-xs tabular-nums text-ink-soft">
+                  {/* Os dois valores somam ~250 px contra ~230 px úteis em
+                      320 px: sem `basis-full` o par forçava a rolagem
+                      horizontal do documento, porque nada acima recorta. */}
+                  <span className="basis-full text-xs tabular-nums text-ink-soft sm:basis-auto sm:shrink-0">
                     {formatarReais(p.unicaCentavos)} único · {formatarReais(p.mensalCentavos)}/mês
                   </span>
                 </Link>

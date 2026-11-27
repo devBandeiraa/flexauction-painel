@@ -46,7 +46,7 @@ export function MolduraPainel({
       {/* O cabeçalho acompanha a rolagem: numa fila de 25 linhas, voltar ao
           topo para trocar de área é atrito sem motivo. */}
       <header className="sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
-        <div className="mx-auto flex w-full max-w-[90rem] items-center gap-4 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex w-full min-w-0 max-w-[90rem] items-center gap-4 px-4 py-3 sm:px-6">
           <Link
             href="/admin"
             className="shrink-0 rounded-md transition-opacity hover:opacity-80"
@@ -56,7 +56,7 @@ export function MolduraPainel({
           </Link>
 
           {navegacao.length > 0 ? (
-            <nav aria-label="Áreas do Painel" className="hidden md:block">
+            <nav aria-label="Áreas do Painel" className="hidden min-w-0 md:block">
               <ul className="flex items-center gap-1">
                 {navegacao.map((item) => (
                   <li key={item.href}>
@@ -79,9 +79,14 @@ export function MolduraPainel({
           ) : null}
 
           <div className="ml-auto flex items-center gap-3">
-            <div className="hidden text-right leading-tight sm:block">
-              <p className="text-[0.8125rem] font-medium text-ink">{usuario.nome}</p>
-              <p className="text-xs text-muted">{usuario.papel}</p>
+            {/* O nome vai até 120 caracteres (`TEXT` no banco): sem teto e sem
+                truncagem, entre 768 e ~900 px ele empurrava o cabeçalho e punha
+                a página inteira a rolar na horizontal, em todas as telas. */}
+            <div className="hidden min-w-0 text-right leading-tight sm:block">
+              <p className="max-w-[12rem] truncate text-[0.8125rem] font-medium text-ink" title={usuario.nome}>
+                {usuario.nome}
+              </p>
+              <p className="max-w-[12rem] truncate text-xs text-muted">{usuario.papel}</p>
             </div>
             <form action={acaoSair}>
               <input type="hidden" name="_csrf" value={tokenCsrf} />

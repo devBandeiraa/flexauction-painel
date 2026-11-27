@@ -415,9 +415,11 @@ export function ListaClientes({ pagina, filtro, caminho }: ListaClientesProps) {
 
   return (
     <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      {/* Desktop */}
-      <div className="hidden lg:block">
-        <table className="w-full border-collapse text-[0.8125rem]">
+      {/* Desktop. `overflow-x-auto` aqui, e não no container externo, para o
+          recorte arredondado continuar no lugar: oito colunas pedem ~1.300 px e
+          o `overflow-hidden` do pai cortava o excesso em silêncio, sem barra. */}
+      <div className="hidden overflow-x-auto lg:block">
+        <table className="w-full min-w-[56rem] border-collapse text-[0.8125rem]">
           <caption className="sr-only">
             Clientes, {pagina.primeiro} a {pagina.ultimo} de {pagina.total}, ordenados por{' '}
             {rotuloDaOrdenacaoCarteira(filtro.ordenarPor)}
