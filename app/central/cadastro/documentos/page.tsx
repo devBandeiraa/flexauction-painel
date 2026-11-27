@@ -7,6 +7,9 @@ import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
 import { Aviso } from '@/components/ui/Aviso';
 import { classesBotao } from '@/components/ui/Botao';
 import { banco } from '@/lib/db/driver';
+import { SemAcessoAoCadastro } from '@/components/cadastro/SemAcessoAoCadastro';
+import { pode } from '@/lib/auth/rbac';
+import { podeLerCadastro } from '@/lib/cadastro/guardas';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { cadastroAberto } from '@/lib/cadastro/dados-empresa';
 import {
@@ -61,6 +64,9 @@ export default function PassoDocumentosPage({
   searchParams?: Record<string, string | string[] | undefined>;
 }) {
   const { ctx } = exigirSessaoDaPagina('CENTRAL', ROTA_DOCUMENTOS);
+  // A biblioteca recusa a leitura sem `cadastro.ler` (D-278); aqui a recusa
+  // vira texto, porque a pessoa está autenticada — só não tem esta permissão.
+  if (!podeLerCadastro(ctx)) return <SemAcessoAoCadastro papel={ctx.papel} />;
   const db = banco();
 
   // O cadastro vem da organização da sessão, como no passo da empresa: nenhum
@@ -88,6 +94,10 @@ export default function PassoDocumentosPage({
   }
 
   const visao = visaoDosDocumentos(db, ctx);
+  // Anexar arquivo é `documento.enviar` (área CENTRAL), que técnico, consulta e
+  // representante legal não têm. `enviarDocumento` já recusa e audita; aqui a
+  // tela deixa de prometer o que o servidor nega (D-278).
+  const podeEnviarDocumento = pode(ctx, 'documento.enviar');
   const conclusoes = conclusoesDoLead(lead, {
     documentos: visao.obrigatoriosFaltando === 0,
   });
@@ -142,11 +152,19 @@ export default function PassoDocumentosPage({
             : ''}
         </p>
 
+        {podeEnviarDocumento ? null : (
+          <Aviso tom="informacao" titulo="Você não pode anexar documento">
+            O seu perfil vê os documentos do cadastro, mas não pode enviar arquivo. Quem anexa é o
+            administrador ou o financeiro da sua empresa.
+          </Aviso>
+        )}
+
         <ListaDocumentos
           acao={enviarDocumentoDoCadastro}
           tokenCsrf={tokenCsrfDaPagina('CENTRAL', ctx.sessaoId)}
           grupos={visao.grupos}
           rotaArquivo={ROTA_ARQUIVO}
+          podeEnviar={podeEnviarDocumento}
         />
 
         <nav className="flex flex-wrap items-center gap-3" aria-label="Navegação entre os passos">

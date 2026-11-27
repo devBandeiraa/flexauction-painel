@@ -70,7 +70,7 @@ const {
 } = await import('../../lib/propostas/fluxo-proposta.ts');
 const { visaoDaProposta, propostasDoLead } = await import('../../lib/propostas/visao-proposta.ts');
 const { ACAO_PROPOSTA } = await import('../../lib/propostas/montagem.ts');
-const { eventosDaEntidade } = await import('../../lib/auditoria.ts');
+const { eventosDaEntidade } = await import('../ajuda/auditoria-bruta.ts');
 const acoesLead = await import('../../app/admin/interessados/acoes.ts');
 const acoesProposta = await import('../../app/admin/propostas/acoes.ts');
 

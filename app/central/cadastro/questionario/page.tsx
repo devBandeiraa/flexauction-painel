@@ -7,6 +7,8 @@ import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
 import { Aviso } from '@/components/ui/Aviso';
 import { classesBotao } from '@/components/ui/Botao';
 import { banco } from '@/lib/db/driver';
+import { SemAcessoAoCadastro } from '@/components/cadastro/SemAcessoAoCadastro';
+import { podeEditarCadastro, podeLerCadastro } from '@/lib/cadastro/guardas';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { cadastroAberto } from '@/lib/cadastro/dados-empresa';
 import {
@@ -38,6 +40,9 @@ export default function PassoQuestionarioPage({
   searchParams?: Record<string, string | string[] | undefined>;
 }) {
   const { ctx } = exigirSessaoDaPagina('CENTRAL', ROTA_QUESTIONARIO);
+  // A biblioteca recusa a leitura sem `cadastro.ler` (D-278); aqui a recusa
+  // vira texto, porque a pessoa está autenticada — só não tem esta permissão.
+  if (!podeLerCadastro(ctx)) return <SemAcessoAoCadastro papel={ctx.papel} />;
   const db = banco();
 
   // O cadastro vem da organização da sessão, como nos outros passos: nenhum id
@@ -110,15 +115,22 @@ export default function PassoQuestionarioPage({
           </Aviso>
         ) : null}
 
-        <FormularioQuestionario
-          // A chave remonta o formulário a cada parte: os campos são
-          // controlados e nascem do que está gravado naquela parte.
-          key={visao.bloco.chave}
-          acao={salvarBlocoDoQuestionario}
-          tokenCsrf={tokenCsrfDaPagina('CENTRAL', ctx.sessaoId)}
-          visao={visao}
-          rota={ROTA_QUESTIONARIO}
-        />
+        {podeEditarCadastro(ctx) ? (
+          <FormularioQuestionario
+            // A chave remonta o formulário a cada parte: os campos são
+            // controlados e nascem do que está gravado naquela parte.
+            key={visao.bloco.chave}
+            acao={salvarBlocoDoQuestionario}
+            tokenCsrf={tokenCsrfDaPagina('CENTRAL', ctx.sessaoId)}
+            visao={visao}
+            rota={ROTA_QUESTIONARIO}
+          />
+        ) : (
+          <Aviso tom="informacao" titulo="Você não pode alterar o cadastro">
+            O seu perfil vê as respostas do questionário, mas não pode salvar alteração. Quem edita o cadastro é o
+            administrador da sua empresa.
+          </Aviso>
+        )}
 
         <nav className="flex flex-wrap items-center gap-3" aria-label="Navegação entre os passos">
           <Link

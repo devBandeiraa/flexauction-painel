@@ -47,7 +47,7 @@ import {
 import { LIMITE_MOTIVO_DECISAO } from '../../lib/dominio/proposta.ts';
 import { EscopoIncorretoError } from '../../lib/auth/rbac.ts';
 import { PermissaoNegadaError } from '../../lib/auth/rbac.ts';
-import { eventosDaEntidade } from '../../lib/auditoria.ts';
+import { eventosDaEntidade } from '../ajuda/auditoria-bruta.ts';
 import { definirEscritor } from '../../lib/log.ts';
 
 definirEscritor(() => {});

@@ -40,6 +40,7 @@ import { repositorio } from '../db/repositorio.ts';
 import { orgIdObrigatorio, type Contexto } from '../tenant/contexto.ts';
 import { registrarEvento, type Ator, type Origem } from '../auditoria.ts';
 import { cadastroAberto } from './dados-empresa.ts';
+import { exigirLeituraDeCadastro, podeEditarCadastro } from './guardas.ts';
 import { PASSOS, type ChavePasso } from './passos.ts';
 
 export const ACAO_RASCUNHO = {
@@ -89,7 +90,11 @@ export type Rascunho = {
   atualizadoEm: string;
 };
 
-export type MotivoRecusaRascunho = 'sem_cadastro' | 'cadastro_enviado' | 'rascunho_grande';
+export type MotivoRecusaRascunho =
+  | 'sem_cadastro'
+  | 'cadastro_enviado'
+  | 'rascunho_grande'
+  | 'sem_permissao';
 
 export type ResultadoRascunho =
   | { ok: true; etapa: EtapaRascunho; campos: number; vazio: boolean }
@@ -105,6 +110,9 @@ export const MENSAGEM_RECUSA_RASCUNHO: Record<MotivoRecusaRascunho, string> = {
   rascunho_grande:
     'Não conseguimos guardar este formulário: há mais conteúdo do que o rascunho aceita. ' +
     'Reduza o texto dos campos mais longos e salve de novo.',
+  sem_permissao:
+    'O seu perfil pode ver o cadastro, mas não alterá-lo. Peça ao administrador da sua empresa para ' +
+    'concluir esta etapa ou para ajustar o seu perfil.',
 };
 
 export type ContextoRascunho = {
@@ -180,6 +188,9 @@ function paraRascunho(linha: LinhaRascunho): Rascunho {
 
 /** Rascunho do cadastro aberto da organização da sessão, se houver. */
 export function lerRascunho(db: Banco, ctx: Contexto, leadId: string): Rascunho | null {
+  // O rascunho é o formulário como foi digitado: tem os mesmos dados do
+  // cadastro, inclusive CPF do representante. Mesma guarda da leitura gravada.
+  exigirLeituraDeCadastro(ctx);
   const linha = repositorio(db, ctx).lista<LinhaRascunho>('cadastro_rascunhos', {
     onde: 'lead_id = ?',
     parametros: [leadId],
@@ -209,6 +220,7 @@ export function autorDoRascunho(
   ctx: Contexto,
   rascunho: Rascunho | null,
 ): string | null {
+  exigirLeituraDeCadastro(ctx);
   const userId = rascunho?.atualizadoPorUserId;
   if (!userId || userId === ctx.userId) return null;
 
@@ -339,6 +351,8 @@ export function salvarRascunho(
   entrada: { etapa: EtapaRascunho; campos: Record<string, string> },
   contexto: ContextoRascunho,
 ): ResultadoRascunho {
+  // Guardar sem validar é escrita no cadastro como qualquer outra (D-278).
+  if (!podeEditarCadastro(ctx)) return { ok: false, motivo: 'sem_permissao' };
   const agora = contexto.agora ?? new Date();
   const iso = agora.toISOString();
   const orgId = orgIdObrigatorio(ctx);
@@ -409,6 +423,7 @@ export function descartarRascunho(
   alvo: { etapa?: EtapaRascunho },
   contexto: ContextoRascunho,
 ): ResultadoDescarte {
+  if (!podeEditarCadastro(ctx)) return { ok: false, motivo: 'sem_permissao' };
   const agora = contexto.agora ?? new Date();
   const iso = agora.toISOString();
   const orgId = orgIdObrigatorio(ctx);

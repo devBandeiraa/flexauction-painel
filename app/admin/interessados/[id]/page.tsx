@@ -143,7 +143,7 @@ export default function FichaInteressadoPage({
   // linha é copiada para objeto novo — `node:sqlite` devolve protótipo `null`,
   // que o React recusa na fronteira servidor/cliente.
   const motivos = permissoes.editar
-    ? motivosDePerdaAtivos(db).map((m) => ({
+    ? motivosDePerdaAtivos(db, ctx).map((m) => ({
         id: m.id,
         nome: m.nome,
         exigeDetalhe: m.exigeDetalhe,

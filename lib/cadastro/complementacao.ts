@@ -33,7 +33,7 @@
 import type { Banco } from '../db/driver.ts';
 import { repositorio } from '../db/repositorio.ts';
 import { escopoDeDados, temPermissao, type Contexto } from '../tenant/contexto.ts';
-import { exigirPermissao } from '../auth/rbac.ts';
+import { exigirAlguma, exigirPermissao } from '../auth/rbac.ts';
 import { registrarAlteracao, registrarEvento, type Ator, type Origem } from '../auditoria.ts';
 import { log } from '../log.ts';
 import { config } from '../config/ambiente.ts';
@@ -220,6 +220,16 @@ function linhasDoLead(
   });
 }
 
+/**
+ * Quem alcança a pendência: no Painel, qualquer leitura da superfície do
+ * cadastro (o lead ou o dossiê); na Central, quem lê o cadastro da própria
+ * empresa. O recorte por empresa continua sendo do repositório.
+ */
+function exigirLeituraDePendencias(ctx: Contexto): void {
+  if (ctx.escopo === 'FLEX') exigirAlguma(ctx, ['lead.ler', 'documento.ler']);
+  else exigirPermissao(ctx, 'cadastro.ler');
+}
+
 /** Pendências do lead como a equipe as lê. Exige a organização quando é a Flex. */
 export function pendenciasDoLead(
   db: Banco,
@@ -227,6 +237,14 @@ export function pendenciasDoLead(
   leadId: string,
   opcoes?: Alcance & { incluirEncerradas?: boolean },
 ): PendenciaInterna[] {
+  // Guarda própria (D-250), e dependente do escopo porque esta leitura serve
+  // às duas áreas: no Painel ela desenha a fila de pendências — e quem analisa
+  // documento também a lê, sendo que SUPORTE e TECNICO não têm `lead.ler` —, e
+  // na Central ela conta o que ainda falta quando o interessado responde um
+  // pedido. `nota_interna` sai desta consulta mas nunca chega à tela do
+  // interessado: a visão pública é outro tipo, montado por
+  // `complementacoesVisiveis`, que não carrega o campo.
+  exigirLeituraDePendencias(ctx);
   return linhasDoLead(db, ctx, leadId, opcoes).map(paraInterna);
 }
 
@@ -267,6 +285,10 @@ export function complementacoesVisiveis(
   leadId: string,
   agora = new Date(),
 ): ComplementacaoVisivel[] {
+  // Guarda própria também aqui (D-250): esta leitura não passa por
+  // `pendenciasDoLead`, vai direto ao apoio privado, e guarda emprestada do
+  // chamador é justamente o desenho que a varredura veio desfazer.
+  exigirLeituraDePendencias(ctx);
   const linhas = linhasDoLead(db, ctx, leadId);
 
   const visiveis = linhas.map((linha): ComplementacaoVisivel => {

@@ -174,7 +174,9 @@ export function processarEmpresa(dados: FormData, tentativa = Date.now()): Estad
     }
     return {
       erro: MENSAGEM_RECUSA_EMPRESA[resultado.motivo],
-      bloqueado: resultado.motivo === 'cadastro_enviado',
+      // Bloqueado também na recusa por permissão: deixar o formulário vivo
+      // convidaria a pessoa a tentar de novo o que o servidor nunca aceita.
+      bloqueado: resultado.motivo === 'cadastro_enviado' || resultado.motivo === 'sem_permissao',
       valores: devolver(dados),
       tentativa,
     };

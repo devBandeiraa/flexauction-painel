@@ -31,7 +31,7 @@ import { novoId } from '../dominio/id.ts';
 import { repositorio } from '../db/repositorio.ts';
 import { orgIdObrigatorio, type Contexto } from '../tenant/contexto.ts';
 import { registrarEvento, type Ator, type Origem } from '../auditoria.ts';
-import { pode } from '../auth/rbac.ts';
+import { pode, exigirPermissao } from '../auth/rbac.ts';
 import {
   portaArmazenamento,
   chaveDaVersaoPorId,
@@ -164,6 +164,10 @@ export function documentosDaOrganizacao(
   ctx: Contexto,
   opcoes?: { organizacao?: string | null; lead?: string | null },
 ): Array<{ documento: LinhaDocumento; versaoAtual: VersaoDocumento | null; status: StatusDocumento }> {
+  // Guarda própria (D-250): esta leitura entrega o nome de arquivo e a decisão
+  // de todo dossiê da empresa, e tem quatro chamadores nas duas áreas.
+  // 'documento.ler' é de área AMBAS, então serve ao Painel e à Central.
+  exigirPermissao(ctx, 'documento.ler');
   const repo = repositorio(db, ctx);
   const alcance =
     opcoes?.organizacao === undefined ? {} : { organizacao: opcoes.organizacao };
@@ -211,6 +215,7 @@ export function versoesDoDocumento(
   documentoId: string,
   opcoes?: { organizacao?: string | null },
 ): VersaoDocumento[] {
+  exigirPermissao(ctx, 'documento.ler');
   return repositorio(db, ctx).lista<VersaoDocumento>('documento_versoes', {
     onde: 'documento_id = ?',
     parametros: [documentoId],

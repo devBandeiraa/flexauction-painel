@@ -39,6 +39,7 @@ import {
 import { eEnderecoPlausivel } from '../integracoes/email/porta.ts';
 import { registrarAlteracao, registrarEvento, type Origem, type Ator } from '../auditoria.ts';
 import { eStatusLead, type StatusLead } from '../dominio/lead-status.ts';
+import { exigirLeituraDeCadastro, podeEditarCadastro } from './guardas.ts';
 
 export { UFS };
 
@@ -403,6 +404,9 @@ export type LeadDoCadastro = {
  * repositório, não desta consulta.
  */
 export function cadastroAberto(db: Banco, ctx: Contexto): LeadDoCadastro | null {
+  // Guarda própria, não emprestada da página (D-250): esta linha carrega CNPJ,
+  // razão social e o representante legal.
+  exigirLeituraDeCadastro(ctx);
   const linhas = repositorio(db, ctx).lista<LeadDoCadastro>('leads', {
     onde: "status NOT IN ('GANHO', 'PERDIDO', 'ARQUIVADO')",
     ordem: { coluna: 'criado_em', direcao: 'desc' },
@@ -429,6 +433,7 @@ export function cadastroAberto(db: Banco, ctx: Contexto): LeadDoCadastro | null 
  * organização"; quem só mostra situação usa este.
  */
 export function cadastroMaisRecente(db: Banco, ctx: Contexto): LeadDoCadastro | null {
+  exigirLeituraDeCadastro(ctx);
   const linhas = repositorio(db, ctx).lista<LeadDoCadastro>('leads', {
     ordem: { coluna: 'criado_em', direcao: 'desc' },
     limite: 1,
@@ -446,6 +451,8 @@ export function contatosDoCadastro(
   ctx: Contexto,
   leadId: string,
 ): Record<string, { id: string; nome: string; email: string | null; telefone: string | null }> {
+  // Nome, e-mail e telefone de pessoa: leitura com guarda própria.
+  exigirLeituraDeCadastro(ctx);
   const linhas = repositorio(db, ctx).lista<{
     id: string;
     tipo: string;
@@ -469,7 +476,11 @@ export function contatosDoCadastro(
   return mapa;
 }
 
-export type MotivoRecusaEmpresa = 'sem_cadastro' | 'cadastro_enviado' | 'dados_invalidos';
+export type MotivoRecusaEmpresa =
+  | 'sem_cadastro'
+  | 'cadastro_enviado'
+  | 'dados_invalidos'
+  | 'sem_permissao';
 
 export type ResultadoEmpresa =
   | { ok: true; leadId: string; camposAlterados: string[] }
@@ -485,6 +496,9 @@ export const MENSAGEM_RECUSA_EMPRESA: Record<
   cadastro_enviado:
     'Este cadastro já foi enviado para análise e não pode mais ser alterado por aqui. Para corrigir ' +
     'alguma informação, responda o e-mail do protocolo ou fale com a nossa equipe.',
+  sem_permissao:
+    'O seu perfil pode ver o cadastro, mas não alterá-lo. Peça ao administrador da sua empresa para ' +
+    'salvar esta etapa ou para ajustar o seu perfil.',
 };
 
 export type ContextoSalvar = {
@@ -514,6 +528,11 @@ export function salvarDadosEmpresa(
   const iso = agora.toISOString();
   const orgId = orgIdObrigatorio(ctx);
   const repo = repositorio(db, ctx);
+
+  // Todo papel de cliente lê o cadastro; só o administrador o edita
+  // (001_base.sql). Antes da varredura da 4.0, nada conferia isto aqui, e
+  // financeiro, técnico e consulta salvavam razão social e representante legal.
+  if (!podeEditarCadastro(ctx)) return { ok: false, motivo: 'sem_permissao' };
 
   // Uma transação só, aberta antes da primeira leitura (D-212, D-272). O
   // status do cadastro e os contatos de agora decidem o que é escrito, e os

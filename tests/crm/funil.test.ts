@@ -616,7 +616,8 @@ describe('moverEtapa — motivo de perda', () => {
 
   test('catálogo: ativos em ordem, e motivo desativado continua legível por id', () => {
     const { db } = cenarioDuasEmpresas();
-    const ativos = motivosDePerdaAtivos(db);
+    const ctx = comercial(db);
+    const ativos = motivosDePerdaAtivos(db, ctx);
     assert.equal(ativos.length, 8);
     assert.equal(ativos[0]?.chave, 'PRECO');
     assert.equal(ativos.at(-1)?.chave, 'OUTRO');
@@ -625,10 +626,10 @@ describe('moverEtapa — motivo de perda', () => {
 
     const preco = motivoPorChave(db, 'PRECO');
     db.run('UPDATE motivos_perda SET ativo = 0 WHERE id = ?', [preco]);
-    assert.equal(motivosDePerdaAtivos(db).length, 7);
+    assert.equal(motivosDePerdaAtivos(db, ctx).length, 7);
     // Lead perdido no passado precisa continuar dizendo por quê.
-    assert.equal(motivoDePerda(db, preco)?.ativo, false);
-    assert.equal(motivoDePerda(db, 'mpd_nao_existe'), null);
+    assert.equal(motivoDePerda(db, ctx, preco)?.ativo, false);
+    assert.equal(motivoDePerda(db, ctx, 'mpd_nao_existe'), null);
   });
 });
 

@@ -31,6 +31,14 @@ export type ListaDocumentosProps = {
   grupos: readonly GrupoDocumento[];
   /** Endereço da rota que emite o link assinado e entrega o arquivo. */
   rotaArquivo: string;
+  /**
+   * Tem `documento.enviar`? Sem a permissão, a lista fica em leitura: os
+   * arquivos já enviados continuam visíveis (quem lê o dossiê os vê), e o
+   * campo de arquivo sai da tela. `enviarDocumento` recusaria de qualquer
+   * forma e registraria a recusa na trilha — mostrar o campo seria convidar a
+   * pessoa a escolher um arquivo de 15 MB para ouvir "não" no fim (D-278).
+   */
+  podeEnviar: boolean;
 };
 
 const TOM_POR_STATUS: Record<StatusDocumento, TomEtiqueta> = {
@@ -306,11 +314,13 @@ function LinhaDocumento({
   acao,
   tokenCsrf,
   rotaArquivo,
+  podeEnviar,
 }: {
   grupo: GrupoDocumento;
   acao: AcaoDocumento;
   tokenCsrf: string;
   rotaArquivo: string;
+  podeEnviar: boolean;
 }) {
   const [estado, setEstado] = React.useState<EstadoDocumentos>(ESTADO_DOCUMENTOS_INICIAL);
   const [enviando, setEnviando] = React.useState(false);
@@ -427,7 +437,7 @@ function LinhaDocumento({
         />
       ))}
 
-      {aberto ? (
+      {aberto && podeEnviar ? (
         <form ref={formulario} onSubmit={aoEnviar} className="mt-4 space-y-3">
           <input type="hidden" name="_csrf" value={tokenCsrf} />
           <input type="hidden" name="chaveTipo" value={grupo.chave} />
@@ -537,6 +547,7 @@ export function ListaDocumentos({
   tokenCsrf,
   grupos,
   rotaArquivo,
+  podeEnviar,
 }: ListaDocumentosProps) {
   if (grupos.length === 0) {
     return (
@@ -556,6 +567,7 @@ export function ListaDocumentos({
           acao={acao}
           tokenCsrf={tokenCsrf}
           rotaArquivo={rotaArquivo}
+          podeEnviar={podeEnviar}
         />
       ))}
     </ul>

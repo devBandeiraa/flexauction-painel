@@ -78,7 +78,7 @@ const { enviarContrato, registrarAceitePeloPainel } = await import(
   '../../lib/contratos/formalizacao.ts'
 );
 const { MENSAGEM_SESSAO_PAINEL } = await import('../../lib/painel/porteiro.ts');
-const { eventosDaEntidade } = await import('../../lib/auditoria.ts');
+const { eventosDaEntidade } = await import('../ajuda/auditoria-bruta.ts');
 const acoesLead = await import('../../app/admin/interessados/acoes.ts');
 const acoesProposta = await import('../../app/admin/propostas/acoes.ts');
 const acoesContrato = await import('../../app/admin/contratos/acoes.ts');

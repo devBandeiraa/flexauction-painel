@@ -38,7 +38,7 @@ import {
   versaoAtual,
 } from '../../lib/propostas/montagem.ts';
 import { EscopoIncorretoError, PermissaoNegadaError } from '../../lib/auth/rbac.ts';
-import { eventosDaEntidade } from '../../lib/auditoria.ts';
+import { eventosDaEntidade } from '../ajuda/auditoria-bruta.ts';
 import { definirEscritor } from '../../lib/log.ts';
 
 definirEscritor(() => {});

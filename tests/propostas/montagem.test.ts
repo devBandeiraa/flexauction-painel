@@ -44,7 +44,7 @@ import {
   escopoDeDados,
 } from '../../lib/tenant/contexto.ts';
 import { PermissaoNegadaError } from '../../lib/auth/rbac.ts';
-import { eventosDaEntidade } from '../../lib/auditoria.ts';
+import { eventosDaEntidade } from '../ajuda/auditoria-bruta.ts';
 import { definirEscritor } from '../../lib/log.ts';
 import type { Banco } from '../../lib/db/driver.ts';
 

@@ -9,6 +9,8 @@ import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
 import { Aviso } from '@/components/ui/Aviso';
 import { classesBotao } from '@/components/ui/Botao';
 import { banco } from '@/lib/db/driver';
+import { SemAcessoAoCadastro } from '@/components/cadastro/SemAcessoAoCadastro';
+import { podeEditarCadastro, podeLerCadastro } from '@/lib/cadastro/guardas';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { visaoDaRevisao, visaoDoAcompanhamento } from '@/lib/cadastro/visao-revisao';
 import { conclusoesDoLead, ROTA_QUESTIONARIO, ROTA_REVISAO, trilha } from '@/lib/cadastro/passos';
@@ -38,6 +40,9 @@ export const dynamic = 'force-dynamic';
  */
 export default function PassoRevisaoPage() {
   const { ctx } = exigirSessaoDaPagina('CENTRAL', ROTA_REVISAO);
+  // A biblioteca recusa a leitura sem `cadastro.ler` (D-278); aqui a recusa
+  // vira texto, porque a pessoa está autenticada — só não tem esta permissão.
+  if (!podeLerCadastro(ctx)) return <SemAcessoAoCadastro papel={ctx.papel} />;
   const db = banco();
 
   const visao = visaoDaRevisao(db, ctx);
@@ -127,11 +132,18 @@ export default function PassoRevisaoPage() {
           </nav>
         ) : (
           <div className="space-y-5 border-t border-line pt-6">
-            <FormularioEnvio
-              acao={enviarCadastroParaAnalise}
-              tokenCsrf={tokenCsrfDaPagina('CENTRAL', ctx.sessaoId)}
-              podeEnviar={visao.podeEnviar}
-            />
+            {podeEditarCadastro(ctx) ? (
+              <FormularioEnvio
+                acao={enviarCadastroParaAnalise}
+                tokenCsrf={tokenCsrfDaPagina('CENTRAL', ctx.sessaoId)}
+                podeEnviar={visao.podeEnviar}
+              />
+            ) : (
+              <Aviso tom="informacao" titulo="Você não pode enviar o cadastro">
+                O seu perfil vê o cadastro, mas quem envia para análise é o administrador da sua
+                empresa.
+              </Aviso>
+            )}
             <nav aria-label="Navegação entre os passos">
               <Link
                 href={ROTA_QUESTIONARIO}

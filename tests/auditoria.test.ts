@@ -7,13 +7,13 @@ import {
   ORIGEM_SISTEMA,
   atorDoContexto,
   dadosDaRequisicao,
-  eventosDaEntidade,
   origemDoContexto,
   registrarAlteracao,
   registrarAutenticacao,
   registrarEvento,
   type LinhaAuditoria,
 } from '../lib/auditoria.ts';
+import { eventosDaEntidade } from './ajuda/auditoria-bruta.ts';
 import { definirEscritor, MARCA_REDIGIDO } from '../lib/log.ts';
 
 // A auditoria também escreve no log; o teste não quer ruído na saída.

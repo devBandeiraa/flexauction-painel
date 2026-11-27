@@ -6,6 +6,8 @@ import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
 import { Aviso } from '@/components/ui/Aviso';
 import { classesBotao } from '@/components/ui/Botao';
 import { banco } from '@/lib/db/driver';
+import { SemAcessoAoCadastro } from '@/components/cadastro/SemAcessoAoCadastro';
+import { podeEditarCadastro, podeLerCadastro } from '@/lib/cadastro/guardas';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import {
   cadastroAberto,
@@ -105,6 +107,9 @@ function quando(iso: string): string {
 export default function PassoEmpresaPage() {
   const { ctx } = exigirSessaoDaPagina('CENTRAL', ROTA_EMPRESA);
   const db = banco();
+  // A biblioteca recusa a leitura sem `cadastro.ler` (D-278); aqui a recusa
+  // vira texto, porque a pessoa está autenticada — só não tem esta permissão.
+  if (!podeLerCadastro(ctx)) return <SemAcessoAoCadastro papel={ctx.papel} />;
 
   // O cadastro vem pela organização da sessão. Nenhum id de lead na URL: se
   // houvesse, trocá-lo abriria o cadastro de outra empresa.
@@ -130,6 +135,11 @@ export default function PassoEmpresaPage() {
     );
   }
 
+  // Todo papel de cliente lê o cadastro; só o administrador o edita. Sem a
+  // permissão, o formulário sai da tela: deixá-lo ali seria convidar a pessoa a
+  // digitar vinte campos para a gravação recusar no fim (D-278).
+  const podeEditar = podeEditarCadastro(ctx);
+
   const conclusoes = conclusoesDoLead(lead);
   const passos = trilha('empresa', conclusoes);
   const enviado = lead.status !== 'RASCUNHO';
@@ -151,7 +161,9 @@ export default function PassoEmpresaPage() {
           apoio={
             enviado
               ? 'Estes são os dados que a sua empresa enviou para análise.'
-              : 'Preencha com o que consta nos documentos oficiais. Você pode salvar e voltar quantas vezes quiser enquanto o cadastro não for enviado.'
+              : podeEditar
+                ? 'Preencha com o que consta nos documentos oficiais. Você pode salvar e voltar quantas vezes quiser enquanto o cadastro não for enviado.'
+                : 'Este passo é do administrador da sua empresa. O seu perfil acompanha o cadastro, mas não preenche este formulário.'
           }
         />
 
@@ -167,6 +179,11 @@ export default function PassoEmpresaPage() {
               Ir para a Central
             </Link>
           </div>
+        ) : !podeEditar ? (
+          <Aviso tom="informacao" titulo="Você não pode alterar o cadastro">
+            O seu perfil vê os dados da empresa, mas não pode salvar alteração. Quem edita o cadastro é o
+            administrador da sua empresa.
+          </Aviso>
         ) : (
           <FormularioEmpresa
             acao={salvarEmpresa}

@@ -51,7 +51,7 @@ import { novoId } from '../dominio/id.ts';
 import { repositorio } from '../db/repositorio.ts';
 import { escopoDeDados, type Contexto } from '../tenant/contexto.ts';
 import { registrarEvento, type Ator, type Origem } from '../auditoria.ts';
-import { pode } from '../auth/rbac.ts';
+import { pode, exigirEscopo, exigirPermissao } from '../auth/rbac.ts';
 import { arquivoLiberavel, type AcaoAcesso } from '../dominio/documentos.ts';
 import { portaArmazenamento, type PortaArmazenamento } from '../integracoes/armazenamento/index.ts';
 import {
@@ -498,6 +498,9 @@ export function acessosDoDocumento(
   documentoId: string,
   opcoes?: { limite?: number; organizacao?: string | null },
 ): LinhaAcesso[] {
+  // A trilha diz quem abriu o quê e de qual IP: quem lê o documento lê o
+  // histórico dele, e ninguém mais. Guarda própria (D-250).
+  exigirPermissao(ctx, 'documento.ler');
   return repositorio(db, ctx).lista<LinhaAcesso>('documento_acessos', {
     onde: 'documento_id = ?',
     parametros: [documentoId],
@@ -525,7 +528,17 @@ export function organizacaoDoDocumento(
   ctx: Contexto,
   documentoId: string,
 ): string | null {
-  if (ctx.escopo !== 'FLEX') return null;
+  // Guarda própria, como na gêmea `organizacaoDoLead` (D-250): escopo **e**
+  // permissão. Recortar por área não é conferir permissão — TECNICO entra pelo
+  // Painel e não tem `documento.ler`.
+  exigirEscopo(ctx, 'FLEX');
+  exigirPermissao(ctx, 'documento.ler');
+  if (typeof documentoId !== 'string' || documentoId === '') return null;
+  // Sem `organization_id` no WHERE, e é a única exceção honesta a D-252: esta
+  // consulta **resolve** o tenant a partir do id do documento, e repetir o
+  // filtro exigiria já saber a resposta. O que a sustenta é a guarda acima: só
+  // a equipe da Flex, que atravessa organizações por desenho, chega aqui, e
+  // quem usa o valor devolvido é quem confere o recorte.
   const linha = db.one<{ organization_id: string }>(
     'SELECT organization_id FROM documentos WHERE id = ?',
     [documentoId],

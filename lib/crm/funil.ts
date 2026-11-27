@@ -185,7 +185,10 @@ type MotivoBruto = {
  * em lead já perdido — por isso `motivoDePerda` busca por id sem filtrar
  * `ativo`.
  */
-export function motivosDePerdaAtivos(db: Banco): MotivoDePerda[] {
+export function motivosDePerdaAtivos(db: Banco, ctx: Contexto): MotivoDePerda[] {
+  // Guarda própria (D-250): o catálogo não tem tenant, mas é vocabulário
+  // comercial da Flex sobre a própria operação, e só o Painel o lê.
+  exigirAcessoDeBackoffice(ctx);
   return db
     .query<MotivoBruto>(
       `SELECT id, chave, nome, descricao, exige_detalhe, ativo
@@ -203,7 +206,12 @@ export function motivosDePerdaAtivos(db: Banco): MotivoDePerda[] {
 }
 
 /** Um motivo por id, ativo ou não. `null` quando o id não existe. */
-export function motivoDePerda(db: Banco, id: string): (MotivoDePerda & { ativo: boolean }) | null {
+export function motivoDePerda(
+  db: Banco,
+  ctx: Contexto,
+  id: string,
+): (MotivoDePerda & { ativo: boolean }) | null {
+  exigirAcessoDeBackoffice(ctx);
   const m = db.one<MotivoBruto>(
     'SELECT id, chave, nome, descricao, exige_detalhe, ativo FROM motivos_perda WHERE id = ?',
     [id],
@@ -328,7 +336,7 @@ export function moverEtapa(
       if (escolhido === '') {
         return { ok: false, motivo: 'motivo_perda_ausente', campo: 'motivoPerda' };
       }
-      const catalogo = motivoDePerda(db, escolhido);
+      const catalogo = motivoDePerda(db, ctx, escolhido);
       if (!catalogo || !catalogo.ativo) {
         return { ok: false, motivo: 'motivo_perda_invalido', campo: 'motivoPerda' };
       }

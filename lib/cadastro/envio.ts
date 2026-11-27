@@ -55,6 +55,7 @@ import {
   type LinhaResposta,
 } from './questionario.ts';
 import { ROTA_DOCUMENTOS, ROTA_EMPRESA } from './passos.ts';
+import { podeEditarCadastro } from './guardas.ts';
 import { descartarRascunho } from './rascunho.ts';
 
 export const ACAO_ENVIO = {
@@ -293,7 +294,11 @@ export function revisarQuestionario(
 // Envio
 // ---------------------------------------------------------------------------
 
-export type MotivoRecusaEnvioCadastro = 'sem_cadastro' | 'cadastro_enviado' | 'cadastro_incompleto';
+export type MotivoRecusaEnvioCadastro =
+  | 'sem_cadastro'
+  | 'cadastro_enviado'
+  | 'cadastro_incompleto'
+  | 'sem_permissao';
 
 export type ResultadoEnvioCadastro =
   | { ok: true; leadId: string; protocolo: string; status: StatusLead; statusPublico: string }
@@ -305,6 +310,9 @@ export const MENSAGEM_RECUSA_ENVIO: Record<MotivoRecusaEnvioCadastro, string> = 
     'continuar, fale com a nossa equipe.',
   cadastro_enviado: 'Este cadastro já foi enviado. Acompanhe o andamento pelo protocolo.',
   cadastro_incompleto: 'Ainda falta alguma coisa antes de enviar. Veja a lista abaixo.',
+  sem_permissao:
+    'O seu perfil pode ver o cadastro, mas não enviá-lo para análise. Quem envia é o administrador ' +
+    'da sua empresa.',
 };
 
 export type ContextoEnvioCadastro = {
@@ -435,6 +443,9 @@ export async function enviarCadastro(
   ctx: Contexto,
   contexto: ContextoEnvioCadastro,
 ): Promise<ResultadoEnvioCadastro> {
+  // Enviar o cadastro é o ato que abre o ciclo comercial: pede a mesma
+  // permissão de escrita das etapas (D-278).
+  if (!podeEditarCadastro(ctx)) return { ok: false, motivo: 'sem_permissao' };
   const agora = contexto.agora ?? new Date();
   const iso = agora.toISOString();
   const orgId = orgIdObrigatorio(ctx);

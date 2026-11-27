@@ -8,6 +8,8 @@ import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
 import { Aviso } from '@/components/ui/Aviso';
 import { classesBotao } from '@/components/ui/Botao';
 import { banco } from '@/lib/db/driver';
+import { SemAcessoAoCadastro } from '@/components/cadastro/SemAcessoAoCadastro';
+import { podeLerCadastro } from '@/lib/cadastro/guardas';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { cadastroAberto } from '@/lib/cadastro/dados-empresa';
 import { visaoDosDocumentos } from '@/lib/cadastro/visao-documentos';
@@ -51,6 +53,9 @@ export const dynamic = 'force-dynamic';
  */
 export default function CadastroCentralPage() {
   const { ctx } = exigirSessaoDaPagina('CENTRAL', '/central/cadastro');
+  // A biblioteca recusa a leitura sem `cadastro.ler` (D-278); aqui a recusa
+  // vira texto, porque a pessoa está autenticada — só não tem esta permissão.
+  if (!podeLerCadastro(ctx)) return <SemAcessoAoCadastro papel={ctx.papel} />;
   const db = banco();
 
   const lead = cadastroAberto(db, ctx);

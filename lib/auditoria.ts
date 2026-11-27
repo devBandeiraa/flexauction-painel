@@ -265,24 +265,12 @@ export type LinhaAuditoria = {
 };
 
 /**
- * Eventos de uma entidade, do mais recente para o mais antigo. É a leitura
- * mínima que as fases seguintes usam para montar histórico; a consulta ampla da
- * seção 6.10 vem na fase 7.
+ * A leitura da trilha não vive aqui. `eventosDaEntidade` era exportada sem
+ * contexto, sem permissão e sem filtro de empresa, e só o teste a usava: a
+ * varredura da 4.0 a moveu para `tests/ajuda/auditoria-bruta.ts`. A consulta
+ * que a equipe lê na tela, com `auditoria.ler` e recorte por empresa, é a
+ * seção 6.10 — fase 7.
  */
-export function eventosDaEntidade(
-  db: Banco,
-  entidade: string,
-  entidadeId: string,
-  limite = 100,
-): LinhaAuditoria[] {
-  return db.query<LinhaAuditoria>(
-    `SELECT * FROM audit_log
-      WHERE entidade = ? AND entidade_id = ?
-      ORDER BY ocorrido_em DESC, id DESC
-      LIMIT ?`,
-    [entidade, entidadeId, limite],
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Ações de autenticação. Nomes fixos, para que a consulta da seção 6.10 e o

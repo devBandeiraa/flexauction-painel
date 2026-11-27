@@ -46,6 +46,7 @@ import {
   type Pergunta,
 } from '../dominio/questionario.ts';
 import { cadastroAberto } from './dados-empresa.ts';
+import { exigirLeituraDeCadastro, podeEditarCadastro } from './guardas.ts';
 
 export const ACAO_QUESTIONARIO = {
   salvo: 'cadastro.questionario.salvo',
@@ -321,6 +322,7 @@ export function respostasDoCadastro(
   ctx: Contexto,
   leadId: string,
 ): Record<string, LinhaResposta> {
+  exigirLeituraDeCadastro(ctx);
   const linhas = repositorio(db, ctx).lista<LinhaResposta>('lead_respostas_questionario', {
     onde: 'lead_id = ?',
     parametros: [leadId],
@@ -384,7 +386,11 @@ export function lerOpcoes(json: string | null): string[] {
   }
 }
 
-export type MotivoRecusaQuestionario = 'sem_cadastro' | 'cadastro_enviado' | 'dados_invalidos';
+export type MotivoRecusaQuestionario =
+  | 'sem_cadastro'
+  | 'cadastro_enviado'
+  | 'dados_invalidos'
+  | 'sem_permissao';
 
 export type ResultadoQuestionario =
   | { ok: true; leadId: string; perguntasAlteradas: string[]; completo: boolean }
@@ -400,6 +406,9 @@ export const MENSAGEM_RECUSA_QUESTIONARIO: Record<
   cadastro_enviado:
     'Este cadastro já foi enviado para análise e o questionário não pode mais ser alterado por ' +
     'aqui. Para corrigir uma resposta, responda o e-mail do protocolo ou fale com a nossa equipe.',
+  sem_permissao:
+    'O seu perfil pode ver o cadastro, mas não alterá-lo. Peça ao administrador da sua empresa para ' +
+    'concluir esta etapa ou para ajustar o seu perfil.',
 };
 
 export type ContextoSalvar = {
@@ -438,6 +447,8 @@ export function salvarQuestionario(
   entrada: EntradaQuestionario,
   contexto: ContextoSalvar,
 ): ResultadoQuestionario {
+  // Só quem edita o cadastro responde o questionário (D-278).
+  if (!podeEditarCadastro(ctx)) return { ok: false, motivo: 'sem_permissao' };
   const agora = contexto.agora ?? new Date();
   const iso = agora.toISOString();
   const orgId = orgIdObrigatorio(ctx);
