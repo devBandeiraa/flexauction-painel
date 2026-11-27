@@ -95,3 +95,42 @@ export function eOrigemAceite(valor: unknown): valor is OrigemAceite {
 export const AVISO_ACEITE_NAO_E_ASSINATURA =
   'O aceite nesta tela registra sua confirmação, com data, hora e IP. ' +
   'Ele não é assinatura eletrônica qualificada nem avançada.';
+
+/**
+ * Como cada estado se chama na tela, com as palavras da seção 7.
+ *
+ * Mora aqui, junto da lista, pelo mesmo motivo de `ROTULO_STATUS_PROPOSTA`:
+ * rótulo em componente é rótulo que divergirá do próximo lugar que o mostrar.
+ * `AGUARDANDO_ACEITE` não vira "pendente": pendente não diz de quem é a vez.
+ */
+export const ROTULO_STATUS_CONTRATO: Record<StatusContrato, string> = {
+  RASCUNHO: 'Rascunho',
+  ENVIADO: 'Enviado',
+  AGUARDANDO_ACEITE: 'Aguardando aceite',
+  ATIVO: 'Ativo',
+  EXPIRADO: 'Expirado',
+  RESCINDIDO: 'Rescindido',
+};
+
+/** Espécie da versão, como a tela a nomeia. */
+export const ROTULO_TIPO_VERSAO_CONTRATO: Record<TipoVersaoContrato, string> = {
+  ORIGINAL: 'Original',
+  ADITIVO: 'Aditivo',
+  RENOVACAO: 'Renovação',
+};
+
+/** Onde o aceite foi dado, como a evidência o descreve na tela. */
+export const ROTULO_ORIGEM_ACEITE: Record<OrigemAceite, string> = {
+  CENTRAL: 'Aceite na Central do Cliente',
+  PAINEL: 'Aceite transcrito pela equipe',
+};
+
+/**
+ * Teto do texto da declaração do aceite.
+ *
+ * Mora no domínio, e não em `formalizacao.ts`, porque o formulário que o mostra
+ * é `'use client'`: importar a regra levaria o banco e `node:crypto` para o
+ * navegador, que é exatamente o defeito D-111. `formalizacao.ts` reexporta o
+ * mesmo valor, para que a regra e a tela nunca cobrem limites diferentes.
+ */
+export const LIMITE_DECLARACAO_ACEITE = 2000;

@@ -10,6 +10,10 @@ import {
   processarRevisaoDaProposta,
   type EstadoProposta,
 } from '@/lib/propostas/fluxo-proposta';
+import {
+  processarConversaoDeProposta,
+  type EstadoContrato,
+} from '@/lib/contratos/fluxo-contrato';
 
 /**
  * As quatro mutações da tela do construtor de proposta (tarefa 3.11b).
@@ -83,4 +87,22 @@ export async function abrirVersaoNovaDaProposta(
   dados: FormData,
 ): Promise<EstadoProposta> {
   return processarRevisaoDaProposta(dados);
+}
+
+// ---------------------------------------------------------------------------
+// Conversão em contrato (tarefa 3.14c)
+// ---------------------------------------------------------------------------
+
+/**
+ * Converte a proposta aceita em contrato, sem redigitar condição nenhuma.
+ *
+ * Mora aqui, e não em `app/admin/contratos/acoes.ts`, porque o formulário vive
+ * nesta tela: é na coluna de ações da proposta aceita que o gesto nasce. Mesmo
+ * corte da criação da proposta, que mora nas ações da ficha do interessado.
+ */
+export async function converterPropostaAceitaEmContrato(
+  _anterior: EstadoContrato,
+  dados: FormData,
+): Promise<EstadoContrato> {
+  return processarConversaoDeProposta(dados);
 }

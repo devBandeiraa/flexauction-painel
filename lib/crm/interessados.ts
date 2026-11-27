@@ -500,7 +500,7 @@ export function responsaveisPossiveis(
    * `lead.editar`, e é por isso que o parâmetro existe — seletor e servidor
    * conferindo chaves diferentes ofereceriam nomes que a gravação recusa.
    */
-  permissao: 'lead.atribuir' | 'lead.editar' | 'proposta.editar' = 'lead.atribuir',
+  permissao: 'lead.atribuir' | 'lead.editar' | 'proposta.editar' | 'contrato.editar' = 'lead.atribuir',
 ): Array<{ id: string; nome: string }> {
   exigirAcessoDeBackoffice(ctx);
   // `.map` para objeto novo não é enfeite: linha de `node:sqlite` tem protótipo

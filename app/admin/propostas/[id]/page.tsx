@@ -12,12 +12,14 @@ import {
 } from '@/components/painel/FichaProposta';
 import { ConstrutorProposta } from '@/components/painel/ConstrutorProposta';
 import { CicloProposta } from '@/components/painel/CicloProposta';
+import { ConversaoEmContrato } from '@/components/painel/CicloContrato';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
 import { pode } from '@/lib/auth/rbac';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { visaoDaProposta } from '@/lib/propostas/visao-proposta';
+import { contratoDaProposta } from '@/lib/contratos/conversao';
 import { responsaveisPossiveis } from '@/lib/crm/interessados';
 import { sairDoPainel } from '../../acoes';
 import {
@@ -28,6 +30,7 @@ import {
   gravarItemDaProposta,
   registrarRespostaDaProposta,
   removerItemDaProposta,
+  converterPropostaAceitaEmContrato,
 } from '../acoes';
 
 export const metadata: Metadata = {
@@ -103,6 +106,15 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
   if (!visao) notFound();
 
   const podeEditar = pode(ctx, 'proposta.editar');
+  // O painel do contrato depende de `contrato.ler`; converter depende também de
+  // `contrato.editar`. A leitura do contrato que já existe passa por
+  // `contratoDaProposta`, que é a mesma pergunta que a conversão faz dentro da
+  // transação — duas consultas com a mesma pergunta divergiriam.
+  const podeLerContrato = pode(ctx, 'contrato.ler');
+  const podeConverter = podeLerContrato && pode(ctx, 'contrato.editar');
+  const contrato = podeLerContrato
+    ? contratoDaProposta(db, ctx, visao.proposta.id, visao.empresa.id)
+    : null;
   // A volta é para o cadastro de origem quando há um, e para a ficha da
   // empresa quando a proposta é de renovação: os dois são o lugar de onde se
   // chega aqui. Nunca para uma lista de propostas, que não existe até a 3.12.
@@ -170,6 +182,21 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
                 revisar: abrirVersaoNovaDaProposta,
               }}
             />
+            {/* O contrato vem depois do ciclo, e a ordem é a do trabalho: a
+                resposta da empresa primeiro, o instrumento que nasce dela
+                depois. Quem não pode ler contrato não vê o painel — oferecer
+                um caminho que o servidor recusa é convite seguido de recusa. */}
+            {podeLerContrato ? (
+              <ConversaoEmContrato
+                propostaId={visao.proposta.id}
+                propostaAceita={visao.proposta.status === 'ACEITA'}
+                contrato={contrato}
+                responsaveis={podeConverter ? responsaveisPossiveis(db, ctx, 'contrato.editar') : []}
+                tokenCsrf={tokenCsrf}
+                podeConverter={podeConverter}
+                acao={converterPropostaAceitaEmContrato}
+              />
+            ) : null}
             <VersoesAnteriores visao={visao} />
           </div>
         </div>

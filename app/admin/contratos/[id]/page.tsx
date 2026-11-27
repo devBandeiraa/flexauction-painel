@@ -1,0 +1,170 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { MolduraPainel } from '@/components/painel/MolduraPainel';
+import {
+  CabecalhoContrato,
+  CondicoesHerdadas,
+  EvidenciaDoAceite,
+  ItensDoContrato,
+  PendenciasDoContrato,
+  SomenteLeituraContrato,
+  VigenciaDoContrato,
+} from '@/components/painel/FichaContrato';
+import { CicloContrato } from '@/components/painel/CicloContrato';
+import { Aviso } from '@/components/ui/Aviso';
+import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
+import { banco } from '@/lib/db/driver';
+import { pode } from '@/lib/auth/rbac';
+import { navegacaoDoPainel } from '@/components/painel/navegacao';
+import { aceitantesPossiveis, visaoDoContrato } from '@/lib/contratos/visao-contrato';
+import { sairDoPainel } from '../../acoes';
+import { enviarContratoAEmpresa, registrarAceiteDoContrato } from '../acoes';
+
+export const metadata: Metadata = {
+  title: 'Contrato · Painel',
+  // Condições, valores e evidência de aceite: não entra em índice de busca.
+  robots: { index: false, follow: false },
+};
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * A tela do contrato (tarefa 3.14c, seções 6.4 e 5.4).
+ *
+ * Duas colunas no desktop: à esquerda o que o instrumento **diz** — as
+ * condições herdadas da proposta aceita, os itens e os dois valores —, e à
+ * direita o que se pode fazer com ele: a conferência, a formalização, a
+ * vigência e a evidência do aceite.
+ *
+ * **Não há formulário de condição em lugar nenhum desta tela**, e é a tela
+ * cumprindo "sem redigitação" (seção 6.4): o que a proposta aceita diz é o que
+ * o contrato diz. Mudar condição é aditivo, com aceite novo (tarefa 4.11).
+ *
+ * **No celular a coluna de ações vem antes da leitura.** Quem abre esta tela
+ * vindo da proposta já sabe de que contrato se trata; o que falta saber é em
+ * que ponto da formalização ele está e o que fazer agora. Mesma inversão da
+ * tela da proposta e das duas fichas, e pelo mesmo motivo.
+ *
+ * A tela abre em leitura para quem tem as três leituras sem `contrato.editar`,
+ * e **cobra as três, uma a uma, com três frases** — `contrato.ler`,
+ * `preco.ler` e `proposta.ler`. As duas últimas não são zelo: esta superfície
+ * publica os itens e os dois totais da proposta de origem, porque o contrato
+ * não guarda preço (D-209 e D-224). Com a conferência faltando, o perfil sem
+ * `proposta.ler` recebia 500 em vez da frase (bloqueante 1 da revisão).
+ */
+export default function ContratoPage({ params }: { params: { id: string } }) {
+  const caminho = `/admin/contratos/${params.id}`;
+  const { sessao, ctx } = exigirSessaoDaPagina('PAINEL', caminho);
+  const db = banco();
+
+  const usuario = db.one<{ nome: string }>('SELECT nome FROM users WHERE id = ?', [ctx.userId]);
+  const papel = db.one<{ nome: string }>('SELECT nome FROM roles WHERE chave = ?', [ctx.papel]);
+  const tokenCsrf = tokenCsrfDaPagina('PAINEL', sessao.id);
+  const moldura = {
+    usuario: { nome: usuario?.nome ?? '—', papel: papel?.nome ?? ctx.papel },
+    navegacao: navegacaoDoPainel(ctx, caminho),
+    acaoSair: sairDoPainel,
+    tokenCsrf,
+  };
+
+  // Três conferências e três frases: quem não vê contrato, quem vê contrato sem
+  // ver preço e quem vê contrato sem ver proposta precisam pedir permissões
+  // diferentes. Mensagem genérica manda a pessoa pedir a errada — defeito já
+  // corrigido em `borda-painel.ts`, em `fluxo-cpf.ts` e na tela da proposta.
+  if (!pode(ctx, 'contrato.ler')) {
+    return (
+      <MolduraPainel {...moldura}>
+        <Aviso tom="informacao" titulo="Você não tem acesso a contratos">
+          O seu perfil ({moldura.usuario.papel}) não inclui a permissão de ver contratos. Para pedir
+          acesso, fale com um administrador master.
+        </Aviso>
+      </MolduraPainel>
+    );
+  }
+  if (!pode(ctx, 'preco.ler')) {
+    return (
+      <MolduraPainel {...moldura}>
+        <Aviso tom="informacao" titulo="Esta tela mostra valores">
+          O seu perfil ({moldura.usuario.papel}) vê contratos, mas não vê preços — e o instrumento
+          publica os valores da proposta aceita. Para abri-lo, peça a um administrador master a
+          permissão de ver preços.
+        </Aviso>
+      </MolduraPainel>
+    );
+  }
+
+  if (!pode(ctx, 'proposta.ler')) {
+    return (
+      <MolduraPainel {...moldura}>
+        <Aviso tom="informacao" titulo="Esta tela lê a proposta de origem">
+          O seu perfil ({moldura.usuario.papel}) vê contratos, mas não vê propostas — e as
+          condições e os valores deste contrato são lidos da proposta aceita que o originou. Para
+          abri-lo, peça a um administrador master a permissão de ver propostas.
+        </Aviso>
+      </MolduraPainel>
+    );
+  }
+
+  const visao = visaoDoContrato(db, ctx, params.id);
+  // 404 e não mensagem própria: id inexistente, contrato excluído e id
+  // inventado recebem a mesma resposta, que é o que impede descobrir quais ids
+  // existem (D-104).
+  if (!visao) notFound();
+
+  // As três leituras que a formalização cobra já foram conferidas acima — o
+  // documento imprime os itens e os totais da proposta de origem. Aqui falta
+  // só a permissão do ato.
+  const podeEditar = pode(ctx, 'contrato.editar');
+
+  // A volta é para a proposta de origem quando há uma, e para a ficha da
+  // empresa quando não há: os dois são o lugar de onde se chega aqui. Nunca
+  // para uma lista de contratos, que não existe até a fase 4.
+  const voltarPara = visao.proposta
+    ? `/admin/propostas/${visao.proposta.id}`
+    : `/admin/clientes/${visao.empresa.id}`;
+
+  return (
+    <MolduraPainel {...moldura}>
+      <div className="space-y-6">
+        <CabecalhoContrato visao={visao} voltarPara={voltarPara} />
+
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-6">
+          {/* `min-w-0` nas duas colunas não é enfeite: item de grid nasce com
+              `min-width: auto`, e `break-words` não reduz a largura de conteúdo
+              mínimo de uma palavra longa. Sem isto, uma descrição de item longa
+              e sem espaço empurra a coluna e a página inteira rola na
+              horizontal. Mesma medição das fichas e da tela da proposta. */}
+          <div className="order-2 min-w-0 space-y-4 lg:order-1">
+            {podeEditar ? null : <SomenteLeituraContrato papel={moldura.usuario.papel} />}
+            <CondicoesHerdadas visao={visao} />
+            <ItensDoContrato visao={visao} />
+          </div>
+
+          {/* Pegajosa no desktop, pelo mesmo motivo da coluna da proposta: a
+              leitura à esquerda passa de uma tela de altura, e o estado da
+              formalização é o que a pessoa consulta enquanto lê as condições.
+              No celular ela não gruda: ali a coluna vem antes do conteúdo, e
+              uma barra fixa comeria metade da primeira dobra. */}
+          <div className="order-1 min-w-0 space-y-4 lg:sticky lg:top-6 lg:order-2">
+            <PendenciasDoContrato visao={visao} />
+            {/* A formalização vem **depois** da conferência, e a ordem é a
+                leitura da coluna: o que falta, e só então o que se pode fazer.
+                Com o painel de ações acima, "Apresentar" ficaria inerte sem que
+                a lista do motivo estivesse à vista. */}
+            <CicloContrato
+              visao={visao}
+              tokenCsrf={tokenCsrf}
+              podeEditar={podeEditar}
+              aceitantes={
+                podeEditar ? aceitantesPossiveis(db, ctx, visao.contrato.organization_id) : []
+              }
+              acoes={{ enviar: enviarContratoAEmpresa, aceitar: registrarAceiteDoContrato }}
+            />
+            <VigenciaDoContrato visao={visao} />
+            <EvidenciaDoAceite visao={visao} />
+          </div>
+        </div>
+      </div>
+    </MolduraPainel>
+  );
+}

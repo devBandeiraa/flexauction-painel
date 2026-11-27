@@ -46,6 +46,7 @@ import { exigirEscopo, exigirTodas } from '../auth/rbac.ts';
 import { registrarAlteracao, registrarEvento } from '../auditoria.ts';
 import { novoId } from '../dominio/id.ts';
 import { dataDoDia } from '../dominio/formato.ts';
+import { LIMITE_DECLARACAO_ACEITE } from '../dominio/contrato.ts';
 import {
   itensDaVersao,
   propostaDaEquipe,
@@ -105,7 +106,7 @@ export const DECLARACAO_ACEITE_PAINEL =
   'data e hora deste lançamento constam nesta evidência.';
 
 /** Teto do texto da declaração, quando a equipe descreve o aceite recebido. */
-export const LIMITE_DECLARACAO = 2000;
+export const LIMITE_DECLARACAO = LIMITE_DECLARACAO_ACEITE;
 
 export type MotivoFalhaFormalizacao =
   | 'contrato_inexistente'
@@ -144,7 +145,12 @@ export type ContratoBruto = {
   status_em: string;
   vigencia_inicio_em: string | null;
   vigencia_fim_em: string | null;
+  // As duas colunas da rescisão (014): a tela da 3.14c as lê para dizer, no
+  // painel da vigência, quando e por que o contrato terminou.
+  rescindido_em: string | null;
+  rescisao_motivo: string | null;
   responsavel_user_id: string | null;
+  criado_por_user_id: string | null;
   criado_em: string;
   atualizado_em: string;
   excluido_em: string | null;
