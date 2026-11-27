@@ -600,7 +600,7 @@ const PORTAS: Porta[] = [
       analisarDocumento(
         cenario.db,
         ctx,
-        { organizacao: ORG, versaoId: massa.versaoComumId, decisao: 'APROVADO' },
+        { organizacao: ORG, versaoId: massa.versaoComumId, leadId: LEAD, decisao: 'APROVADO' },
         em(DEPOIS),
       ),
   },
@@ -1190,7 +1190,7 @@ describe('guardas que a tela não pode sustentar sozinha (tarefa 3.15)', () => {
     const recusa = await analisarDocumento(
       cenario.db,
       ctxComercialSemSensivel,
-      { organizacao: ORG, versaoId: massa.versaoSensivelId, decisao: 'APROVADO' },
+      { organizacao: ORG, versaoId: massa.versaoSensivelId, leadId: LEAD, decisao: 'APROVADO' },
       em(DEPOIS),
     );
     assert.equal(recusa.ok, false, 'a decisão sobre documento restrito foi aceita');
@@ -1201,7 +1201,7 @@ describe('guardas que a tela não pode sustentar sozinha (tarefa 3.15)', () => {
     const comum = await analisarDocumento(
       cenario.db,
       ctxComercialSemSensivel,
-      { organizacao: ORG, versaoId: massa.versaoComumId, decisao: 'APROVADO' },
+      { organizacao: ORG, versaoId: massa.versaoComumId, leadId: LEAD, decisao: 'APROVADO' },
       em(DEPOIS),
     );
     assert.notEqual(
@@ -1219,6 +1219,7 @@ describe('guardas que a tela não pode sustentar sozinha (tarefa 3.15)', () => {
       {
         organizacao: ORG,
         versaoId: massa.versaoSensivelId,
+        leadId: LEAD,
         decisao: 'REENVIAR',
         motivo: 'A página das assinaturas não veio, e a sócia Marina não consta no quadro.',
       },
@@ -1271,7 +1272,7 @@ describe('guardas que a tela não pode sustentar sozinha (tarefa 3.15)', () => {
         analisarDocumento(
           cenario.db,
           ctxComercialSemLeitura,
-          { organizacao: ORG, versaoId: massa.versaoComumId, decisao: 'APROVADO' },
+          { organizacao: ORG, versaoId: massa.versaoComumId, leadId: LEAD, decisao: 'APROVADO' },
           em(DEPOIS),
         ),
       ),

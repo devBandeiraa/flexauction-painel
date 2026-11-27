@@ -25,6 +25,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { cenarioDuasEmpresas, ctxComPapel, T0, type Cenario } from '../ajuda/cenario.ts';
+import { comIntercalacao } from '../ajuda/corrida.ts';
 import type { Banco } from '../../lib/db/driver.ts';
 import type { Contexto } from '../../lib/tenant/contexto.ts';
 import { PermissaoNegadaError } from '../../lib/auth/rbac.ts';
@@ -208,7 +209,7 @@ describe('os três estados da seção 7', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO' },
       CTX,
     );
     assert.equal(r.ok, true);
@@ -230,7 +231,7 @@ describe('os três estados da seção 7', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     assert.equal(r.ok, true);
@@ -246,7 +247,7 @@ describe('os três estados da seção 7', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'REENVIAR', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'REENVIAR', motivo: MOTIVO },
       CTX,
     );
     assert.equal(r.ok && r.status, 'REENVIAR');
@@ -259,7 +260,7 @@ describe('os três estados da seção 7', () => {
     await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
 
@@ -282,7 +283,7 @@ describe('os três estados da seção 7', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'TALVEZ' as never },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'TALVEZ' as never },
       CTX,
     );
     assert.equal(r.ok, false);
@@ -296,7 +297,7 @@ describe('os três estados da seção 7', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO' },
       CTX,
     );
     assert.equal(r.ok && r.alterou, false);
@@ -310,7 +311,7 @@ describe('os três estados da seção 7', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     assert.equal(r.ok && r.status, 'RECUSADO');
@@ -335,7 +336,7 @@ describe('motivo da recusa', () => {
       const r = await analisarDocumento(
         db,
         ctxFlex,
-        { versaoId: f.versaoId, organizacao: orgA, decisao, motivo: '   ' },
+        { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao, motivo: '   ' },
         CTX,
       );
       assert.equal(r.ok, false);
@@ -365,7 +366,7 @@ describe('motivo da recusa', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: 'ilegível' },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: 'ilegível' },
       CTX,
     );
     assert.equal(r.ok === false && r.motivo, 'motivo_curto');
@@ -380,6 +381,7 @@ describe('motivo da recusa', () => {
       ctxFlex,
       {
         versaoId: f.versaoId,
+        leadId: f.leadId,
         organizacao: orgA,
         decisao: 'RECUSADO',
         motivo: 'x'.repeat(LIMITE_DESCRICAO.maximo + 1),
@@ -393,6 +395,7 @@ describe('motivo da recusa', () => {
       ctxFlex,
       {
         versaoId: f.versaoId,
+        leadId: f.leadId,
         organizacao: orgA,
         decisao: 'APROVADO',
         notaInterna: 'x'.repeat(LIMITE_NOTA_INTERNA + 1),
@@ -410,6 +413,7 @@ describe('motivo da recusa', () => {
       ctxFlex,
       {
         versaoId: f.versaoId,
+        leadId: f.leadId,
         organizacao: orgA,
         decisao: 'RECUSADO',
         motivo: MOTIVO,
@@ -445,6 +449,7 @@ describe('motivo da recusa', () => {
       ctxFlex,
       {
         versaoId: f.versaoId,
+        leadId: f.leadId,
         organizacao: orgA,
         decisao: 'APROVADO',
         notaInterna: 'dado pessoal que não devia estar aqui',
@@ -461,7 +466,7 @@ describe('motivo da recusa', () => {
     const apagou = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO', notaInterna: '' },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO', notaInterna: '' },
       CTX,
     );
     assert.equal(apagou.ok && apagou.alterou, true);
@@ -473,7 +478,7 @@ describe('motivo da recusa', () => {
     const preservou = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO' },
       CTX,
     );
     assert.equal(preservou.ok && preservou.alterou, false);
@@ -504,7 +509,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     assert.equal(r.ok, true);
@@ -525,7 +530,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'REENVIAR', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'REENVIAR', motivo: MOTIVO },
       CTX,
     );
     assert.ok(r.ok && r.pendenciaId);
@@ -538,7 +543,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     // O interessado manda outra cópia: versão nova, pendente de análise.
@@ -548,7 +553,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: nova, organizacao: orgA, decisao: 'APROVADO' },
+      { versaoId: nova, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO' },
       CTX,
     );
     assert.equal(r.ok && r.pendenciasResolvidas, 1);
@@ -567,13 +572,13 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: outro.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: outro.versaoId, leadId: outro.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     assert.equal(pendenciasVivas(db, ctxFlex, f.leadId, { organizacao: orgA }).length, 2);
@@ -583,7 +588,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: nova, organizacao: orgA, decisao: 'APROVADO' },
+      { versaoId: nova, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO' },
       CTX,
     );
     assert.equal(r.ok && r.statusLead, 'AGUARDANDO_DOCUMENTOS');
@@ -597,7 +602,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     const primeira = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     const segunda = await analisarDocumento(
@@ -605,6 +610,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
       ctxFlex,
       {
         versaoId: f.versaoId,
+        leadId: f.leadId,
         organizacao: orgA,
         decisao: 'REENVIAR',
         motivo: 'Agora precisamos da versão consolidada e assinada.',
@@ -639,13 +645,13 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: maria.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: maria.versaoId, leadId: maria.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: joao.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+      { versaoId: joao.versaoId, leadId: joao.leadId, organizacao: orgA, decisao: 'APROVADO' },
       CTX,
     );
 
@@ -673,13 +679,13 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: maria.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: maria.versaoId, leadId: maria.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: joao.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+      { versaoId: joao.versaoId, leadId: joao.leadId, organizacao: orgA, decisao: 'APROVADO' },
       CTX,
     );
     // Agora Maria manda outra cópia e ela é aprovada: nada mais devendo.
@@ -688,7 +694,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: nova, organizacao: orgA, decisao: 'APROVADO' },
+      { versaoId: nova, leadId: maria.leadId, organizacao: orgA, decisao: 'APROVADO' },
       CTX,
     );
 
@@ -702,7 +708,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     const pendencia = pendenciasVivas(db, ctxFlex, f.leadId, { organizacao: orgA })[0]!;
@@ -722,7 +728,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'REENVIAR', motivo: MOTIVO_NOVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'REENVIAR', motivo: MOTIVO_NOVO },
       CTX,
     );
 
@@ -748,7 +754,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: noTeto },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: noTeto },
       CTX,
     );
     assert.equal(r.ok, true);
@@ -765,6 +771,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
       ctxFlex,
       {
         versaoId: f.versaoId,
+        leadId: f.leadId,
         organizacao: orgA,
         decisao: 'RECUSADO',
         motivo: MOTIVO,
@@ -782,6 +789,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
       ctxFlex,
       {
         versaoId: nova,
+        leadId: f.leadId,
         organizacao: orgA,
         decisao: 'APROVADO',
         notaInterna: 'NOTA-DA-APROVACAO',
@@ -808,7 +816,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     assert.equal(r.ok && r.status, 'RECUSADO', 'a análise não é desfeita pelo lead');
@@ -830,7 +838,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     assert.equal(r.ok && r.status, 'RECUSADO');
@@ -856,7 +864,7 @@ describe('a pendência refletida no lead e na visão do interessado', () => {
     const r = await analisarDocumento(
       db,
       ctxAnalista,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     assert.equal(r.ok && r.status, 'RECUSADO');
@@ -879,7 +887,7 @@ describe('versão superada', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO' },
       CTX,
     );
     assert.equal(r.ok === false && r.motivo, 'versao_superada');
@@ -891,7 +899,7 @@ describe('versão superada', () => {
     await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
     db.run('UPDATE documento_versoes SET atual = 0 WHERE id = ?', [f.versaoId]);
@@ -909,7 +917,7 @@ describe('versão superada', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: 'dvs_que_nao_existe', organizacao: orgA, decisao: 'APROVADO' },
+      { versaoId: 'dvs_que_nao_existe', leadId: inserirLead(db, orgA), organizacao: orgA, decisao: 'APROVADO' },
       CTX,
     );
     assert.equal(r.ok === false && r.motivo, 'versao_inexistente');
@@ -924,7 +932,7 @@ describe('arquivo que ninguém pode abrir', () => {
       const r = await analisarDocumento(
         db,
         ctxFlex,
-        { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+        { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO' },
         CTX,
       );
       assert.equal(r.ok === false && r.motivo, 'arquivo_nao_liberavel');
@@ -938,6 +946,7 @@ describe('arquivo que ninguém pode abrir', () => {
         ctxFlex,
         {
           versaoId: f.versaoId,
+          leadId: f.leadId,
           organizacao: orgA,
           decisao: 'RECUSADO',
           motivo: 'O arquivo foi barrado pela varredura antivírus. Envie outro.',
@@ -955,7 +964,7 @@ describe('arquivo que ninguém pode abrir', () => {
       const r = await analisarDocumento(
         db,
         ctxFlex,
-        { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+        { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO' },
         CTX,
       );
       assert.equal(r.ok && r.status, 'APROVADO');
@@ -972,7 +981,7 @@ describe('isolamento entre empresas e permissão', () => {
         analisarDocumento(
           db,
           ctxClienteA,
-          { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+          { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO' },
           CTX,
         ),
       PermissaoNegadaError,
@@ -994,7 +1003,7 @@ describe('isolamento entre empresas e permissão', () => {
           analisarDocumento(
             db,
             ctx,
-            { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+            { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO' },
             CTX,
           ),
         PermissaoNegadaError,
@@ -1010,7 +1019,7 @@ describe('isolamento entre empresas e permissão', () => {
     const r = await analisarDocumento(
       db,
       ctx,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO' },
       CTX,
     );
     assert.equal(r.ok && r.status, 'APROVADO');
@@ -1024,7 +1033,7 @@ describe('isolamento entre empresas e permissão', () => {
         analisarDocumento(
           db,
           ctxFlex,
-          { versaoId: f.versaoId, organizacao: null as never, decisao: 'APROVADO' },
+          { versaoId: f.versaoId, leadId: f.leadId, organizacao: null as never, decisao: 'APROVADO' },
           CTX,
         ),
       SemOrganizacaoError,
@@ -1040,7 +1049,7 @@ describe('isolamento entre empresas e permissão', () => {
     const r = await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgB, decisao: 'APROVADO' },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgB, decisao: 'APROVADO' },
       CTX,
     );
     assert.equal(r.ok === false && r.motivo, 'versao_inexistente');
@@ -1059,7 +1068,7 @@ describe('isolamento entre empresas e permissão', () => {
     const r = await analisarDocumento(
       db,
       ctx,
-      { versaoId: f.versaoId, organizacao: orgB, decisao: 'APROVADO' },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgB, decisao: 'APROVADO' },
       CTX,
     );
     assert.equal(r.ok === false && r.motivo, 'versao_inexistente');
@@ -1071,7 +1080,7 @@ describe('isolamento entre empresas e permissão', () => {
         analisarDocumento(
           db,
           cenario.ctxClienteB,
-          { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+          { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO' },
           CTX,
         ),
       PermissaoNegadaError,
@@ -1084,7 +1093,7 @@ describe('isolamento entre empresas e permissão', () => {
     await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'APROVADO' },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'APROVADO' },
       CTX,
     );
     assert.equal(statusNaLeitura(db, ctxClienteB, f.documentoId), null);
@@ -1098,7 +1107,7 @@ describe('trilha', () => {
     await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'RECUSADO', motivo: MOTIVO },
       CTX,
     );
 
@@ -1138,7 +1147,7 @@ describe('trilha', () => {
     await analisarDocumento(
       db,
       ctxFlex,
-      { versaoId: f.versaoId, organizacao: orgA, decisao: 'REENVIAR', motivo: MOTIVO },
+      { versaoId: f.versaoId, leadId: f.leadId, organizacao: orgA, decisao: 'REENVIAR', motivo: MOTIVO },
       CTX,
     );
     const detalhe = JSON.parse(String(trilha(db, ACAO_ANALISE.decidida)[0]!.detalhe)) as {
@@ -1146,5 +1155,235 @@ describe('trilha', () => {
     };
     assert.equal(detalhe.statusDocumento, statusDoDocumento({ decisao: 'REENVIAR' }));
     assert.equal(detalhe.statusDocumento, statusNaLeitura(db, ctxFlex, f.documentoId, orgA));
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+/**
+ * Recorte por cadastro, e não só por organização (D-269, tarefa 3.29).
+ *
+ * `analisarDocumento` lia a versão e o dossiê só por `(id, organization_id)`.
+ * Uma empresa pode ter um cadastro aberto e outros fechados, então o
+ * `versaoId` de um cadastro vizinho, posto no formulário à mão, decidia sobre
+ * documento que a ficha aberta nunca mostrou — e `refletirNoLead` abria
+ * pendência e movia o status **do outro cadastro**, com a trilha dizendo
+ * "salvo" sobre o cadastro errado (seção 8).
+ */
+describe('recorte por cadastro', () => {
+  test('versão de outro cadastro da mesma empresa não é decidida por esta ficha', async () => {
+    const { db, ctxFlex, orgA } = cenario;
+    // A empresa tem um cadastro aberto e um fechado — `idx_leads_org_aberto`
+    // deixa só um aberto —, que é a situação em que o id do vizinho existe.
+    const aqui = dossie(db, orgA);
+    const vizinho = dossie(db, orgA, { leadId: inserirLead(db, orgA, 'ARQUIVADO') });
+
+    const r = await analisarDocumento(
+      db,
+      ctxFlex,
+      {
+        versaoId: vizinho.versaoId,
+        leadId: aqui.leadId,
+        organizacao: orgA,
+        decisao: 'RECUSADO',
+        motivo: MOTIVO,
+      },
+      CTX,
+    );
+
+    // Mesma resposta de id que não existe: a recusa não revela que o registro
+    // existe em outro cadastro.
+    assert.equal(r.ok, false);
+    assert.equal(r.ok === false && r.motivo, 'versao_inexistente');
+
+    const versao = versoesDoDocumento(db, ctxFlex, vizinho.documentoId, { organizacao: orgA })[0]!;
+    assert.equal(versao.decisao, null, 'a decisão caiu no documento do cadastro vizinho');
+    assert.equal(
+      pendenciasVivas(db, ctxFlex, vizinho.leadId, { organizacao: orgA }).length,
+      0,
+      'a recusa abriu pendência no cadastro vizinho',
+    );
+    assert.equal(
+      db.one<{ total: number }>(
+        'SELECT COUNT(*) AS total FROM audit_log WHERE entidade_id = ?',
+        [vizinho.versaoId],
+      )?.total,
+      0,
+      'a trilha registrou decisão sobre o cadastro vizinho',
+    );
+  });
+
+  test('o dossiê sem cadastro continua decidível pela ficha do cadastro aberto', async () => {
+    const { db, ctxFlex, orgA } = cenario;
+    // É o dossiê que `enviarDocumento` grava com `lead_id` nulo: é da empresa,
+    // e a ficha do cadastro aberto o mostra (D-263).
+    const semCadastro = dossie(db, orgA, { leadId: null });
+    const aberto = inserirLead(db, orgA);
+
+    const r = await analisarDocumento(
+      db,
+      ctxFlex,
+      { versaoId: semCadastro.versaoId, leadId: aberto, organizacao: orgA, decisao: 'APROVADO' },
+      CTX,
+    );
+
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.ok && r.status, 'APROVADO');
+  });
+
+  test('cadastro de outra empresa no mesmo pedido não alcança o documento', async () => {
+    const { db, ctxFlex, orgA, orgB } = cenario;
+    const aqui = dossie(db, orgA);
+    const deB = dossie(db, orgB);
+    assert.notEqual(deB.leadId, '');
+
+    // Organização da requisição é a de A, o cadastro é o de B: as duas
+    // conferências são independentes, e a leitura não devolve nada.
+    const r = await analisarDocumento(
+      db,
+      ctxFlex,
+      { versaoId: aqui.versaoId, leadId: deB.leadId, organizacao: orgA, decisao: 'APROVADO' },
+      CTX,
+    );
+    assert.equal(r.ok === false && r.motivo, 'versao_inexistente');
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+/**
+ * A leitura que decide a escrita mora na transação (D-212, D-264, tarefa 3.29).
+ *
+ * A versão lida é o `antes` da trilha e é ela que decide se há escrita. Lida
+ * antes do `BEGIN`, a decisão de quem perdeu a corrida gravava trilha com
+ * `valor_anterior` que nunca existiu e — por o `antes` velho coincidir com o
+ * `depois` — apagava motivo e nota interna da concorrente **sem** nenhuma
+ * linha de auditoria. A nota interna é o único dado pessoal que a aplicação
+ * remove (seção 8).
+ */
+describe('corrida na decisão documental', () => {
+  test('a trilha descreve a decisão que de fato substituiu, e a nota não some calada', async () => {
+    const { db, ctxFlex, orgA } = cenario;
+    const f = dossie(db, orgA);
+
+    // Entre a leitura e a escrita, um colega recusa a mesma versão e escreve
+    // nota interna com dado pessoal.
+    const dbComCorrida = comIntercalacao(db, () => {
+      db.run(
+        `UPDATE documento_versoes
+            SET decisao = 'RECUSADO', decidido_em = ?, motivo = ?, nota_interna = ?
+          WHERE id = ?`,
+        [AGORA, MOTIVO, 'CPF 123.456.789-00 confere', f.versaoId],
+      );
+    });
+
+    const r = await analisarDocumento(
+      dbComCorrida,
+      ctxFlex,
+      {
+        versaoId: f.versaoId,
+        leadId: f.leadId,
+        organizacao: orgA,
+        decisao: 'APROVADO',
+        // Campo em branco é o caminho pelo qual a aplicação **apaga** a nota.
+        notaInterna: '',
+      },
+      CTX,
+    );
+    assert.equal(r.ok, true, JSON.stringify(r));
+
+    const eventos = trilha(db, ACAO_ANALISE.decidida);
+    const decisao = eventos.find((e) => e.campo === 'decisao');
+    assert.equal(
+      decisao?.valor_anterior,
+      'RECUSADO',
+      'a trilha diz que aprovou uma versão sem decisão, e a recusa do colega já estava gravada',
+    );
+    assert.equal(decisao?.valor_novo, 'APROVADO');
+
+    // A aprovação apaga motivo e nota — e isso é legítimo. O que não é
+    // legítimo é apagá-los sem a linha que diz qual era o valor anterior.
+    const versao = versoesDoDocumento(db, ctxFlex, f.documentoId, { organizacao: orgA })[0]!;
+    assert.equal(versao.nota_interna, null);
+    const nota = eventos.find((e) => e.campo === 'nota_interna');
+    assert.equal(
+      nota?.valor_anterior,
+      'CPF 123.456.789-00 confere',
+      'a nota interna foi removida sem trilha do valor anterior (seção 8)',
+    );
+  });
+});
+
+/**
+ * O dossiê sem cadastro repercute no cadastro da ficha (D-263, tarefa 3.29).
+ *
+ * A ficha do cadastro aberto mostra o dossiê que nasceu sem cadastro, e desde
+ * o recorte desta tarefa ele também é decidido por ali. Recusá-lo tem de abrir
+ * pedido de complementação em algum cadastro: sem isso a tela dizia "salvo", o
+ * interessado nunca era avisado e nada ficava registrado como dispensado.
+ */
+describe('efeito no cadastro do dossiê sem cadastro', () => {
+  test('a recusa abre pendência no cadastro da ficha e avisa o representante', async () => {
+    const { db, ctxFlex, orgA } = cenario;
+    const semCadastro = dossie(db, orgA, { leadId: null });
+    const aberto = inserirLead(db, orgA);
+
+    const r = await analisarDocumento(
+      db,
+      ctxFlex,
+      {
+        versaoId: semCadastro.versaoId,
+        leadId: aberto,
+        organizacao: orgA,
+        decisao: 'RECUSADO',
+        motivo: MOTIVO,
+      },
+      CTX,
+    );
+
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.notEqual(r.ok && r.pendenciaId, null, 'a recusa não abriu pendência nenhuma');
+    assert.equal(r.ok && r.pendenciaDispensada, null);
+    assert.equal(r.ok && r.statusLead, 'AGUARDANDO_DOCUMENTOS');
+
+    const vivas = pendenciasVivas(db, ctxFlex, aberto, { organizacao: orgA });
+    assert.equal(vivas.length, 1);
+    assert.equal(vivas[0]!.descricao, MOTIVO, 'o interessado lê o motivo que a equipe escreveu');
+  });
+
+  test('aprovar o irmão não encerra o pedido enquanto o dossiê órfão do tipo devolve', async () => {
+    const { db, ctxFlex, orgA } = cenario;
+    const aberto = inserirLead(db, orgA);
+    // Dois dossiês do mesmo tipo na mesma ficha: um do cadastro, um órfão.
+    const orfao = dossie(db, orgA, { leadId: null, chaveTipo: 'PROCURACAO' });
+    const doCadastro = dossie(db, orgA, { leadId: aberto, chaveTipo: 'PROCURACAO' });
+
+    await analisarDocumento(
+      db,
+      ctxFlex,
+      {
+        versaoId: orfao.versaoId,
+        leadId: aberto,
+        organizacao: orgA,
+        decisao: 'RECUSADO',
+        motivo: MOTIVO,
+      },
+      CTX,
+    );
+    assert.equal(pendenciasVivas(db, ctxFlex, aberto, { organizacao: orgA }).length, 1);
+
+    const r = await analisarDocumento(
+      db,
+      ctxFlex,
+      { versaoId: doCadastro.versaoId, leadId: aberto, organizacao: orgA, decisao: 'APROVADO' },
+      CTX,
+    );
+
+    assert.equal(r.ok && r.pendenciaDispensada, 'outro_dossie_do_tipo_pendente');
+    assert.equal(
+      pendenciasVivas(db, ctxFlex, aberto, { organizacao: orgA }).length,
+      1,
+      'o pedido foi encerrado com a procuração órfã ainda recusada',
+    );
   });
 });

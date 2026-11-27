@@ -29,6 +29,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { cenarioDuasEmpresas, T0 } from '../ajuda/cenario.ts';
+import { comIntercalacao } from '../ajuda/corrida.ts';
 import type { Banco } from '../../lib/db/driver.ts';
 import { ATOR_SISTEMA, ORIGEM_SISTEMA } from '../../lib/auditoria.ts';
 import {
@@ -67,36 +68,6 @@ function comercialDaFlex(db: Banco, sufixo: string): string {
     [`mem_com_${sufixo}`, userId, AGORA, AGORA],
   );
   return userId;
-}
-
-/**
- * O `db` com a requisição concorrente enfiada na primeira `transacao`.
- *
- * `uma só vez` porque a função sob teste pode abrir mais de uma transação: a
- * concorrente tem de rodar na janela entre a leitura e a escrita, não em todas.
- *
- * **O que isto prova, e o que não prova.** A concorrente roda *antes* de
- * `alvo.transacao(corpo)`, isto é, antes do `BEGIN`. O que está sendo medido é
- * **ordenação**: a leitura que decide a escrita acontece depois da chamada a
- * `db.transacao`, então ela vê o estado de agora. Uma leitura colocada
- * imediatamente antes do `db.transacao` passaria por estes testes e continuaria
- * perdendo a corrida entre processos — a atomicidade real quem sustenta é o
- * conflito de escrita do WAL, e disso nenhum teste de um processo dá notícia.
- */
-function comIntercalacao(db: Banco, concorrente: () => void): Banco {
-  let usada = false;
-  return new Proxy(db, {
-    get(alvo, chave, receptor) {
-      if (chave !== 'transacao') return Reflect.get(alvo, chave, receptor);
-      return <T,>(corpo: () => T): T => {
-        if (!usada) {
-          usada = true;
-          concorrente();
-        }
-        return alvo.transacao(corpo);
-      };
-    },
-  }) as Banco;
 }
 
 /** O último evento da trilha para uma entidade, por ordem de inserção. */

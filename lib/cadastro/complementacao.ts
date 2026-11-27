@@ -784,24 +784,29 @@ export function responderComplementacao(
   const cadastro = cadastroMaisRecente(db, ctx);
   if (!cadastro) return { ok: false, motivo: 'pendencia_inexistente' };
 
-  const linha = repo.um<LinhaPendencia>('lead_pendencias', entrada.pendenciaId, {
-    onde: 'lead_id = ?',
-    parametros: [cadastro.id],
-  });
-  if (!linha) return { ok: false, motivo: 'pendencia_inexistente' };
-
-  const status = statusDaLinha(linha);
-  if (!pendenciaViva(status)) return { ok: false, motivo: 'pendencia_encerrada' };
-  // Responder duas vezes é recusado, e não idempotente: a segunda gravação
-  // sobrescreveria `respondida_em` e apagaria em silêncio quando a pessoa
-  // respondeu de verdade. Quem já respondeu não vê mais o botão; a segunda
-  // chamada vem de aba velha ou de requisição montada à mão.
-  if (aguardaEquipe(status)) return { ok: false, motivo: 'pendencia_respondida' };
-  exigirTransicaoPendenciaValida(status, 'RESPONDIDA');
-
   // Escrita e trilha numa transação só: a resposta do interessado só existe na
   // trilha (D-083), e perder o evento seria perder a resposta inteira (seção 8).
-  db.transacao(() => {
+  // E a leitura que decide a escrita mora dentro dela (D-212, D-264): o status
+  // lido é o `valor_anterior` do evento e é ele que recusa a segunda resposta.
+  const decidido = db.transacao<
+    | { ok: false; motivo: MotivoRecusaComplementacao }
+    | { ok: true; linha: LinhaPendencia; status: StatusPendencia }
+  >(() => {
+    const linha = repo.um<LinhaPendencia>('lead_pendencias', entrada.pendenciaId, {
+      onde: 'lead_id = ?',
+      parametros: [cadastro.id],
+    });
+    if (!linha) return { ok: false, motivo: 'pendencia_inexistente' };
+
+    const status = statusDaLinha(linha);
+    if (!pendenciaViva(status)) return { ok: false, motivo: 'pendencia_encerrada' };
+    // Responder duas vezes é recusado, e não idempotente: a segunda gravação
+    // sobrescreveria `respondida_em` e apagaria em silêncio quando a pessoa
+    // respondeu de verdade. Quem já respondeu não vê mais o botão; a segunda
+    // chamada vem de aba velha ou de requisição montada à mão.
+    if (aguardaEquipe(status)) return { ok: false, motivo: 'pendencia_respondida' };
+    exigirTransicaoPendenciaValida(status, 'RESPONDIDA');
+
     repo.atualizar('lead_pendencias', linha.id, {
       status: 'RESPONDIDA',
       respondida_em: iso,
@@ -825,9 +830,12 @@ export function responderComplementacao(
       },
       agora,
     );
-  });
 
-  return { ok: true, pendenciaId: linha.id, status: 'RESPONDIDA' };
+    return { ok: true, linha, status };
+  });
+  if (!decidido.ok) return decidido;
+
+  return { ok: true, pendenciaId: decidido.linha.id, status: 'RESPONDIDA' };
 }
 
 // ---------------------------------------------------------------------------
@@ -856,24 +864,23 @@ function encerrar(
     return { ok: false, motivo: 'nota_longa' };
   }
 
-  const linha = repo.um<LinhaPendencia>('lead_pendencias', entrada.pendenciaId, { organizacao });
-  if (!linha) return { ok: false, motivo: 'pendencia_inexistente' };
-
-  const status = statusDaLinha(linha);
-  if (!pendenciaViva(status)) return { ok: false, motivo: 'pendencia_encerrada' };
-  exigirTransicaoPendenciaValida(status, destino);
-
-  const base: Trilha = {
-    ator: contexto.ator,
-    origem: contexto.origem,
-    organizationId: organizacao,
-    entidade: 'lead_pendencias',
-    entidadeId: linha.id,
-  };
-
   // Encerramento e trilha são atômicos por causa da seção 8: pendência fechada
-  // sem evento perderia quem fechou, quando e de que status para qual.
-  db.transacao(() => {
+  // sem evento perderia quem fechou, quando e de que status para qual. E a
+  // leitura que **decide** a escrita mora na mesma transação (D-212, D-264):
+  // o status lido é o `valor_anterior` do evento, e lido fora dela cancelar um
+  // pedido que outra requisição acabou de resolver gravava "de ABERTA para
+  // CANCELADA" sobre uma pendência que já estava RESOLVIDA.
+  const decidido = db.transacao<
+    | { ok: false; motivo: MotivoRecusaComplementacao }
+    | { ok: true; linha: LinhaPendencia; status: StatusPendencia }
+  >(() => {
+    const linha = repo.um<LinhaPendencia>('lead_pendencias', entrada.pendenciaId, { organizacao });
+    if (!linha) return { ok: false, motivo: 'pendencia_inexistente' };
+
+    const status = statusDaLinha(linha);
+    if (!pendenciaViva(status)) return { ok: false, motivo: 'pendencia_encerrada' };
+    exigirTransicaoPendenciaValida(status, destino);
+
     repo.atualizar(
       'lead_pendencias',
       linha.id,
@@ -894,7 +901,11 @@ function encerrar(
     registrarEvento(
       db,
       {
-        ...base,
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        entidade: 'lead_pendencias',
+        entidadeId: linha.id,
         acao:
           destino === 'RESOLVIDA'
             ? ACAO_COMPLEMENTACAO.resolvida
@@ -906,7 +917,19 @@ function encerrar(
       },
       agora,
     );
+
+    return { ok: true, linha, status };
   });
+  if (!decidido.ok) return decidido;
+  const { linha } = decidido;
+
+  const base: Trilha = {
+    ator: contexto.ator,
+    origem: contexto.origem,
+    organizationId: organizacao,
+    entidade: 'lead_pendencias',
+    entidadeId: linha.id,
+  };
 
   // Última pendência viva encerrada devolve o lead à análise: deixá-lo em
   // "aguardando documentos" sem nada pendente mente ao interessado.
@@ -995,26 +1018,24 @@ export function reabrirComplementacao(
     return { ok: false, motivo: 'nota_longa' };
   }
 
-  const linha = repo.um<LinhaPendencia>('lead_pendencias', entrada.pendenciaId, { organizacao });
-  if (!linha) return { ok: false, motivo: 'pendencia_inexistente' };
-
-  const status = statusDaLinha(linha);
-  if (!pendenciaViva(status)) return { ok: false, motivo: 'pendencia_encerrada' };
-  // Pedido que nunca foi respondido já está `ABERTA`: reabrir não é o verbo.
-  if (status !== 'RESPONDIDA') return { ok: false, motivo: 'pendencia_encerrada' };
-  exigirTransicaoPendenciaValida(status, 'ABERTA');
-
-  const base: Trilha = {
-    ator: contexto.ator,
-    origem: contexto.origem,
-    organizationId: organizacao,
-    entidade: 'lead_pendencias',
-    entidadeId: linha.id,
-  };
-
   // A descrição antiga só sobrevive na trilha: escrever a nova sem gravar o
-  // evento perderia o valor anterior para sempre, contra a seção 8.
-  db.transacao(() => {
+  // evento perderia o valor anterior para sempre, contra a seção 8. E a
+  // leitura que decide a reabertura mora na mesma transação (D-212, D-264):
+  // `status` e `descricao` lidos aqui são o `antes` da trilha, e fora dela a
+  // reabertura descreveria um pedido que outra requisição já tinha mudado.
+  const decidido = db.transacao<
+    | { ok: false; motivo: MotivoRecusaComplementacao }
+    | { ok: true; linha: LinhaPendencia; status: StatusPendencia }
+  >(() => {
+    const linha = repo.um<LinhaPendencia>('lead_pendencias', entrada.pendenciaId, { organizacao });
+    if (!linha) return { ok: false, motivo: 'pendencia_inexistente' };
+
+    const status = statusDaLinha(linha);
+    if (!pendenciaViva(status)) return { ok: false, motivo: 'pendencia_encerrada' };
+    // Pedido que nunca foi respondido já está `ABERTA`: reabrir não é o verbo.
+    if (status !== 'RESPONDIDA') return { ok: false, motivo: 'pendencia_encerrada' };
+    exigirTransicaoPendenciaValida(status, 'ABERTA');
+
     repo.atualizar(
       'lead_pendencias',
       linha.id,
@@ -1036,7 +1057,11 @@ export function reabrirComplementacao(
     registrarAlteracao(
       db,
       {
-        ...base,
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        entidade: 'lead_pendencias',
+        entidadeId: linha.id,
         acao: ACAO_COMPLEMENTACAO.solicitada,
         antes: { status, descricao: linha.descricao },
         depois: { status: 'ABERTA', descricao },
@@ -1044,7 +1069,19 @@ export function reabrirComplementacao(
       },
       agora,
     );
+
+    return { ok: true, linha, status };
   });
+  if (!decidido.ok) return decidido;
+  const { linha } = decidido;
+
+  const base: Trilha = {
+    ator: contexto.ator,
+    origem: contexto.origem,
+    organizationId: organizacao,
+    entidade: 'lead_pendencias',
+    entidadeId: linha.id,
+  };
 
   const statusLead = moverStatus(
     db,

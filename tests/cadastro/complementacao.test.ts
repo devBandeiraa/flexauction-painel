@@ -18,6 +18,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { bancoMigrado } from '../ajuda/banco.ts';
 import { ctxComPapel } from '../ajuda/cenario.ts';
+import { comIntercalacao } from '../ajuda/corrida.ts';
 import type { Banco } from '../../lib/db/driver.ts';
 import { criarSessao } from '../../lib/auth/sessao.ts';
 import { contextoDaSessao, type Contexto } from '../../lib/tenant/contexto.ts';
@@ -39,6 +40,7 @@ import {
   complementacoesDaCentral,
   pendenciasDoLead,
   pendenciasVivas,
+  reabrirComplementacao,
   resolverComplementacao,
   responderComplementacao,
   solicitarComplementacao,
@@ -866,5 +868,135 @@ describe('transição de pendência', () => {
       () => exigirTransicaoPendenciaValida('RESOLVIDA', 'ABERTA'),
       TransicaoPendenciaInvalidaError,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+/**
+ * Corrida no encerramento e na reabertura (D-212, D-264, tarefa 3.29).
+ *
+ * `encerrar` e `reabrirComplementacao` liam o status atual **antes** do
+ * `db.transacao` e escreviam incondicionalmente: o status lido é o
+ * `valor_anterior` do evento e é ele que decide se a escrita vale. A
+ * intercalação de `comIntercalacao` reproduz o estado que a corrida produz —
+ * a linha mudou entre a leitura e a escrita — e cobra as duas consequências.
+ */
+describe('corrida no encerramento e na reabertura da pendência', () => {
+  test('a trilha da resolução descreve o status que ela de fato substituiu', async () => {
+    const { db, ctxFlex, cadastro } = montar();
+    const aberto = await pedirDocumento(db, ctxFlex, cadastro);
+    assert.equal(aberto.ok, true);
+    if (!aberto.ok) return;
+
+    // Enquanto a equipe resolve, o interessado responde: a pendência sai de
+    // ABERTA para RESPONDIDA entre a leitura e a escrita.
+    const dbComCorrida = comIntercalacao(db, () => {
+      responderComplementacao(
+        db,
+        cadastro.ctx,
+        { pendenciaId: aberto.pendenciaId },
+        { ator: cadastro.ator, origem: ORIGEM_CENTRAL, agora: T1 },
+      );
+    });
+
+    const r = resolverComplementacao(
+      dbComCorrida,
+      ctxFlex,
+      { pendenciaId: aberto.pendenciaId, organizacao: cadastro.orgId },
+      { ator: atorFlex(ctxFlex), origem: ORIGEM_PAINEL, agora: T1 },
+    );
+    assert.equal(r.ok, true);
+
+    const evento = db.one<{ valor_anterior: string | null; valor_novo: string | null }>(
+      `SELECT valor_anterior, valor_novo FROM audit_log
+        WHERE acao = ? AND entidade_id = ? ORDER BY rowid DESC LIMIT 1`,
+      [ACAO_COMPLEMENTACAO.resolvida, aberto.pendenciaId],
+    );
+    assert.equal(
+      evento?.valor_anterior,
+      'RESPONDIDA',
+      'a trilha diz que resolveu uma pendência ABERTA, e a resposta do interessado já tinha entrado',
+    );
+    assert.equal(evento?.valor_novo, 'RESOLVIDA');
+  });
+
+  test('reabrir uma pendência que a corrida resolveu é recusado, não executado', async () => {
+    const { db, ctxFlex, cadastro } = montar();
+    const aberto = await pedirDocumento(db, ctxFlex, cadastro);
+    assert.equal(aberto.ok, true);
+    if (!aberto.ok) return;
+
+    responderComplementacao(
+      db,
+      cadastro.ctx,
+      { pendenciaId: aberto.pendenciaId },
+      { ator: cadastro.ator, origem: ORIGEM_CENTRAL, agora: T1 },
+    );
+
+    // Dois colegas olham a mesma resposta: um resolve, o outro reabre.
+    const dbComCorrida = comIntercalacao(db, () => {
+      resolverComplementacao(
+        db,
+        ctxFlex,
+        { pendenciaId: aberto.pendenciaId, organizacao: cadastro.orgId },
+        { ator: atorFlex(ctxFlex), origem: ORIGEM_PAINEL, agora: T1 },
+      );
+    });
+
+    const r = reabrirComplementacao(
+      dbComCorrida,
+      ctxFlex,
+      {
+        pendenciaId: aberto.pendenciaId,
+        organizacao: cadastro.orgId,
+        descricao: 'A versão consolidada ainda não veio: o anexo repete a alteração anterior.',
+      },
+      { ator: atorFlex(ctxFlex), origem: ORIGEM_PAINEL, agora: T1 },
+    );
+
+    assert.equal(r.ok, false, 'reabriu uma pendência que já estava RESOLVIDA');
+    assert.equal(r.ok === false && r.motivo, 'pendencia_encerrada');
+    const linha = db.one<{ status: string; descricao: string }>(
+      'SELECT status, descricao FROM lead_pendencias WHERE id = ?',
+      [aberto.pendenciaId],
+    );
+    assert.equal(linha?.status, 'RESOLVIDA');
+    assert.match(linha!.descricao, /sem a última alteração/, 'a descrição foi sobrescrita');
+  });
+});
+
+describe('corrida na resposta do interessado', () => {
+  test('responder uma pendência que a equipe acabou de resolver é recusado', async () => {
+    const { db, ctxFlex, cadastro } = montar();
+    const aberto = await pedirDocumento(db, ctxFlex, cadastro);
+    assert.equal(aberto.ok, true);
+    if (!aberto.ok) return;
+
+    // A equipe cancela o pedido enquanto o interessado envia a resposta.
+    const dbComCorrida = comIntercalacao(db, () => {
+      cancelarComplementacao(
+        db,
+        ctxFlex,
+        { pendenciaId: aberto.pendenciaId, organizacao: cadastro.orgId },
+        { ator: atorFlex(ctxFlex), origem: ORIGEM_PAINEL, agora: T1 },
+      );
+    });
+
+    const r = responderComplementacao(
+      dbComCorrida,
+      cadastro.ctx,
+      { pendenciaId: aberto.pendenciaId },
+      { ator: cadastro.ator, origem: ORIGEM_CENTRAL, agora: T1 },
+    );
+
+    assert.equal(r.ok, false, 'respondeu uma pendência já CANCELADA');
+    assert.equal(r.ok === false && r.motivo, 'pendencia_encerrada');
+    const linha = db.one<{ status: string; respondida_em: string | null }>(
+      'SELECT status, respondida_em FROM lead_pendencias WHERE id = ?',
+      [aberto.pendenciaId],
+    );
+    assert.equal(linha?.status, 'CANCELADA');
+    assert.equal(linha?.respondida_em, null);
   });
 });

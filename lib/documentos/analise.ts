@@ -97,6 +97,14 @@ export type ContextoAnalise = {
 export type EntradaAnalise = {
   /** Versão atual do dossiê. Id de linha, conferido contra a organização. */
   versaoId: string;
+  /**
+   * O cadastro cuja ficha mostra o dossiê. Entra no recorte da leitura, e não
+   * só a organização (D-269): uma empresa pode ter um cadastro aberto e outros
+   * fechados, e sem o cadastro um `versaoId` trocado no formulário decidia —
+   * e movia a pendência e o status — do cadastro vizinho, com a trilha
+   * descrevendo o lead errado. Obrigatório: a ficha sempre o tem.
+   */
+  leadId: string;
   /** Organização dona do documento. Obrigatória: quem analisa é a Flex. */
   organizacao: string;
   decisao: DecisaoDocumento;
@@ -185,6 +193,9 @@ function limpar(valor: string | null | undefined): string | null {
   return texto === '' ? null : texto;
 }
 
+/** Linha do catálogo que a decisão consulta: chave, nome e sensibilidade. */
+type LinhaTipoDocumento = { chave: string; nome: string; sensivel: number };
+
 type LinhaDossie = {
   id: string;
   lead_id: string | null;
@@ -230,121 +241,165 @@ export async function analisarDocumento(
     return { ok: false, motivo: 'nota_longa', campo: 'nota' };
   }
 
-  const versao = repo.um<VersaoDocumento>('documento_versoes', entrada.versaoId, {
-    organizacao,
-  });
-  if (!versao) return { ok: false, motivo: 'versao_inexistente' };
-  if (versao.atual !== 1) return { ok: false, motivo: 'versao_superada' };
-
-  // O motivo vira a descrição da pendência que o interessado lê, então ele
-  // obedece ao mesmo limite mínimo de lá. Sem isso, um motivo de 5 letras
-  // gravaria a decisão e a pendência não abriria — e ninguém saberia por quê.
-  let motivo: string | null = null;
-  if (entrada.decisao === 'APROVADO') {
-    if (!arquivoLiberavel(versao.antivirus_status as StatusAntivirus)) {
-      return { ok: false, motivo: 'arquivo_nao_liberavel', campo: 'decisao' };
-    }
-  } else {
-    const texto = limpar(entrada.motivo);
-    if (!texto) return { ok: false, motivo: 'motivo_ausente', campo: 'motivo' };
-    if (texto.length < LIMITE_DESCRICAO.minimo) {
-      return { ok: false, motivo: 'motivo_curto', campo: 'motivo' };
-    }
-    if (texto.length > LIMITE_DESCRICAO.maximo) {
-      return { ok: false, motivo: 'motivo_longo', campo: 'motivo' };
-    }
-    motivo = texto;
-  }
-
-  // `repo.um` acrescenta `excluido_em IS NULL`, então dossiê excluído
-  // logicamente cai aqui — e é um caso rotineiro, não impossível: a versão
-  // continua existindo e o dossiê não. Motivo próprio, porque "não
-  // encontramos este arquivo" mandaria a equipe procurar o que não se perdeu.
-  const dossie = repo.um<LinhaDossie>('documentos', versao.documento_id, {
-    colunas: ['id', 'lead_id', 'tipo_documento_id', 'titulo'],
-    organizacao,
-  });
-  if (!dossie) return { ok: false, motivo: 'documento_excluido' };
-
-  const tipo = db.one<{ chave: string; nome: string; sensivel: number }>(
-    'SELECT chave, nome, sensivel FROM tipos_documento WHERE id = ?',
-    [dossie.tipo_documento_id],
-  );
-
-  // Tipo sensível só é decidido por quem pode abri-lo (seção 6.6). A tela já
-  // não oferece o controle — o dossiê restrito sai sem versão —, mas a
-  // decisão grava `motivo` e `nota_interna` sobre o conteúdo do arquivo e
-  // dispara e-mail ao representante: a recusa tem de morar na função. Tipo
-  // ausente do catálogo é tratado como sensível, o mesmo lado seguro do erro
-  // que `acesso.ts` escolhe.
-  if ((tipo?.sensivel ?? 1) === 1 && !pode(ctx, PERMISSAO_SENSIVEL_DOCUMENTO)) {
-    return { ok: false, motivo: 'sem_permissao_sensivel' };
-  }
-
-  const antes = {
-    decisao: versao.decisao,
-    motivo: versao.motivo,
-    nota_interna: versao.nota_interna,
-  };
-  const depois = {
-    decisao: entrada.decisao,
-    motivo,
-    nota_interna: notaEnviada ? notaInterna : versao.nota_interna,
-  };
-  const alterou = Object.keys(depois).some(
-    (k) =>
-      (antes[k as keyof typeof antes] ?? null) !== (depois[k as keyof typeof depois] ?? null),
-  );
-
-  const status = statusDoDocumento({ decisao: entrada.decisao });
-
-  if (alterou) {
-    db.transacao(() => {
-      repo.atualizar(
-        'documento_versoes',
-        versao.id,
-        {
-          decisao: entrada.decisao,
-          decidido_em: iso,
-          decidido_por_user_id: ctx.userId,
-          motivo: depois.motivo,
-          nota_interna: depois.nota_interna,
-        },
-        organizacao,
-      );
-      repo.atualizar('documentos', dossie.id, { atualizado_em: iso }, organizacao);
-      registrarAlteracao(
-        db,
-        {
-          ator: contexto.ator,
-          origem: contexto.origem,
-          organizationId: organizacao,
-          acao: ACAO_ANALISE.decidida,
-          entidade: 'documento_versoes',
-          entidadeId: versao.id,
-          antes,
-          depois,
-          // A trilha é lida por gente: o tipo e o número da versão dizem sobre o
-          // que foi decidido sem precisar de uma segunda consulta, e o estado
-          // resultante é o que o interessado passa a ver.
-          detalhe: {
-            documentoId: dossie.id,
-            leadId: dossie.lead_id,
-            tipoDocumento: tipo?.chave ?? null,
-            versao: versao.numero,
-            statusDocumento: status,
-          },
-        },
-        agora,
-      );
+  // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): a versão lida é o `antes` da
+  // trilha e é ela que decide **se** há escrita. Fora da transação, aprovar uma
+  // versão que outra requisição acabou de recusar gravava "de nada para
+  // APROVADO" sobre uma decisão `RECUSADO` — e, pior, apagava o motivo e a nota
+  // interna que a concorrente escreveu **sem** nenhuma linha de trilha, porque
+  // o `antes` velho e o `depois` coincidiam em `null`. A nota interna é o único
+  // dado pessoal que a aplicação remove (seção 8), e remoção sem trilha é
+  // exatamente o que aquela seção não admite.
+  //
+  // Tudo o que depende do banco mora aqui dentro, inclusive as recusas: a
+  // ordem das conferências é a mesma de antes, e recusa não escreve nada, então
+  // a transação só confirma leitura.
+  const decidido = db.transacao<
+    | { ok: false; motivo: MotivoRecusaAnalise; campo?: 'decisao' | 'motivo' | 'nota' }
+    | {
+        ok: true;
+        alterou: boolean;
+        versao: VersaoDocumento;
+        dossie: LinhaDossie;
+        tipo: LinhaTipoDocumento | null;
+        motivo: string | null;
+      }
+  >(() => {
+    // O recorte por cadastro é o mesmo que a tela usa para listar os dossiês
+    // (`documentosDaOrganizacao` com `lead`): o dossiê deste cadastro e o dossiê
+    // **sem** cadastro, que é da empresa e é adotado no reenvio (D-263).
+    // `excluido_em` fica fora da subconsulta de propósito: dossiê excluído
+    // logicamente tem de continuar chegando ao motivo `documento_excluido`, que
+    // é outra resposta. Versão de outro cadastro sai daqui como id inexistente,
+    // sem revelar que existe.
+    const versao = repo.um<VersaoDocumento>('documento_versoes', entrada.versaoId, {
+      organizacao,
+      onde:
+        'documento_id IN (SELECT id FROM documentos WHERE organization_id = ? ' +
+        'AND (lead_id = ? OR lead_id IS NULL))',
+      parametros: [organizacao, entrada.leadId],
     });
-  }
+    if (!versao) return { ok: false, motivo: 'versao_inexistente' };
+    if (versao.atual !== 1) return { ok: false, motivo: 'versao_superada' };
 
+    // O motivo vira a descrição da pendência que o interessado lê, então ele
+    // obedece ao mesmo limite mínimo de lá. Sem isso, um motivo de 5 letras
+    // gravaria a decisão e a pendência não abriria — e ninguém saberia por quê.
+    let motivo: string | null = null;
+    if (entrada.decisao === 'APROVADO') {
+      if (!arquivoLiberavel(versao.antivirus_status as StatusAntivirus)) {
+        return { ok: false, motivo: 'arquivo_nao_liberavel', campo: 'decisao' };
+      }
+    } else {
+      const texto = limpar(entrada.motivo);
+      if (!texto) return { ok: false, motivo: 'motivo_ausente', campo: 'motivo' };
+      if (texto.length < LIMITE_DESCRICAO.minimo) {
+        return { ok: false, motivo: 'motivo_curto', campo: 'motivo' };
+      }
+      if (texto.length > LIMITE_DESCRICAO.maximo) {
+        return { ok: false, motivo: 'motivo_longo', campo: 'motivo' };
+      }
+      motivo = texto;
+    }
+
+    // `repo.um` acrescenta `excluido_em IS NULL`, então dossiê excluído
+    // logicamente cai aqui — e é um caso rotineiro, não impossível: a versão
+    // continua existindo e o dossiê não. Motivo próprio, porque "não
+    // encontramos este arquivo" mandaria a equipe procurar o que não se perdeu.
+    const dossie = repo.um<LinhaDossie>('documentos', versao.documento_id, {
+      colunas: ['id', 'lead_id', 'tipo_documento_id', 'titulo'],
+      organizacao,
+      // Guarda própria desta leitura, e não emprestada da anterior (D-250,
+      // D-252): é `dossie.lead_id` que `refletirNoLead` usa para abrir pendência
+      // e mover status. Por construção ela é redundante — a subconsulta de cima
+      // já só devolve versão de dossiê deste cadastro —, e por isso nenhum teste
+      // falha se ela sair; o que sustenta o recorte são os dois juntos, e tirar
+      // qualquer um deixa a leitura dependendo da outra para não vazar.
+      onde: '(lead_id = ? OR lead_id IS NULL)',
+      parametros: [entrada.leadId],
+    });
+    if (!dossie) return { ok: false, motivo: 'documento_excluido' };
+
+    const tipo = db.one<LinhaTipoDocumento>(
+      'SELECT chave, nome, sensivel FROM tipos_documento WHERE id = ?',
+      [dossie.tipo_documento_id],
+    );
+
+    // Tipo sensível só é decidido por quem pode abri-lo (seção 6.6). A tela já
+    // não oferece o controle — o dossiê restrito sai sem versão —, mas a
+    // decisão grava `motivo` e `nota_interna` sobre o conteúdo do arquivo e
+    // dispara e-mail ao representante: a recusa tem de morar na função. Tipo
+    // ausente do catálogo é tratado como sensível, o mesmo lado seguro do erro
+    // que `acesso.ts` escolhe.
+    if ((tipo?.sensivel ?? 1) === 1 && !pode(ctx, PERMISSAO_SENSIVEL_DOCUMENTO)) {
+      return { ok: false, motivo: 'sem_permissao_sensivel' };
+    }
+
+    const antes = {
+      decisao: versao.decisao,
+      motivo: versao.motivo,
+      nota_interna: versao.nota_interna,
+    };
+    const depois = {
+      decisao: entrada.decisao,
+      motivo,
+      nota_interna: notaEnviada ? notaInterna : versao.nota_interna,
+    };
+    const alterou = Object.keys(depois).some(
+      (k) =>
+        (antes[k as keyof typeof antes] ?? null) !== (depois[k as keyof typeof depois] ?? null),
+    );
+    if (!alterou) return { ok: true, alterou: false, versao, dossie, tipo, motivo };
+
+    repo.atualizar(
+      'documento_versoes',
+      versao.id,
+      {
+        decisao: entrada.decisao,
+        decidido_em: iso,
+        decidido_por_user_id: ctx.userId,
+        motivo: depois.motivo,
+        nota_interna: depois.nota_interna,
+      },
+      organizacao,
+    );
+    repo.atualizar('documentos', dossie.id, { atualizado_em: iso }, organizacao);
+    registrarAlteracao(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        acao: ACAO_ANALISE.decidida,
+        entidade: 'documento_versoes',
+        entidadeId: versao.id,
+        antes,
+        depois,
+        // A trilha é lida por gente: o tipo e o número da versão dizem sobre o
+        // que foi decidido sem precisar de uma segunda consulta, e o estado
+        // resultante é o que o interessado passa a ver.
+        detalhe: {
+          documentoId: dossie.id,
+          leadId: dossie.lead_id,
+          tipoDocumento: tipo?.chave ?? null,
+          versao: versao.numero,
+          statusDocumento: statusDoDocumento({ decisao: entrada.decisao }),
+        },
+      },
+      agora,
+    );
+
+    return { ok: true, alterou: true, versao, dossie, tipo, motivo };
+  });
+  if (!decidido.ok) return decidido;
+
+  const { alterou, versao, dossie, tipo, motivo } = decidido;
+  const status = statusDoDocumento({ decisao: entrada.decisao });
   const efeito = await refletirNoLead(
     db,
     ctx,
     {
       dossie,
+      leadDaFicha: entrada.leadId,
       chaveTipo: tipo?.chave ?? null,
       nomeTipo: tipo?.nome ?? null,
       decisao: entrada.decisao,
@@ -370,6 +425,15 @@ export async function analisarDocumento(
 
 type EntradaEfeito = {
   dossie: LinhaDossie;
+  /**
+   * O cadastro cuja ficha decidiu. É ele que recebe a pendência quando o
+   * dossiê não tem cadastro: a ficha mostra o dossiê órfão (D-263), então
+   * recusar ali tem de abrir o pedido em algum lugar — e o único cadastro em
+   * questão é o da ficha. Sem isso, a recusa de um dossiê sem cadastro ficava
+   * sem pendência, sem aviso ao interessado e sem motivo de dispensa: a tela
+   * dizia "salvo" e nada acontecia.
+   */
+  leadDaFicha: string;
   chaveTipo: string | null;
   nomeTipo: string | null;
   decisao: DecisaoDocumento;
@@ -388,11 +452,22 @@ type EntradaEfeito = {
  * aprovado já está gravado quando esta função roda, então ele próprio sai da
  * conta naturalmente.
  */
-function outroDossieDoTipoPendente(db: Banco, ctx: Contexto, entrada: EntradaEfeito): boolean {
-  return documentosDaOrganizacao(db, ctx, { organizacao: entrada.organizacao }).some(
+function outroDossieDoTipoPendente(
+  db: Banco,
+  ctx: Contexto,
+  entrada: EntradaEfeito,
+  leadId: string,
+): boolean {
+  // Mesmo recorte da ficha (`lead` une o dossiê do cadastro e o sem cadastro),
+  // e não igualdade estrita de `lead_id`: com a igualdade, o dossiê órfão do
+  // mesmo tipo — recusado e visível na mesma tela — não contava como pendente,
+  // e aprovar o irmão devolvia o lead à análise devendo documento.
+  return documentosDaOrganizacao(db, ctx, {
+    organizacao: entrada.organizacao,
+    lead: leadId,
+  }).some(
     ({ documento, status }) =>
       documento.tipo_documento_id === entrada.dossie.tipo_documento_id &&
-      documento.lead_id === entrada.dossie.lead_id &&
       !satisfazExigencia(status),
   );
 }
@@ -432,7 +507,10 @@ function dispensar(
       entidadeId: entrada.versaoId,
       detalhe: {
         dispensada: motivo,
-        leadId: entrada.dossie.lead_id,
+        // O cadastro que **teria** recebido o efeito, e não o do dossiê: no
+        // dossiê órfão eles diferem, e o nulo não diria à equipe onde a
+        // pendência não abriu.
+        leadId: entrada.dossie.lead_id ?? entrada.leadDaFicha,
         tipoDocumento: entrada.chaveTipo,
         decisao: entrada.decisao,
       },
@@ -459,10 +537,11 @@ async function refletirNoLead(
   contexto: ContextoAnalise,
   agora: Date,
 ): Promise<Efeito> {
-  const leadId = entrada.dossie.lead_id;
-  // Documento de empresa já cliente, sem cadastro em análise: não há funil nem
-  // pendência de cadastro a refletir. Nem é erro, nem é dispensa — a decisão
-  // simplesmente não tem onde repercutir.
+  // Dossiê sem cadastro repercute no cadastro da ficha, que é o que a tela
+  // mostra junto dele (D-263). Sem cadastro nenhum — documento de empresa já
+  // cliente, fora da ficha — não há funil nem pendência a refletir: nem é erro,
+  // nem é dispensa, a decisão simplesmente não tem onde repercutir.
+  const leadId = entrada.dossie.lead_id ?? entrada.leadDaFicha;
   if (!leadId) return SEM_EFEITO;
   if (!pode(ctx, PERMISSAO_PENDENCIA)) {
     return dispensar(db, entrada, contexto, agora, 'sem_permissao');
@@ -481,7 +560,7 @@ async function refletirNoLead(
     // (`PROCURACAO` e `OUTROS`). Aprovar "Procuração — João" não pode encerrar
     // o pedido que "Procuração — Maria" continua devendo: o lead voltaria para
     // análise com documentação recusada e ninguém saberia.
-    if (outroDossieDoTipoPendente(db, ctx, entrada)) {
+    if (outroDossieDoTipoPendente(db, ctx, entrada, leadId)) {
       return dispensar(db, entrada, contexto, agora, 'outro_dossie_do_tipo_pendente', {
         pendenciaId: doDocumento[0]!.id,
       });

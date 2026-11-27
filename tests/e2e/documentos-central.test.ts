@@ -310,6 +310,7 @@ describe('envio do documento pela Server Action', () => {
       ctxFlex,
       {
         versaoId: versao.id,
+        leadId: conta.leadId,
         organizacao: conta.orgId,
         decisao: 'RECUSADO',
         motivo: 'A imagem está ilegível na linha do CNPJ. Envie outra cópia.',

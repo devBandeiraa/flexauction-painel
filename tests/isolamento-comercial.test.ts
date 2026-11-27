@@ -615,7 +615,7 @@ function portasDoPainel(ctx: Contexto, alvo: Massa): Array<[string, () => unknow
         analisarDocumento(
           db,
           ctx,
-          { organizacao: alvo.orgId, versaoId: alvo.versaoDocumentoId, decisao: 'APROVADO' },
+          { organizacao: alvo.orgId, versaoId: alvo.versaoDocumentoId, leadId: alvo.leadId, decisao: 'APROVADO' },
           em(DEPOIS),
         ),
     ],
@@ -1262,7 +1262,7 @@ const PORTAS: Porta[] = [
       analisarDocumento(
         cenario.db,
         cenario.ctxFlex,
-        { organizacao: org, versaoId: a.versaoDocumentoId, decisao: 'APROVADO' },
+        { organizacao: org, versaoId: a.versaoDocumentoId, leadId: a.leadId, decisao: 'APROVADO' },
         em(DEPOIS),
       ),
     vazio: { ok: false, motivo: 'versao_inexistente' },

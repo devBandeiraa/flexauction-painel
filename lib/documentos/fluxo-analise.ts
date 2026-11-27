@@ -146,6 +146,7 @@ export async function processarDecisaoDocumental(
     borda.ctx,
     {
       versaoId,
+      leadId: borda.leadId,
       organizacao: borda.organizacao,
       decisao,
       motivo: texto(dados, CAMPO_ANALISE.motivo),
