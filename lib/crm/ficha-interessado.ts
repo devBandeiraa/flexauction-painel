@@ -175,11 +175,16 @@ export type FichaInteressado = {
    */
   empresaPromovidaDeOutroCadastro: boolean;
 
-  /** Agregados do cadastro. Número, nunca lista: a lista é das tarefas 3.6 e 3.9. */
+  /**
+   * Agregados do cadastro.
+   *
+   * A contagem de respostas do questionário saiu daqui na tarefa 3.20:
+   * `visaoDoQuestionario` mostra as respostas em si, e um número que ninguém
+   * lê é a segunda fonte de verdade esperando divergir.
+   */
   pendenciasAbertas: number;
   pendenciasTotal: number;
   documentos: number;
-  respostasQuestionario: number;
 };
 
 type LeadBruto = {
@@ -355,15 +360,13 @@ export function fichaDoInteressado(
     pendencias_abertas: number;
     pendencias_total: number;
     documentos: number;
-    respostas: number;
   }>(
     `SELECT (SELECT COUNT(*) FROM lead_pendencias WHERE lead_id = ? AND status = 'ABERTA')
               AS pendencias_abertas,
             (SELECT COUNT(*) FROM lead_pendencias WHERE lead_id = ?) AS pendencias_total,
             (SELECT COUNT(*) FROM documentos WHERE lead_id = ? AND excluido_em IS NULL)
-              AS documentos,
-            (SELECT COUNT(*) FROM lead_respostas_questionario WHERE lead_id = ?) AS respostas`,
-    [leadId, leadId, leadId, leadId],
+              AS documentos`,
+    [leadId, leadId, leadId],
   );
 
   return {
@@ -451,7 +454,6 @@ export function fichaDoInteressado(
     pendenciasAbertas: Number(agregados?.pendencias_abertas ?? 0),
     pendenciasTotal: Number(agregados?.pendencias_total ?? 0),
     documentos: Number(agregados?.documentos ?? 0),
-    respostasQuestionario: Number(agregados?.respostas ?? 0),
   };
 }
 

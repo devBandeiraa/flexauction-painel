@@ -393,7 +393,6 @@ describe('conteúdo da ficha', () => {
     const ficha = fichaDoInteressado(db, ctxFlex, 'lead_a');
     assert.equal(ficha?.pendenciasAbertas, 1);
     assert.equal(ficha?.pendenciasTotal, 2);
-    assert.equal(ficha?.respostasQuestionario, 1);
     assert.equal(ficha?.documentos, 0);
   });
 });

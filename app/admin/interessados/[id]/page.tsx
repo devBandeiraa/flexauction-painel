@@ -3,13 +3,13 @@ import { notFound } from 'next/navigation';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { ControlesInteressado } from '@/components/painel/ControlesInteressado';
 import {
-  AvisoDoQueFalta,
   CabecalhoFicha,
   PainelCadastro,
   PainelContatos,
   PainelEmpresa,
   PainelHistoricoResponsaveis,
   PainelOrigemRegistrada,
+  PainelQuestionario,
   PainelRepresentante,
 } from '@/components/painel/FichaInteressado';
 import { Aviso } from '@/components/ui/Aviso';
@@ -18,6 +18,7 @@ import { banco } from '@/lib/db/driver';
 import { pode } from '@/lib/auth/rbac';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { fichaDoInteressado } from '@/lib/crm/ficha-interessado';
+import { visaoDoQuestionario } from '@/lib/crm/questionario-lead';
 import { filtroDaUrl, responsaveisPossiveis, urlDoFiltro } from '@/lib/crm/interessados';
 import { propostasDoLead } from '@/lib/propostas/visao-proposta';
 import { historicoDoLead, resumoDeInteracoes } from '@/lib/crm/interacoes';
@@ -150,6 +151,9 @@ export default function FichaInteressadoPage({
     : [];
 
   const hoje = dataDoDia(new Date());
+  // Sem recorte por permissão: a página inteira já exige `lead.ler`, e é a
+  // mesma chave que `visaoDoQuestionario` confere por dentro.
+  const questionario = visaoDoQuestionario(db, ctx, ficha.id, ficha.organizationId);
   const historico = historicoDoLead(db, ctx, ficha.id, ficha.organizationId);
   const resumo = resumoDeInteracoes(db, ctx, ficha.id, ficha.organizationId);
   // A análise documental só é montada para quem pode ver documento: sem
@@ -186,7 +190,7 @@ export default function FichaInteressadoPage({
             <PainelContatos ficha={ficha} />
             <PainelCadastro ficha={ficha} />
             <PainelOrigemRegistrada ficha={ficha} />
-            <AvisoDoQueFalta />
+            <PainelQuestionario visao={questionario} />
           </div>
 
           <div className="order-1 min-w-0 space-y-4 lg:order-2">

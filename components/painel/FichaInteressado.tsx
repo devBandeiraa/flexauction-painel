@@ -2,7 +2,6 @@ import * as React from 'react';
 import Link from 'next/link';
 import { ArrowLeft, UserRound } from 'lucide-react';
 import { Etiqueta, type TomEtiqueta } from '@/components/ui/Etiqueta';
-import { Aviso } from '@/components/ui/Aviso';
 import { cn } from '@/lib/utils';
 import { dataBR, dataHoraBR } from '@/lib/dominio/formato';
 import { formatarCep, formatarCnpj, formatarTelefone } from '@/lib/dominio/documentos-br';
@@ -21,6 +20,7 @@ import {
   tipoContatoRotulo,
   type FichaInteressado as Ficha,
 } from '@/lib/crm/ficha-interessado';
+import type { VisaoQuestionarioLead as VisaoQuestionario } from '@/lib/crm/questionario-lead';
 
 /** Mesmo mapa de tom da fila: uma linha não pode mudar de cor ao ser aberta. */
 function tomDoStatus(status: StatusLead): TomEtiqueta {
@@ -436,19 +436,16 @@ export function PainelHistoricoResponsaveis({ ficha }: { ficha: Ficha }) {
 /**
  * O que a empresa já mandou, em número.
  *
- * Número e não lista, de propósito: abrir documento e ler o questionário são as
- * tarefas 3.6 e 3.20. Mostrar "4 documentos" sem link é honesto; desenhar uma
- * lista que não abre nada seria caminho inventado.
+ * A contagem de respostas do questionário **saiu** daqui na tarefa 3.20: o
+ * painel de questionário, logo abaixo, mostra as respostas em si. Repetir o
+ * número acima de uma lista que o próprio leitor pode contar seria dizer menos
+ * em dois lugares.
  */
 export function PainelCadastro({ ficha }: { ficha: Ficha }) {
   const itens: Array<[string, string]> = [
     [
       'Documentos enviados',
       ficha.documentos === 0 ? 'Nenhum' : String(ficha.documentos),
-    ],
-    [
-      'Respostas do questionário',
-      ficha.respostasQuestionario === 0 ? 'Nenhuma' : String(ficha.respostasQuestionario),
     ],
     [
       'Pedidos de complementação',
@@ -476,13 +473,128 @@ export function PainelCadastro({ ficha }: { ficha: Ficha }) {
   );
 }
 
-/** O que esta tela ainda não faz. Mesmo padrão da entrada do Painel. */
-export function AvisoDoQueFalta() {
+/**
+ * O questionário de dimensionamento, como a equipe comercial o lê (seção 6.2,
+ * item 2; tarefa 3.20).
+ *
+ * Três decisões de leitura, todas vindas de para que esta seção serve — montar
+ * proposta sobre o porte que a empresa declarou:
+ *
+ *  * **mesmo grid de rótulo e valor do resto da ficha.** O questionário é mais
+ *    um bloco de leitura, e inventar cartão, acordeão ou coluna própria para
+ *    ele faria o olho reaprender onde fica o valor a cada seção;
+ *  * **"Não sei informar" em cinza.** É resposta legítima (seção 4.5) e fica,
+ *    mas não é número em que a proposta se apoie. O tom mais fraco deixa o
+ *    olho correr pelos valores reais sem reler os textos;
+ *  * **o rodapé diz o que falta e o que vale.** Quantas obrigatórias estão em
+ *    aberto, quais são, e a ressalva da seção 4.5 de que nada aqui é limite
+ *    técnico. Comercial que dimensiona por este painel sem essa linha trataria
+ *    estimativa como medição.
+ */
+export function PainelQuestionario({ visao }: { visao: VisaoQuestionario }) {
+  const naoSei = visao.respostas.filter((r) => r.naoSei).length;
+  const avulsas = visao.respostas.length - visao.respondidasDoCatalogo;
+
+  if (visao.respostas.length === 0) {
+    return (
+      <Painel titulo="Questionário de dimensionamento">
+        {/* Sem instrução de caminho: pedir complementação de **resposta** não
+            tem tela no Painel (só a de documento, na análise documental), e
+            mandar o operador a um caminho que não existe é pior que não dizer
+            nada. Achado 2 da revisão da 3.20. */}
+        <p className="px-4 py-4 text-[0.8125rem] leading-relaxed text-muted">
+          A empresa ainda não respondeu nenhuma das {visao.totalDePerguntas} perguntas de
+          dimensionamento. Sem elas não há porte declarado para apoiar uma proposta.
+        </p>
+      </Painel>
+    );
+  }
+
   return (
-    <Aviso tom="informacao" titulo="O que ainda não existe nesta ficha">
-      Ler as respostas do questionário e montar proposta são as tarefas seguintes da fase. Os
-      documentos já podem ser conferidos, na seção <a href="#documentos">Documentos</a>. Nada aqui
-      mostra dado de exemplo.
-    </Aviso>
+    <Painel
+      titulo="Questionário de dimensionamento"
+      rodape={
+        <div className="space-y-1.5 text-[0.8125rem] leading-relaxed">
+          {/* `respondidasDoCatalogo`, e não `respostas.length`: a lista também
+              carrega resposta de pergunta aposentada, e somá-la ao
+              denominador do catálogo dava "16 de 14". Essas saem contadas à
+              parte, na frase seguinte. */}
+          <p className="text-ink-soft">
+            <span className="tabular-nums">
+              {visao.respondidasDoCatalogo} de {visao.totalDePerguntas}
+            </span>{' '}
+            perguntas respondidas
+            {naoSei > 0 ? (
+              <>
+                , <span className="tabular-nums">{naoSei}</span> como &ldquo;não sei
+                informar&rdquo;
+              </>
+            ) : null}
+            {visao.ultimaAlteracaoEm
+              ? ` · última alteração em ${dataHoraBR(visao.ultimaAlteracaoEm)}`
+              : null}
+          </p>
+          {avulsas > 0 ? (
+            <p className="text-ink-soft">
+              Mais <span className="tabular-nums">{avulsas}</span>{' '}
+              {avulsas === 1 ? 'resposta' : 'respostas'} de pergunta que saiu do catálogo, acima.
+            </p>
+          ) : null}
+          {visao.completo ? null : (
+            <p className="text-ink-soft">
+              <span className="font-medium text-warning">Em aberto:</span>{' '}
+              {visao.faltandoObrigatorias.join(', ')}.
+            </p>
+          )}
+          <p className="text-muted">
+            Os números são estimativa da própria empresa, não medição validada, e nenhum deles é
+            limite técnico do sistema de leilões.
+          </p>
+        </div>
+      }
+    >
+      <dl className="divide-y divide-line">
+        {visao.respostas.map((resposta) => (
+          <div
+            key={resposta.chave}
+            className="grid gap-0.5 px-4 py-2.5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4"
+          >
+            <dt className="flex min-w-0 flex-wrap items-center gap-1.5 text-[0.8125rem] text-muted">
+              <span className="min-w-0 break-words">{resposta.rotulo}</span>
+              {resposta.foraDoCatalogo ? (
+                <Etiqueta tom="neutro">Pergunta fora do catálogo</Etiqueta>
+              ) : null}
+            </dt>
+            {/* `whitespace-pre-line`: "necessidades especiais" aceita 1500
+                caracteres com parágrafos, e sem isto as quebras que a empresa
+                escreveu virariam um bloco corrido. */}
+            {/* `tabular-nums` na coluna inteira: onze das catorze respostas
+                são número ou faixa numérica, e com algarismos proporcionais
+                "100.000.000" e "42.000" não alinham na vertical. Em texto a
+                propriedade não muda nada. */}
+            <dd
+              className={cn(
+                'min-w-0 whitespace-pre-line break-words text-[0.9375rem] leading-relaxed tabular-nums',
+                resposta.naoSei ? 'text-muted' : 'text-ink',
+              )}
+            >
+              {resposta.resumo}
+              {/* Resposta corrigida é dito, e em tom fraco: para quem
+                  dimensiona, número que a empresa voltou e mudou vale uma
+                  pergunta na próxima conversa. A data cheia fica no `title`
+                  para a linha não virar duas. */}
+              {resposta.corrigida ? (
+                <span
+                  className="ml-2 whitespace-nowrap text-xs text-muted"
+                  title={`Respondida em ${dataHoraBR(resposta.respondidoEm)}, corrigida em ${dataHoraBR(resposta.atualizadoEm)}`}
+                >
+                  corrigida em {dataBR(resposta.atualizadoEm)}
+                </span>
+              ) : null}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </Painel>
   );
 }
