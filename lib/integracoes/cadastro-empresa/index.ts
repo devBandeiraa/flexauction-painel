@@ -6,7 +6,11 @@
  * apontar para ele. Nenhum outro arquivo muda.
  */
 import { config } from '../../config/ambiente.ts';
-import { AdaptadorDesconhecidoError } from '../porta.ts';
+import {
+  AdaptadorDeDesenvolvimentoEmProducaoError,
+  AdaptadorDesconhecidoError,
+} from '../porta.ts';
+import { log } from '../../log.ts';
 import {
   criarPortaCadastroEmpresaDev,
   INTEGRACAO,
@@ -48,7 +52,29 @@ export function definirPortaCadastroEmpresa(nova: PortaCadastroEmpresa | null): 
 export async function consultarSituacaoCadastral(cnpj: string): Promise<ConsultaCnpj> {
   try {
     return await portaCadastroEmpresa().consultar(cnpj);
-  } catch {
+  } catch (erro) {
+    // Erro de **configuração** não é indisponibilidade do fornecedor: engolir o
+    // `AdaptadorDeDesenvolvimentoEmProducaoError` faria o processo subir em
+    // produção com o adaptador `dev`, carimbar `INDISPONIVEL` em todo lead novo
+    // e esconder o deploy errado — o oposto do que a porta promete. Os dois
+    // erros de arranque sobem; só a falha do fornecedor vira `INDISPONIVEL`.
+    if (
+      erro instanceof AdaptadorDeDesenvolvimentoEmProducaoError ||
+      erro instanceof AdaptadorDesconhecidoError
+    ) {
+      log.error('integracao.cadastro_empresa.configuracao_invalida', {
+        integracao: INTEGRACAO,
+        variavel: VARIAVEL_ADAPTADOR,
+        erro: erro.name,
+      });
+      throw erro;
+    }
+    // Indisponibilidade segue sendo tolerada, mas deixa rastro: sem esta linha
+    // o fornecedor podia estar fora do ar há dias sem ninguém saber.
+    log.warn('integracao.cadastro_empresa.indisponivel', {
+      integracao: INTEGRACAO,
+      erro: erro instanceof Error ? erro.name : 'desconhecido',
+    });
     return {
       situacao: 'INDISPONIVEL',
       consultadoEm: new Date().toISOString(),

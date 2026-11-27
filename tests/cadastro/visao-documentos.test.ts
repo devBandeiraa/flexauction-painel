@@ -575,3 +575,40 @@ describe('recorte por cadastro dentro da mesma empresa', () => {
     assert.equal(grupo(visao.grupos, 'CARTAO_CNPJ').dossies.length, 1);
   });
 });
+
+/**
+ * Guarda própria da leitura (achado do portão da fase 3).
+ *
+ * `visaoDosDocumentos` devolve o nome de arquivo de toda versão de todo dossiê
+ * da empresa e tem quatro chamadores na Central. A permissão não pode morar só
+ * nas páginas: o quinto chamador herdaria uma guarda que mora longe da
+ * leitura. Mesma regra da gêmea do Painel (`visao-analise.ts`, D-242).
+ */
+describe('guarda própria', () => {
+  test('sessão sem documento.ler não recebe nome de arquivo nenhum', async () => {
+    const cadastro = abrirCadastro('alfa', '11.222.333/0001-81');
+    await enviar(cadastro, 'CARTAO_CNPJ', { nome: 'segredo-do-cliente.pdf' });
+
+    const semPermissao: Contexto = { ...cadastro.ctx, permissoes: new Set<string>() };
+    assert.throws(
+      () => visaoDosDocumentos(db, semPermissao),
+      (erro: unknown) => erro instanceof Error && erro.name === 'PermissaoNegadaError',
+    );
+  });
+
+  test('sessão da Flex não entra pela porta da Central, mesmo com a permissão', () => {
+    const cadastro = abrirCadastro('alfa', '11.222.333/0001-81');
+    // `documento.ler` é de área AMBAS: sem o escopo declarado na leitura, a
+    // permissão sozinha deixaria o backoffice entrar pela porta do cliente.
+    const daFlex: Contexto = {
+      ...cadastro.ctx,
+      escopo: 'FLEX',
+      organizationId: null,
+      permissoes: new Set(['documento.ler']),
+    };
+    assert.throws(
+      () => visaoDosDocumentos(db, daFlex),
+      (erro: unknown) => erro instanceof Error && erro.name === 'EscopoIncorretoError',
+    );
+  });
+});

@@ -88,6 +88,7 @@ export type MotivoFalhaFunil =
   | 'motivo_perda_invalido'
   | 'motivo_perda_detalhe_ausente'
   | 'motivo_perda_detalhe_longo'
+  | 'outro_cadastro_aberto'
   | 'previsao_invalida'
   | 'previsao_no_passado'
   | 'previsao_distante';
@@ -288,6 +289,27 @@ export function moverEtapa(
         de: lead.status,
         permitidos: transicoesValidas(lead.status),
       };
+    }
+
+    // Reabrir um cadastro fechado (`ARQUIVADO → EM_ANALISE`, `PERDIDO →
+    // EM_ANALISE`, que o mapa de D-006 permite) esbarra em
+    // `idx_leads_org_aberto` (`006_cadastro.sql`): um cadastro aberto por
+    // empresa. Sem esta conferência o UPDATE morria em `UNIQUE constraint
+    // failed` — 500 cru na ação de servidor, no caso corriqueiro da empresa
+    // perdida que voltou e já tem cadastro novo. Lida **dentro** da transação,
+    // porque é ela que decide a escrita (D-273).
+    if (eFechado(lead.status) && !eFechado(entrada.para)) {
+      const aberto = repositorio(db, ctx).lista<{ id: string }>('leads', {
+        onde:
+          "id <> ? AND excluido_em IS NULL AND status NOT IN ('GANHO','PERDIDO','ARQUIVADO')",
+        parametros: [lead.id],
+        colunas: ['id'],
+        limite: 1,
+        organizacao,
+      });
+      if (aberto.length > 0) {
+        return { ok: false, motivo: 'outro_cadastro_aberto', campo: 'status' };
+      }
     }
 
     const previsao = aferirPrevisao(entrada.previsaoFechamentoEm, agora);

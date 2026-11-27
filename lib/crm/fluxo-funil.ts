@@ -44,6 +44,9 @@ const MENSAGEM_GERAL: Partial<Record<MotivoFalhaFunil, string>> = {
   lead_inexistente: MENSAGEM_LEAD_FORA_DE_ALCANCE,
   fora_do_funil:
     'Cadastro em rascunho não entra no funil: quem envia é a própria empresa, pela Central do Cliente.',
+  outro_cadastro_aberto:
+    'Esta empresa já tem um cadastro em andamento, e só pode haver um. ' +
+    'Trabalhe no cadastro aberto, ou feche-o antes de reabrir este.',
 };
 
 /** Mensagem de campo por motivo de recusa da regra. */

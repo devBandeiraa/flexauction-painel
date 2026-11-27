@@ -22,6 +22,8 @@
  */
 import type { Banco } from '../db/driver.ts';
 import type { Contexto } from '../tenant/contexto.ts';
+import { exigirEscopo, exigirPermissao } from '../auth/rbac.ts';
+import type { ChavePermissao } from '../auth/permissoes.ts';
 import { dataHoraBR, tamanhoLegivel } from '../dominio/formato.ts';
 import {
   arquivoLiberavel,
@@ -48,6 +50,12 @@ import {
   type VersaoDocumento,
 } from '../documentos/upload.ts';
 import { cadastroAberto } from './dados-empresa.ts';
+
+/**
+ * A mesma chave da gêmea do Painel, repetida aqui em vez de importada: o módulo
+ * de análise é do backoffice e não entra na árvore da Central por uma constante.
+ */
+const PERMISSAO_LEITURA_DOCUMENTO: ChavePermissao = 'documento.ler';
 
 /** Uma versão do arquivo, já em texto de tela. */
 export type VersaoNaTela = {
@@ -191,6 +199,13 @@ function statusDoGrupo(dossies: DossieNaTela[]): StatusDocumento {
 
 /** Monta a tela de documentos da organização da sessão. */
 export function visaoDosDocumentos(db: Banco, ctx: Contexto): VisaoDocumentos {
+  // Guarda própria, não emprestada da página. Esta leitura devolve o nome de
+  // arquivo de toda versão de todo dossiê da empresa, e tem quatro chamadores
+  // na Central; se a permissão morasse só neles, bastaria um quinto esquecê-la.
+  // `documento.ler` é de área AMBAS, então o escopo precisa ser declarado
+  // junto — a mesma regra da gêmea do Painel (`visao-analise.ts`, D-242).
+  exigirEscopo(ctx, 'CLIENTE');
+  exigirPermissao(ctx, PERMISSAO_LEITURA_DOCUMENTO);
   const lead = cadastroAberto(db, ctx);
   // Recorte por cadastro: com um cadastro fechado e outro em preenchimento, sem
   // o `lead` esta tela mostraria o dossiê do cadastro antigo como se fosse

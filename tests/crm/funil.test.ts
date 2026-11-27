@@ -1005,3 +1005,70 @@ describe('funilDoCrm', () => {
   // guarda em `funilDoCrm` fica como a da fila — tolerar na leitura, levantar
   // na escrita.
 });
+
+/**
+ * Reabertura de cadastro fechado quando a empresa já tem outro aberto
+ * (achado do portão da fase 3).
+ *
+ * `idx_leads_org_aberto` (`006_cadastro.sql`) permite um cadastro aberto por
+ * empresa, e o mapa de transições oferece `ARQUIVADO → EM_ANALISE` e
+ * `PERDIDO → EM_ANALISE`. Sem conferência, o UPDATE morria em
+ * `UNIQUE constraint failed` — 500 cru na ficha, no caso corriqueiro da
+ * empresa perdida que voltou.
+ */
+describe('moverEtapa — um cadastro aberto por empresa', () => {
+  for (const fechado of ['ARQUIVADO', 'PERDIDO'] as const) {
+    test(`reabrir cadastro ${fechado} com outro em andamento recusa com motivo, não com constraint`, () => {
+      const { db, orgA } = cenarioDuasEmpresas();
+      inserirLead(db, 'lead_aberto', orgA, 'ENVIADO');
+      inserirLead(db, 'lead_velho', orgA, fechado, {
+        motivoPerdaId: fechado === 'PERDIDO' ? motivoPorChave(db, 'PRECO') : null,
+      });
+      const ctx = comercial(db);
+
+      const r = moverEtapa(
+        db,
+        ctx,
+        { leadId: 'lead_velho', organizacao: orgA, para: 'EM_ANALISE' },
+        CTX_TRILHA,
+      );
+
+      assert.equal(r.ok, false);
+      assert.equal(r.ok === false && r.motivo, 'outro_cadastro_aberto');
+      // Nada mudou, e a recusa não deixa trilha de alteração que não houve.
+      assert.equal(leadDoBanco(db, 'lead_velho').status, fechado);
+      assert.equal(trilha(db, ACAO_FUNIL.etapaAlterada).length, 0);
+    });
+  }
+
+  test('sem outro cadastro aberto, a reabertura continua acontecendo', () => {
+    const { db, orgA } = cenarioDuasEmpresas();
+    inserirLead(db, 'lead_so_ele', orgA, 'ARQUIVADO');
+    const ctx = comercial(db);
+
+    const r = moverEtapa(
+      db,
+      ctx,
+      { leadId: 'lead_so_ele', organizacao: orgA, para: 'EM_ANALISE' },
+      CTX_TRILHA,
+    );
+
+    assert.deepEqual(r, { ok: true, alterou: true, status: 'EM_ANALISE' });
+  });
+
+  test('cadastro aberto de outra empresa não atrapalha a reabertura desta', () => {
+    const { db, orgA, orgB } = cenarioDuasEmpresas();
+    inserirLead(db, 'lead_outro_dono', orgB, 'ENVIADO');
+    inserirLead(db, 'lead_desta', orgA, 'ARQUIVADO');
+    const ctx = comercial(db);
+
+    const r = moverEtapa(
+      db,
+      ctx,
+      { leadId: 'lead_desta', organizacao: orgA, para: 'EM_ANALISE' },
+      CTX_TRILHA,
+    );
+
+    assert.equal(r.ok, true);
+  });
+});

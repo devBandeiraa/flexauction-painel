@@ -198,6 +198,47 @@ function armazenamentoDeTeste(): PortaArmazenamento {
   return criarArmazenamentoLocal({ raiz: mkdtempSync(join(tmpdir(), 'flex-corrida-')) });
 }
 
+/**
+ * Armazenamento com porteira no primeiro `gravar`.
+ *
+ * `Promise.all` **não** intercala `enviarDocumento` sozinho: cada chamada vai
+ * do começo ao commit antes de a outra ler, e um teste apoiado nisso passa com
+ * as leituras dentro ou fora da transação — ou seja, não mede nada (achado da
+ * revisão do portão da fase 3). A porteira força a ordem que o defeito exige:
+ * o primeiro envio para no `gravar`, o segundo passa inteiro e commita, e só
+ * então o primeiro segue. Com as leituras antes do `BEGIN`, o primeiro calcula
+ * `numero = 1` com o banco de antes e colide; com elas dentro, lê `1` e grava
+ * `2`.
+ */
+function armazenamentoComPorteira(base: PortaArmazenamento): {
+  porta: PortaArmazenamento;
+  primeiroChegou: Promise<void>;
+  liberar: () => void;
+} {
+  let avisarChegada!: () => void;
+  let liberar!: () => void;
+  const primeiroChegou = new Promise<void>((r) => {
+    avisarChegada = r;
+  });
+  const liberado = new Promise<void>((r) => {
+    liberar = r;
+  });
+  let primeiro = true;
+
+  const porta: PortaArmazenamento = {
+    ...base,
+    gravar: async (arquivo) => {
+      if (primeiro) {
+        primeiro = false;
+        avisarChegada();
+        await liberado;
+      }
+      return base.gravar(arquivo);
+    },
+  };
+  return { porta, primeiroChegou, liberar };
+}
+
 async function anexarObrigatorios(
   db: Banco,
   cadastro: Cadastro,
@@ -787,18 +828,18 @@ describe('corrida em criarProposta', () => {
 
 describe('corrida em enviarDocumento', () => {
   test('dois envios do mesmo dossiê numeram 1 e 2, com uma única versão atual', async () => {
-    // Aqui a intercalação é de verdade, e não simulada: `enviarDocumento` tem
-    // dois `await` (antivírus e armazenamento) **antes** da transação, então
-    // dois envios disparados juntos se intercalam sozinhos no laço de eventos —
-    // é o que `comIntercalacao`, com a concorrente síncrona, não consegue
-    // hospedar.
+    // A intercalação é **forçada** por `armazenamentoComPorteira`, e não
+    // deixada por conta do laço de eventos: `Promise.all` sozinho serializa as
+    // duas chamadas (cada uma commita antes de a outra ler) e o teste passaria
+    // com as leituras dentro ou fora da transação.
     //
     // Pega o defeito que o próprio comentário da função descreve: com as quatro
     // leituras antes do `BEGIN`, os dois envios calculavam o mesmo `numero` e
     // batiam no índice único, e o perdedor rebaixava uma versão que já não era
     // a atual e inseria uma segunda `atual = 1`.
     const c = cenarioDuasEmpresas();
-    const armazenamento = armazenamentoDeTeste();
+    const porteira = armazenamentoComPorteira(armazenamentoDeTeste());
+    const armazenamento = porteira.porta;
     const contexto = {
       ator: { tipo: 'USUARIO' as const, userId: 'usr_a', email: 'ana@alfa.test', nome: 'Ana' },
       origem: ORIGEM_CENTRAL,
@@ -822,7 +863,13 @@ describe('corrida em enviarDocumento', () => {
         contexto,
       );
 
-    const [a, b] = await Promise.all([enviar('primeiro'), enviar('segundo')]);
+    // O primeiro envio para no armazenamento; o segundo passa inteiro e
+    // commita; só então o primeiro é liberado para entrar na transação.
+    const pendente = enviar('primeiro');
+    await porteira.primeiroChegou;
+    const b = await enviar('segundo');
+    porteira.liberar();
+    const a = await pendente;
     assert.equal(a.ok, true, `o primeiro envio falhou: ${JSON.stringify(a)}`);
     assert.equal(b.ok, true, `o segundo envio falhou: ${JSON.stringify(b)}`);
 

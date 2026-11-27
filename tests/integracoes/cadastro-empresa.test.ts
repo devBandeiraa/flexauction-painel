@@ -158,3 +158,60 @@ describe('classificação da situação', () => {
     assert.deepEqual(noSql, [...SITUACOES_CADASTRAIS].sort());
   });
 });
+
+/**
+ * Erro de configuração não é indisponibilidade do fornecedor
+ * (achado do portão da fase 3).
+ *
+ * `consultarSituacaoCadastral` tolera falha do fornecedor de propósito — o
+ * cadastro não pode parar por causa disso. Mas engolir o erro de **arranque**
+ * fazia o adaptador `dev` subir em produção, carimbar `INDISPONIVEL` em todo
+ * lead novo e esconder o deploy errado, contra o que a porta promete.
+ */
+describe('o erro de configuração sobe, e deixa log', () => {
+  test('adaptador dev em produção derruba a consulta em vez de virar INDISPONIVEL', async () => {
+    const linhas: string[] = [];
+    definirEscritor((linha) => linhas.push(linha));
+    definirEnv('NODE_ENV', 'production');
+    definirEnv('CADASTRO_EMPRESA_ADAPTADOR', 'dev');
+    try {
+      await assert.rejects(
+        () => consultarSituacaoCadastral(CNPJ),
+        (erro: unknown) => erro instanceof AdaptadorDeDesenvolvimentoEmProducaoError,
+      );
+      assert.ok(
+        linhas.some((l) => l.includes('integracao.cadastro_empresa.configuracao_invalida')),
+        'o deploy errado precisa aparecer no log',
+      );
+    } finally {
+      definirEscritor(() => {});
+      definirEnv('NODE_ENV', 'test');
+    }
+  });
+
+  test('adaptador inexistente também sobe, em vez de virar INDISPONIVEL', async () => {
+    definirEnv('CADASTRO_EMPRESA_ADAPTADOR', 'fornecedor-fantasma');
+    await assert.rejects(
+      () => consultarSituacaoCadastral(CNPJ),
+      (erro: unknown) => erro instanceof AdaptadorDesconhecidoError,
+    );
+  });
+
+  test('falha do fornecedor continua tolerada, mas deixa aviso no log', async () => {
+    const linhas: string[] = [];
+    definirEscritor((linha) => linhas.push(linha));
+    definirPortaCadastroEmpresa({
+      adaptador: 'quebrada',
+      realizaOperacaoReal: true,
+      consultar: async () => {
+        throw new Error('timeout de rede');
+      },
+    });
+    try {
+      assert.equal((await consultarSituacaoCadastral(CNPJ)).situacao, 'INDISPONIVEL');
+      assert.ok(linhas.some((l) => l.includes('integracao.cadastro_empresa.indisponivel')));
+    } finally {
+      definirEscritor(() => {});
+    }
+  });
+});
