@@ -750,9 +750,9 @@ describe('014_contratos — o aceite é a evidência', () => {
   test('não se aceita rascunho nem versão não enviada', () => {
     const db = bancoBase();
     comContrato(db);
-    assert.throws(() => aceitar(db), /versao congelada, enviada/);
+    assert.throws(() => aceitar(db), /exige a versao atual, congelada/);
     congelar(db);
-    assert.throws(() => aceitar(db), /versao congelada, enviada/);
+    assert.throws(() => aceitar(db), /exige a versao atual, congelada/);
     enviar(db);
     aceitar(db);
     db.close();
@@ -1322,7 +1322,7 @@ describe('014_contratos — nenhuma coluna guarda dinheiro, e nenhuma libera o p
     for (const tabela of TABELAS_NOVAS) {
       for (const coluna of colunas(db, tabela)) {
         assert.ok(
-          !/centavos|valor|preco|total/i.test(coluna),
+          !/centavos|valor|preco|preço|total|cartao|cartão|cvv|iban/i.test(coluna),
           `${tabela}.${coluna}: o dinheiro do contrato são os itens da proposta aceita`,
         );
       }
@@ -1335,7 +1335,7 @@ describe('014_contratos — nenhuma coluna guarda dinheiro, e nenhuma libera o p
     for (const tabela of TABELAS_NOVAS) {
       for (const coluna of colunas(db, tabela)) {
         assert.ok(
-          !/senha|credencial|url_|_url|acesso_liberado|product/i.test(coluna),
+          !/senha|credencial|token|url_|_url|acesso_liberado|product|produto/i.test(coluna),
           `${tabela}.${coluna}: contrato ativo não libera o produto (seção 5.7)`,
         );
       }
@@ -1381,6 +1381,666 @@ describe('014_contratos — as listas do banco são as do domínio', () => {
       /CHECK/i,
       'estado fora da lista da seção 7 entrou',
     );
+    db.close();
+  });
+});
+
+// ===========================================================================
+// Os caminhos que a revisão independente da 3.13 abriu — cinco bloqueantes e
+// o que mais passava sem teste.
+//
+// A lição que gerou este bloco: gatilho de `UPDATE OF <coluna>` não vê o
+// UPDATE que mexe em outra coluna, e gatilho que valida só o **destino** do
+// estado não impede o caminho de volta. O que tem de valer em toda escrita da
+// linha é `CHECK` de tabela. E a cadeia de guardas condicionada à existência
+// do pai é derrotada por quem apaga a raiz.
+// ===========================================================================
+
+/** Contrato ativo: versão 1 congelada, enviada e aceita, vigência em curso. */
+function contratoAtivo(db: Banco): void {
+  comContrato(db);
+  congelar(db);
+  enviar(db);
+  aceitar(db);
+  ativar(db);
+}
+
+describe('014_contratos — apagar o contrato não apaga a evidência', () => {
+  test('contrato apresentado, vigente ou com aceite não se apaga', () => {
+    const db = bancoBase();
+    contratoAtivo(db);
+    assert.throws(
+      () => db.run('DELETE FROM contratos WHERE id = ?', ['ctr_1']),
+      /nao se apaga: use excluido_em/,
+      'uma instrução apagava versão congelada e aceite por cascade',
+    );
+    assert.equal(db.one<{ n: number }>('SELECT COUNT(*) AS n FROM aceites')?.n, 1);
+    assert.equal(db.one<{ n: number }>('SELECT COUNT(*) AS n FROM contrato_versoes')?.n, 1);
+    db.close();
+  });
+
+  test('contrato só com versão congelada, sem aceite, também não', () => {
+    const db = bancoBase();
+    comContrato(db);
+    congelar(db);
+    assert.throws(
+      () => db.run('DELETE FROM contratos WHERE id = ?', ['ctr_1']),
+      /nao se apaga: use excluido_em/,
+    );
+    db.close();
+  });
+
+  test('rascunho sem nada apresentado se apaga', () => {
+    const db = bancoBase();
+    comContrato(db);
+    db.run('DELETE FROM contratos WHERE id = ?', ['ctr_1']);
+    assert.equal(db.one<{ n: number }>('SELECT COUNT(*) AS n FROM contratos')?.n, 0);
+    db.close();
+  });
+
+  test('apagar a empresa leva tudo, com duas empresas e dois contratos', () => {
+    // O teste que o comentário da decisão 2 cita: ele existe para flagrar se a
+    // ordem em que o SQLite resolve os cascades mudar, porque a FK para
+    // `proposta_versoes` é `NO ACTION`.
+    const db = bancoBase();
+    contratoAtivo(db);
+    inserir(db, 'contratos', {
+      id: 'ctr_b',
+      organization_id: 'org_b',
+      proposta_id: 'prp_b',
+      codigo: 'CTR-2026-000B',
+      titulo: 'Contrato da empresa B',
+      status: 'RASCUNHO',
+      status_em: AGORA,
+      criado_em: AGORA,
+      atualizado_em: AGORA,
+    });
+    inserir(db, 'contrato_versoes', {
+      id: 'cvr_b',
+      organization_id: 'org_b',
+      contrato_id: 'ctr_b',
+      numero: 1,
+      atual: 1,
+      tipo: 'ORIGINAL',
+      proposta_versao_id: 'pvr_b',
+      criado_em: AGORA,
+      atualizado_em: AGORA,
+    });
+
+    db.run('DELETE FROM organizations WHERE id = ?', ['org_a']);
+    assert.equal(
+      db.one<{ n: number }>('SELECT COUNT(*) AS n FROM contratos')?.n,
+      1,
+      'o cascade da empresa A levou (ou deixou) o contrato errado',
+    );
+    assert.equal(db.one<{ n: number }>('SELECT COUNT(*) AS n FROM aceites')?.n, 0);
+    db.run('DELETE FROM organizations WHERE id = ?', ['org_b']);
+    for (const tabela of TABELAS_NOVAS) {
+      assert.equal(db.one<{ n: number }>(`SELECT COUNT(*) AS n FROM ${tabela}`)?.n, 0);
+    }
+    db.close();
+  });
+});
+
+describe('014_contratos — fim é fim, e ativo não convive com rescisão', () => {
+  test('contrato rescindido não volta a ATIVO', () => {
+    const db = bancoBase();
+    contratoAtivo(db);
+    db.run(
+      'UPDATE contratos SET status = ?, status_em = ?, rescindido_em = ?, rescisao_motivo = ?' +
+        ' WHERE id = ?',
+      [
+        'RESCINDIDO',
+        '2027-01-10T00:00:00.000Z',
+        '2027-01-10T00:00:00.000Z',
+        'Rescisão por acordo entre as partes',
+        'ctr_1',
+      ],
+    );
+    assert.throws(
+      () =>
+        db.run('UPDATE contratos SET status = ?, status_em = ? WHERE id = ?', [
+          'ATIVO',
+          '2027-02-01T00:00:00.000Z',
+          'ctr_1',
+        ]),
+      /exige a evidencia|CHECK/i,
+      'cliente rescindido voltou a ser faturável',
+    );
+    db.close();
+  });
+
+  test('contrato expirado também não', () => {
+    const db = bancoBase();
+    contratoAtivo(db);
+    db.run('UPDATE contratos SET status = ?, status_em = ? WHERE id = ?', [
+      'EXPIRADO',
+      '2027-12-01T00:00:00.000Z',
+      'ctr_1',
+    ]);
+    assert.throws(
+      () =>
+        db.run('UPDATE contratos SET status = ?, status_em = ? WHERE id = ?', [
+          'ATIVO',
+          '2027-12-02T00:00:00.000Z',
+          'ctr_1',
+        ]),
+      /exige a evidencia/,
+    );
+    db.close();
+  });
+
+  test('ATIVO não convive com rescisão registrada', () => {
+    const db = bancoBase();
+    contratoAtivo(db);
+    assert.throws(
+      () =>
+        db.run('UPDATE contratos SET rescindido_em = ?, rescisao_motivo = ? WHERE id = ?', [
+          '2027-01-10T00:00:00.000Z',
+          'Acordo',
+          'ctr_1',
+        ]),
+      /CHECK/i,
+      'o UPDATE que não toca status escapava do gatilho',
+    );
+    db.close();
+  });
+
+  test('ATIVO não perde o início de vigência por um UPDATE de outra coluna', () => {
+    const db = bancoBase();
+    contratoAtivo(db);
+    assert.throws(
+      () => db.run('UPDATE contratos SET vigencia_inicio_em = NULL WHERE id = ?', ['ctr_1']),
+      /CHECK/i,
+      'contrato ativo ficava sem data nenhuma',
+    );
+    db.close();
+  });
+
+  test('rescisão registrada não se reescreve nem recua', () => {
+    const db = bancoBase();
+    contratoAtivo(db);
+    db.run(
+      'UPDATE contratos SET status = ?, status_em = ?, rescindido_em = ?, rescisao_motivo = ?' +
+        ' WHERE id = ?',
+      [
+        'RESCINDIDO',
+        '2027-01-10T00:00:00.000Z',
+        '2027-01-10T00:00:00.000Z',
+        'Rescisão por acordo entre as partes',
+        'ctr_1',
+      ],
+    );
+    assert.throws(
+      () =>
+        db.run('UPDATE contratos SET rescisao_motivo = ? WHERE id = ?', ['Outro motivo', 'ctr_1']),
+      /rescisao registrada nao se reescreve/,
+    );
+    assert.throws(
+      () =>
+        db.run('UPDATE contratos SET rescindido_em = ? WHERE id = ?', [
+          '2026-01-01T00:00:00.000Z',
+          'ctr_1',
+        ]),
+      /rescisao registrada nao se reescreve/,
+    );
+    db.close();
+  });
+});
+
+describe('014_contratos — contrato excluído não vigora e não recebe aceite', () => {
+  test('contrato com excluido_em não passa de RASCUNHO', () => {
+    const db = bancoBase();
+    comContrato(db, { excluido_em: AGORA });
+    congelar(db);
+    enviar(db);
+    assert.throws(
+      () =>
+        db.run('UPDATE contratos SET status = ?, status_em = ? WHERE id = ?', [
+          'ENVIADO',
+          DEPOIS,
+          'ctr_1',
+        ]),
+      /CHECK/i,
+      'contrato invisível na fila do Painel ficava ativo para a cobrança',
+    );
+    db.close();
+  });
+
+  test('e não recebe aceite', () => {
+    const db = bancoBase();
+    comContrato(db, { excluido_em: AGORA });
+    congelar(db);
+    enviar(db);
+    assert.throws(() => aceitar(db), /contrato excluido nao recebe aceite/);
+    db.close();
+  });
+
+  test('excluir logicamente um contrato que vigorou não entra', () => {
+    const db = bancoBase();
+    contratoAtivo(db);
+    assert.throws(
+      () => db.run('UPDATE contratos SET excluido_em = ? WHERE id = ?', [MAIS_TARDE, 'ctr_1']),
+      /CHECK/i,
+    );
+    db.close();
+  });
+});
+
+describe('014_contratos — a identidade de quem aceitou é cópia conferida', () => {
+  test('nome e e-mail gravados têm de ser os da pessoa apontada', () => {
+    const db = bancoBase();
+    comContrato(db);
+    congelar(db);
+    enviar(db);
+    assert.throws(
+      () => aceitar(db, { usuario_nome: 'Nome Qualquer' }),
+      /nome e e-mail iguais aos dele/,
+      'a evidência apontava para uma pessoa com o nome de outra',
+    );
+    assert.throws(
+      () => aceitar(db, { usuario_email: 'outro@org_a.test' }),
+      /nome e e-mail iguais aos dele/,
+    );
+    db.close();
+  });
+
+  test('aceite em tela traz IP e agente', () => {
+    const db = bancoBase();
+    comContrato(db);
+    congelar(db);
+    enviar(db);
+    assert.throws(() => aceitar(db, { ip: null }), /CHECK/i);
+    assert.throws(() => aceitar(db, { user_agent: null }), /CHECK/i);
+    db.close();
+  });
+
+  test('aceite lançado pelo Painel diz quem o lançou, e quem lança é da Flex', () => {
+    const db = bancoBase();
+    comContrato(db);
+    congelar(db);
+    enviar(db);
+    assert.throws(
+      () => aceitar(db, { origem: 'PAINEL', ip: null, user_agent: null }),
+      /CHECK/i,
+      'aceite fabricável, sem rastro de quem o criou',
+    );
+    // Nome que não é de ninguém da Flex.
+    assert.throws(
+      () =>
+        aceitar(db, {
+          origem: 'PAINEL',
+          ip: null,
+          user_agent: null,
+          registrado_por_user_id: 'usr_flex',
+          registrado_por_nome: 'Outro Nome',
+        }),
+      /usuario da Flex, com o nome igual ao dele/,
+    );
+    // Pessoa da empresa não lança aceite pelo Painel.
+    assert.throws(
+      () =>
+        aceitar(db, {
+          origem: 'PAINEL',
+          ip: null,
+          user_agent: null,
+          registrado_por_user_id: 'usr_a',
+          registrado_por_nome: 'Representante org_a',
+        }),
+      /usuario da Flex/,
+    );
+    // O caminho legítimo passa.
+    aceitar(db, {
+      origem: 'PAINEL',
+      ip: null,
+      user_agent: null,
+      registrado_por_user_id: 'usr_flex',
+      registrado_por_nome: 'Bruno Comercial',
+    });
+    db.close();
+  });
+
+  test('aceite em tela não tem lançador', () => {
+    const db = bancoBase();
+    comContrato(db);
+    congelar(db);
+    enviar(db);
+    assert.throws(
+      () => aceitar(db, { registrado_por_nome: 'Bruno Comercial' }),
+      /CHECK/i,
+      'a coluna não serve para dizer "aceitou por intermédio de"',
+    );
+    db.close();
+  });
+
+  test('o lançador não é reapontado depois, e o usuário ainda se apaga', () => {
+    const db = bancoBase();
+    comContrato(db);
+    congelar(db);
+    enviar(db);
+    inserir(db, 'users', {
+      id: 'usr_flex2',
+      escopo: 'FLEX',
+      nome: 'Clara Comercial',
+      email: 'clara@flex.test',
+      senha_hash: 'h',
+      criado_em: AGORA,
+      atualizado_em: AGORA,
+    });
+    aceitar(db, {
+      origem: 'PAINEL',
+      ip: null,
+      user_agent: null,
+      registrado_por_user_id: 'usr_flex',
+      registrado_por_nome: 'Bruno Comercial',
+    });
+    assert.throws(
+      () =>
+        db.run('UPDATE aceites SET registrado_por_user_id = ? WHERE id = ?', [
+          'usr_flex2',
+          'ace_1',
+        ]),
+      /nao se reescreve/,
+    );
+    db.run('DELETE FROM users WHERE id = ?', ['usr_flex']);
+    const a = db.one<{ registrado_por_user_id: string | null; registrado_por_nome: string }>(
+      'SELECT registrado_por_user_id, registrado_por_nome FROM aceites WHERE id = ?',
+      ['ace_1'],
+    );
+    assert.equal(a?.registrado_por_user_id, null);
+    assert.equal(a?.registrado_por_nome, 'Bruno Comercial');
+    db.close();
+  });
+
+  test('a data do aceite tem forma ISO e não antecede o envio', () => {
+    const db = bancoBase();
+    comContrato(db);
+    congelar(db);
+    enviar(db);
+    for (const quando of ['ontem', '2026-11-26', '26/11/2026']) {
+      assert.throws(
+        () => aceitar(db, { aceito_em: quando }),
+        /CHECK|exige a versao atual/i,
+        `data aceita: `,
+      );
+    }
+    assert.throws(
+      () => aceitar(db, { aceito_em: '1999-01-01T00:00:00.000Z' }),
+      /enviada antes do aceite|exige a versao atual/,
+      'evidência de aceite anterior ao próprio envio',
+    );
+    db.close();
+  });
+
+  test('não se aceita a versão que já foi superada', () => {
+    const db = bancoBase();
+    comContrato(db);
+    congelar(db);
+    enviar(db);
+    db.run('UPDATE contrato_versoes SET atual = 0 WHERE id = ?', ['cvr_1']);
+    inserir(db, 'contrato_versoes', {
+      id: 'cvr_2',
+      organization_id: 'org_a',
+      contrato_id: 'ctr_1',
+      numero: 2,
+      atual: 1,
+      tipo: 'ADITIVO',
+      alteracao_resumo: 'Inclui módulo de relatórios',
+      proposta_versao_id: 'pvr_a',
+      criado_em: DEPOIS,
+      atualizado_em: DEPOIS,
+    });
+    assert.throws(() => aceitar(db), /exige a versao atual/);
+    db.close();
+  });
+});
+
+describe('014_contratos — o documento do contrato é cópia imutável e conferível', () => {
+  test('a chave não é endereço, travessia, caminho absoluto nem caminho Windows', () => {
+    const db = bancoBase();
+    comContrato(db);
+    const chaves = [
+      'https://cdn.exemplo/contrato.pdf',
+      '../../etc/passwd',
+      '/etc/passwd',
+      'C:\\segredo.pdf',
+      '   ',
+    ];
+    for (const chave of chaves) {
+      assert.throws(
+        () =>
+          db.run(
+            'UPDATE contrato_versoes SET congelada_em = ?, documento_storage_chave = ?,' +
+              ' documento_storage_adaptador = ?, documento_sha256 = ?, documento_gerado_em = ?' +
+              ' WHERE id = ?',
+            [DEPOIS, chave, 'local', HASH_A, DEPOIS, 'cvr_1'],
+          ),
+        /CHECK/i,
+        `chave inválida aceita: ${chave}`,
+      );
+    }
+    db.close();
+  });
+
+  test('o pacote do documento vem inteiro', () => {
+    const db = bancoBase();
+    comContrato(db);
+    const campos = {
+      documento_storage_chave: 'contratos/cvr_1.html',
+      documento_storage_adaptador: 'local',
+      documento_sha256: HASH_A,
+      documento_gerado_em: DEPOIS,
+    } as Record<string, string>;
+    for (const faltando of Object.keys(campos)) {
+      const nomes = Object.keys(campos).filter((n) => n !== faltando);
+      assert.throws(
+        () =>
+          db.run(
+            `UPDATE contrato_versoes SET congelada_em = ?, ${nomes
+              .map((n) => `${n} = ?`)
+              .join(', ')} WHERE id = ?`,
+            [DEPOIS, ...nomes.map((n) => campos[n] ?? null), 'cvr_1'],
+          ),
+        /CHECK/i,
+        `documento sem ${faltando} entrou`,
+      );
+    }
+    db.close();
+  });
+
+  test('o hash é hexadecimal, não 64 caracteres quaisquer', () => {
+    const db = bancoBase();
+    comContrato(db);
+    assert.throws(
+      () => congelar(db, 'cvr_1', 'z'.repeat(64)),
+      /CHECK/i,
+      '64 letras quaisquer passavam como prova de integridade',
+    );
+    congelar(db);
+    enviar(db);
+    assert.throws(
+      () => aceitar(db, { documento_sha256: 'Z'.repeat(64) }),
+      /CHECK|sha256 do documento gravado/i,
+    );
+    db.close();
+  });
+
+  test('rascunho não tem documento apresentado', () => {
+    const db = bancoBase();
+    comContrato(db);
+    assert.throws(
+      () =>
+        db.run(
+          'UPDATE contrato_versoes SET documento_storage_chave = ?,' +
+            ' documento_storage_adaptador = ?, documento_sha256 = ?, documento_gerado_em = ?' +
+            ' WHERE id = ?',
+          ['contratos/x.html', 'local', HASH_A, DEPOIS, 'cvr_1'],
+        ),
+      /CHECK/i,
+    );
+    db.close();
+  });
+
+  test('o comprovante do aceite vem inteiro, privado e com hash hexadecimal', () => {
+    const db = bancoBase();
+    comContrato(db);
+    congelar(db);
+    enviar(db);
+    aceitar(db);
+    const incompletos: Record<string, string>[] = [
+      { comprovante_storage_chave: 'aceites/x.html', comprovante_sha256: HASH_B },
+      {
+        comprovante_storage_chave: 'aceites/x.html',
+        comprovante_storage_adaptador: 'local',
+        comprovante_sha256: HASH_B,
+      },
+      {
+        comprovante_storage_chave: 'aceites/x.html',
+        comprovante_storage_adaptador: 'local',
+        comprovante_sha256: 'z'.repeat(64),
+        comprovante_gerado_em: MAIS_TARDE,
+      },
+      {
+        comprovante_storage_chave: '/tmp/x.html',
+        comprovante_storage_adaptador: 'local',
+        comprovante_sha256: HASH_B,
+        comprovante_gerado_em: MAIS_TARDE,
+      },
+    ];
+    for (const campos of incompletos) {
+      const nomes = Object.keys(campos);
+      assert.throws(
+        () =>
+          db.run(`UPDATE aceites SET ${nomes.map((n) => `${n} = ?`).join(', ')} WHERE id = ?`, [
+            ...nomes.map((n) => campos[n] ?? null),
+            'ace_1',
+          ]),
+        /CHECK/i,
+        `comprovante inválido aceito: ${nomes.join(', ')}`,
+      );
+    }
+    db.close();
+  });
+});
+
+describe('014_contratos — a versão aberta e a autoria congelada', () => {
+  test('versão aberta não muda de contrato nem de empresa', () => {
+    const db = bancoBase();
+    comContrato(db);
+    inserir(db, 'contratos', {
+      id: 'ctr_b',
+      organization_id: 'org_b',
+      codigo: 'CTR-2026-000B',
+      titulo: 'Contrato da empresa B',
+      status: 'RASCUNHO',
+      status_em: AGORA,
+      criado_em: AGORA,
+      atualizado_em: AGORA,
+    });
+    assert.throws(
+      () =>
+        db.run('UPDATE contrato_versoes SET contrato_id = ?, organization_id = ? WHERE id = ?', [
+          'ctr_b',
+          'org_b',
+          'cvr_1',
+        ]),
+      /nao muda de contrato nem de empresa/,
+      'a versão atravessava a fronteira levando escopo e observações',
+    );
+    assert.throws(
+      () =>
+        db.run('UPDATE contrato_versoes SET organization_id = ? WHERE id = ?', ['org_b', 'cvr_1']),
+      /nao muda de contrato nem de empresa/,
+    );
+    db.close();
+  });
+
+  test('o id de quem enviou não reponta para outra pessoa', () => {
+    const db = bancoBase();
+    comContrato(db);
+    congelar(db);
+    enviar(db);
+    inserir(db, 'users', {
+      id: 'usr_flex2',
+      escopo: 'FLEX',
+      nome: 'Clara Comercial',
+      email: 'clara@flex.test',
+      senha_hash: 'h',
+      criado_em: AGORA,
+      atualizado_em: AGORA,
+    });
+    assert.throws(
+      () =>
+        db.run('UPDATE contrato_versoes SET enviada_por_user_id = ? WHERE id = ?', [
+          'usr_flex2',
+          'cvr_1',
+        ]),
+      /congelada e imutavel/,
+      'ficava um registro que se contradiz: id de uma pessoa, nome de outra',
+    );
+    db.close();
+  });
+});
+
+describe('014_contratos — REPLACE nas chaves que faltavam', () => {
+  test('UPDATE OR REPLACE do código de contrato não apaga o outro contrato', () => {
+    const db = bancoBase();
+    contratoAtivo(db);
+    inserir(db, 'contratos', {
+      id: 'ctr_2',
+      organization_id: 'org_a',
+      codigo: 'CTR-2026-0002',
+      titulo: 'Outro contrato',
+      status: 'RASCUNHO',
+      status_em: AGORA,
+      criado_em: AGORA,
+      atualizado_em: AGORA,
+    });
+    assert.throws(
+      () =>
+        db.run('UPDATE OR REPLACE contratos SET codigo = ? WHERE id = ?', [
+          'CTR-2026-0001',
+          'ctr_2',
+        ]),
+      /nao se substitui/,
+      'a colisão de código apagava o contrato vigente com versões e aceites',
+    );
+    assert.equal(db.one<{ n: number }>('SELECT COUNT(*) AS n FROM aceites')?.n, 1);
+    assert.equal(db.one<{ n: number }>('SELECT COUNT(*) AS n FROM contratos')?.n, 2);
+    db.close();
+  });
+
+  test('UPDATE OR REPLACE de aceite não troca a evidência da mesma pessoa', () => {
+    const db = bancoBase();
+    contratoAtivo(db);
+    inserir(db, 'users', {
+      id: 'usr_a2',
+      escopo: 'CLIENTE',
+      nome: 'Segunda Pessoa',
+      email: 'segunda@org_a.test',
+      senha_hash: 'h',
+      criado_em: AGORA,
+      atualizado_em: AGORA,
+    });
+    inserir(db, 'memberships', {
+      id: 'mbr_usr_a2',
+      user_id: 'usr_a2',
+      organization_id: 'org_a',
+      role_id: 'rol_cli_admin',
+      criado_em: AGORA,
+      atualizado_em: AGORA,
+    });
+    aceitar(db, {
+      id: 'ace_2',
+      user_id: 'usr_a2',
+      usuario_nome: 'Segunda Pessoa',
+      usuario_email: 'segunda@org_a.test',
+    });
+    assert.throws(
+      () => db.run('UPDATE OR REPLACE aceites SET user_id = ? WHERE id = ?', ['usr_a', 'ace_2']),
+      /nao se substitui|nao se reescreve/,
+    );
+    assert.equal(db.one<{ n: number }>('SELECT COUNT(*) AS n FROM aceites')?.n, 2);
     db.close();
   });
 });

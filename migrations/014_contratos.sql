@@ -51,6 +51,12 @@
 --
 --    A FK é composta e `NO ACTION` (o padrão): a versão de proposta aceita já
 --    não se apaga por gatilho de 013, e aqui o banco também passa a recusar.
+--    Esta é a única guarda do arquivo que **não** é ciente de cascade, e a
+--    consequência está medida: apagar a empresa funciona porque o SQLite
+--    resolve o cascade de `contratos` antes do de `propostas` — ordem que o
+--    teste "apagar a empresa leva tudo, com duas empresas e dois contratos"
+--    existe para flagrar se mudar. Se mudar, o sintoma é
+--    `FOREIGN KEY constraint failed` na exclusão de dados do titular.
 --
 -- 3. **`contratos.status` fica amarrado à evidência da versão atual**, do
 --    mesmo jeito que `propostas.status` (decisão 4 de 013). O estado não é um
@@ -59,13 +65,24 @@
 --    Sem isso, um UPDATE de uma linha coloca um contrato em vigor sem ninguém
 --    ter aceitado nada.
 --
+--    A amarra do gatilho vale **no instante da transição**, e é de propósito:
+--    depois de ativo, abrir uma versão nova (aditivo em negociação) deixa o
+--    contrato `ATIVO` com uma versão atual ainda sem aceite — que é o estado
+--    legítimo de quem está negociando uma alteração enquanto o contrato
+--    vigente continua valendo. O que **não** vale no instante nenhum está em
+--    `CHECK` de tabela, reavaliado em toda escrita: ativo não tem rescisão,
+--    ativo tem início de vigência, e contrato excluído não vigora.
+--
 -- 4. **`aceites` é só-escrita: não muda e não se apaga.** É a evidência de que
 --    uma pessoa identificada aceitou um documento identificado numa data, com
 --    IP e agente. Evidência que se edita depois não é evidência. Por isso o
 --    nome e o e-mail de quem aceitou ficam gravados ao lado do id (que o
---    `ON DELETE SET NULL` pode zerar), e por isso a linha guarda o `sha256` do
---    documento aceito: seis meses depois a conferência é uma comparação, não
---    uma suposição.
+--    `ON DELETE SET NULL` pode zerar) **e são conferidos contra a linha de
+--    `users` na entrada** — cópia que nasce diferente do original não é cópia,
+--    é outra pessoa. E por isso a linha guarda o `sha256` do documento aceito:
+--    seis meses depois a conferência é uma comparação, não uma suposição.
+--    Aceite lançado pelo Painel diz quem o lançou (`registrado_por_*`), porque
+--    senão a evidência afirmaria um clique que a pessoa da empresa não deu.
 --
 -- 5. **A vigência mora no contrato, as condições na versão.** `prazo_meses`
 --    está na versão porque é condição negociada; `vigencia_inicio_em` e
@@ -169,6 +186,24 @@ CREATE TABLE contratos (
   -- Rescisão é ato sobre contrato que vigorou ou foi enviado: não se rescinde
   -- rascunho, descarta-se.
   CHECK (rescindido_em IS NULL OR status <> 'RASCUNHO'),
+  -- Contrato ativo não tem rescisão registrada. A revisão independente da
+  -- tarefa 3.13 mostrou por que isto é `CHECK` e não só gatilho: gatilho de
+  -- `UPDATE OF status` não vê o UPDATE que mexe em **outra** coluna, e
+  -- `CHECK` é reavaliado em toda escrita da linha. Sem ele, um contrato
+  -- rescindido voltava a `ATIVO` carregando `rescindido_em` — e `ATIVO` é o
+  -- que a fase 5 lê para cobrar.
+  CHECK (status <> 'ATIVO' OR rescindido_em IS NULL),
+  -- Quem vigora, venceu ou foi rescindido tem começo de vigência, e isto
+  -- continua verdade depois da transição: pelo mesmo motivo do `CHECK` acima,
+  -- `UPDATE contratos SET vigencia_inicio_em = NULL` escapava do gatilho e
+  -- deixava um contrato `ATIVO` sem data nenhuma.
+  CHECK (status NOT IN ('ATIVO', 'EXPIRADO', 'RESCINDIDO')
+         OR vigencia_inicio_em IS NOT NULL),
+  -- Contrato logicamente excluído não vigora. Sem isto, um contrato com
+  -- `excluido_em` chegava a `ATIVO`: invisível na fila do Painel (o índice
+  -- filtra), ativo para a cobrança. As duas coisas ao mesmo tempo são o pior
+  -- dos mundos.
+  CHECK (excluido_em IS NULL OR status = 'RASCUNHO'),
 
   -- Chave de destino das FK compostas dos filhos (decisão 1). Não é regra de
   -- negócio: `id` já é único sozinho. É o que permite ao banco exigir que o
@@ -201,9 +236,11 @@ CREATE INDEX idx_contratos_vigencia_fim
 -- contrato_versoes — a versão original, os aditivos e as renovações
 -- (seções 5.4 e 6.4: "permitir aditivos e novas versões, mantendo histórico").
 --
--- Mesmo desenho de `proposta_versoes`: `numero` cresce de um em um, no máximo
--- uma linha com `atual = 1` por contrato, e `congelada_em` é a fronteira entre
--- o rascunho editável e o documento que foi apresentado para aceite.
+-- Mesmo desenho de `proposta_versoes`: `numero` é a ordem das versões, no
+-- máximo uma linha com `atual = 1` por contrato, e `congelada_em` é a fronteira
+-- entre o rascunho editável e o documento apresentado para aceite. Quem faz
+-- `numero` crescer de um em um é a aplicação (tarefa 3.14): o banco garante que
+-- o par `(contrato, numero)` não repete, não que não haja buraco.
 --
 -- `tipo` existe aqui e **não** existe em `proposta_versoes`, e é a diferença
 -- real entre as duas tabelas: rodada de negociação não tem espécie, alteração
@@ -274,7 +311,12 @@ CREATE TABLE contrato_versoes (
   -- UPDATE que congela; depois dele, imutável como o resto.
   documento_storage_chave TEXT,
   documento_storage_adaptador TEXT,
-  documento_sha256 TEXT CHECK (documento_sha256 IS NULL OR length(documento_sha256) = 64),
+  -- Hash em hexadecimal minúsculo, 64 caracteres. Só o comprimento não basta:
+  -- 64 letras quaisquer passariam como prova de integridade (achado da
+  -- revisão da 3.13).
+  documento_sha256 TEXT CHECK (documento_sha256 IS NULL
+                               OR (length(documento_sha256) = 64
+                                   AND documento_sha256 NOT GLOB '*[^0-9a-f]*')),
   documento_tipo_mime TEXT,
   documento_gerado_em TEXT,
 
@@ -314,10 +356,15 @@ CREATE TABLE contrato_versoes (
   CHECK ((documento_storage_chave IS NULL) = (documento_gerado_em IS NULL)),
   -- Documento é de versão congelada: rascunho não tem documento apresentado.
   CHECK (documento_storage_chave IS NULL OR congelada_em IS NOT NULL),
-  -- Armazenamento privado: chave de objeto, nunca endereço, nunca travessia.
+  -- Armazenamento privado: chave de objeto, nunca endereço, nunca travessia,
+  -- nunca caminho absoluto. A revisão independente da 3.13 mostrou que uma
+  -- chave começando em barra e uma chave com contrabarra do Windows passavam
+  -- pelos dois primeiros testes: `/etc/passwd` não tem `://` nem `..`.
   CHECK (documento_storage_chave IS NULL OR (
            documento_storage_chave NOT LIKE '%://%'
            AND documento_storage_chave NOT LIKE '%..%'
+           AND documento_storage_chave NOT GLOB '/*'
+           AND documento_storage_chave NOT GLOB '*\*'
            AND length(trim(documento_storage_chave)) > 0
          )),
   -- Versão congelada tem documento: é a cópia imutável que a seção 5.4 exige, e
@@ -392,26 +439,45 @@ CREATE TABLE aceites (
   usuario_nome    TEXT NOT NULL,
   usuario_email   TEXT NOT NULL,
 
-  aceito_em       TEXT NOT NULL,
+  -- Data e hora do ato, em ISO-8601 UTC. O `CHECK` confere a forma pela mesma
+  -- razão das datas de vigência: campo de evidência com texto livre dentro
+  -- aceita "ontem" e aceita 1999.
+  aceito_em       TEXT NOT NULL
+                  CHECK (aceito_em GLOB
+                    '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:*Z'),
 
   -- A frase confirmada e a origem do ato.
   declaracao      TEXT NOT NULL,
   origem          TEXT NOT NULL CHECK (origem IN ('CENTRAL', 'PAINEL')),
 
-  -- Evidências técnicas disponíveis.
+  -- Quem **registrou** o aceite, quando ele não foi dado na própria conta.
+  -- Aceite de origem `PAINEL` é a equipe da Flex lançando um fato que
+  -- aconteceu fora da tela (contrato assinado em papel, por exemplo): sem
+  -- estas duas colunas, a evidência diria que a pessoa da empresa clicou em
+  -- algo que ela não clicou, e não haveria rastro de quem lançou. Achado da
+  -- revisão independente da 3.13.
+  registrado_por_user_id TEXT REFERENCES users (id) ON DELETE SET NULL,
+  registrado_por_nome TEXT,
+
+  -- Evidências técnicas disponíveis. Em `CENTRAL` são obrigatórias — o aceite
+  -- veio de uma requisição, e requisição tem IP e agente; o que não se admite
+  -- é um aceite em tela sem a evidência que a seção 5.4 pede.
   ip              TEXT,
   user_agent      TEXT,
 
   -- O documento que foi aceito, conferível: o hash da cópia imutável da versão
   -- no instante do aceite. Gatilho exige que bata com o da versão.
-  documento_sha256 TEXT NOT NULL CHECK (length(documento_sha256) = 64),
+  documento_sha256 TEXT NOT NULL CHECK (length(documento_sha256) = 64
+                                        AND documento_sha256 NOT GLOB '*[^0-9a-f]*'),
 
   -- O comprovante do aceite (seção 5.4), no mesmo desenho das outras cópias em
   -- armazenamento privado. Anulável porque gerar o arquivo é a tarefa 4.10, e
   -- a evidência no banco não depende dele para existir.
   comprovante_storage_chave TEXT,
   comprovante_storage_adaptador TEXT,
-  comprovante_sha256 TEXT CHECK (comprovante_sha256 IS NULL OR length(comprovante_sha256) = 64),
+  comprovante_sha256 TEXT CHECK (comprovante_sha256 IS NULL
+                                 OR (length(comprovante_sha256) = 64
+                                     AND comprovante_sha256 NOT GLOB '*[^0-9a-f]*')),
   comprovante_tipo_mime TEXT,
   comprovante_gerado_em TEXT,
 
@@ -427,6 +493,14 @@ CREATE TABLE aceites (
   -- porque parece dado.
   CHECK (ip IS NULL OR length(trim(ip)) > 0),
   CHECK (user_agent IS NULL OR length(trim(user_agent)) > 0),
+  -- Aceite em tela traz as evidências técnicas da requisição.
+  CHECK (origem <> 'CENTRAL' OR (ip IS NOT NULL AND user_agent IS NOT NULL)),
+  -- Aceite lançado pelo Painel diz quem o lançou.
+  CHECK (origem <> 'PAINEL'
+         OR (registrado_por_nome IS NOT NULL AND length(trim(registrado_por_nome)) > 0)),
+  -- E quem não foi lançado pelo Painel não tem lançador: a coluna não serve
+  -- para dizer que a pessoa aceitou "por intermédio de" alguém.
+  CHECK (origem = 'PAINEL' OR (registrado_por_nome IS NULL AND registrado_por_user_id IS NULL)),
   -- O comprovante vem inteiro ou não vem.
   CHECK ((comprovante_storage_chave IS NULL) = (comprovante_sha256 IS NULL)),
   CHECK ((comprovante_storage_chave IS NULL) = (comprovante_storage_adaptador IS NULL)),
@@ -434,6 +508,8 @@ CREATE TABLE aceites (
   CHECK (comprovante_storage_chave IS NULL OR (
            comprovante_storage_chave NOT LIKE '%://%'
            AND comprovante_storage_chave NOT LIKE '%..%'
+           AND comprovante_storage_chave NOT GLOB '/*'
+           AND comprovante_storage_chave NOT GLOB '*\*'
            AND length(trim(comprovante_storage_chave)) > 0
          )),
 
@@ -457,6 +533,7 @@ CREATE INDEX idx_aceites_versao ON aceites (versao_id, aceito_em);
 CREATE INDEX idx_aceites_contrato ON aceites (contrato_id);
 CREATE INDEX idx_aceites_organizacao ON aceites (organization_id);
 CREATE INDEX idx_aceites_usuario ON aceites (user_id);
+CREATE INDEX idx_aceites_registrado_por ON aceites (registrado_por_user_id);
 
 -- ===========================================================================
 -- As garantias de escrita
@@ -518,6 +595,51 @@ FOR EACH ROW
 WHEN NEW.organization_id IS NOT OLD.organization_id
 BEGIN
   SELECT RAISE(ABORT, 'contrato nao muda de empresa');
+END;
+
+-- ---------------------------------------------------------------------------
+-- Contrato que vigorou, ou que já tem aceite, não se apaga.
+--
+-- Os gatilhos de versão e de aceite condicionam o bloqueio à existência do
+-- pai, para distinguir mutação cirúrgica de cascade deliberado — e a revisão
+-- independente da 3.13 mostrou o furo que isso deixava: `DELETE FROM contratos`
+-- é a raiz da cadeia, e uma instrução apagava versão congelada e aceite sem
+-- erro nenhum. A exclusão lógica (`excluido_em`) é para rascunho descartado; o
+-- que teve efeito jurídico fica.
+--
+-- A condição de existência da empresa preserva o cascade deliberado: apagar a
+-- organização inteira (exclusão de dados a pedido do titular) continua levando
+-- tudo junto.
+-- ---------------------------------------------------------------------------
+CREATE TRIGGER trg_contratos_vigente_nao_apaga
+BEFORE DELETE ON contratos
+FOR EACH ROW
+WHEN EXISTS (SELECT 1 FROM organizations WHERE id = OLD.organization_id)
+  AND (
+    OLD.status <> 'RASCUNHO'
+    OR EXISTS (SELECT 1 FROM aceites WHERE contrato_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM contrato_versoes
+                WHERE contrato_id = OLD.id AND congelada_em IS NOT NULL)
+  )
+BEGIN
+  SELECT RAISE(
+    ABORT,
+    'contrato que foi apresentado, vigorou ou tem aceite nao se apaga: use excluido_em'
+  );
+END;
+
+-- ---------------------------------------------------------------------------
+-- Rescisão registrada não se reescreve, no mesmo espírito de "decisão tomada é
+-- definitiva" de 013: mudar o motivo, ou recuar a data, apaga o que aconteceu.
+-- ---------------------------------------------------------------------------
+CREATE TRIGGER trg_contratos_rescisao_definitiva
+BEFORE UPDATE OF rescindido_em, rescisao_motivo ON contratos
+FOR EACH ROW
+WHEN OLD.rescindido_em IS NOT NULL
+  AND (NEW.rescindido_em IS NOT OLD.rescindido_em
+       OR NEW.rescisao_motivo IS NOT OLD.rescisao_motivo)
+BEGIN
+  SELECT RAISE(ABORT, 'rescisao registrada nao se reescreve');
 END;
 
 CREATE TRIGGER trg_contrato_versoes_vinculo_imutavel
@@ -639,6 +761,12 @@ WHEN NEW.status IS NOT OLD.status
     -- Os dois fins só acontecem com um começo: contrato que não vigorou é
     -- rascunho descartado ou proposta que não virou nada.
     OR (NEW.status IN ('EXPIRADO', 'RESCINDIDO') AND NEW.vigencia_inicio_em IS NULL)
+    -- Fim é fim: contrato vencido ou rescindido não volta a vigorar. Quem
+    -- quer contratar de novo assina outro contrato, ou renova por versão nova
+    -- enquanto o atual ainda vale. Achado da revisão independente da 3.13: o
+    -- gatilho validava só o destino, e `RESCINDIDO → ATIVO` passava — com
+    -- `ATIVO` sendo justamente o que a fase 5 lê para cobrar.
+    OR (OLD.status IN ('EXPIRADO', 'RESCINDIDO') AND NEW.status <> OLD.status)
   )
 BEGIN
   SELECT RAISE(
@@ -701,6 +829,14 @@ WHEN OLD.congelada_em IS NOT NULL
     OR NEW.documento_gerado_em IS NOT OLD.documento_gerado_em
     OR (OLD.enviada_em IS NOT NULL AND NEW.enviada_em IS NOT OLD.enviada_em)
     OR (OLD.enviada_em IS NOT NULL AND NEW.enviada_por_nome IS NOT OLD.enviada_por_nome)
+    -- O id de quem enviou pode ser **zerado** pelo `ON DELETE SET NULL`, mas
+    -- não repontado para outra pessoa: o registro ficaria contradizendo o nome
+    -- congelado ao lado. Mesmo desenho de `trg_aceites_imutavel` (achado da
+    -- revisão independente da 3.13).
+    OR (OLD.enviada_por_user_id IS NOT NULL AND NEW.enviada_por_user_id IS NOT NULL
+        AND NEW.enviada_por_user_id IS NOT OLD.enviada_por_user_id)
+    OR (OLD.enviada_por_user_id IS NULL AND NEW.enviada_por_user_id IS NOT NULL
+        AND OLD.enviada_em IS NOT NULL)
     OR (OLD.auditoria_id IS NOT NULL AND NEW.auditoria_id IS NOT OLD.auditoria_id)
   )
 BEGIN
@@ -773,12 +909,31 @@ WHEN NOT EXISTS (
      AND congelada_em IS NOT NULL
      AND enviada_em IS NOT NULL
      AND documento_sha256 = NEW.documento_sha256
+     -- A versão aceita é a que está valendo: aceitar uma rodada já superada
+     -- produz evidência de um documento que ninguém está mais oferecendo.
+     AND atual = 1
+     -- E ninguém aceita depois de... antes. Data de aceite anterior ao envio é
+     -- evidência que contradiz o próprio envio (achado da revisão da 3.13).
+     AND enviada_em <= NEW.aceito_em
 )
 BEGIN
   SELECT RAISE(
     ABORT,
-    'aceite exige versao congelada, enviada, e o sha256 do documento gravado nela'
+    'aceite exige a versao atual, congelada, enviada antes do aceite, e o sha256 do documento gravado nela'
   );
+END;
+
+-- O contrato logicamente excluído não recebe aceite: ele está fora da fila do
+-- Painel, e evidência de aceite num contrato invisível é o pior dos dois
+-- mundos (achado da revisão da 3.13; o `CHECK` de estado fecha o outro lado).
+CREATE TRIGGER trg_aceites_contrato_vivo
+BEFORE INSERT ON aceites
+FOR EACH ROW
+WHEN NOT EXISTS (
+  SELECT 1 FROM contratos WHERE id = NEW.contrato_id AND excluido_em IS NULL
+)
+BEGIN
+  SELECT RAISE(ABORT, 'contrato excluido nao recebe aceite');
 END;
 
 CREATE TRIGGER trg_aceites_usuario_da_empresa
@@ -791,10 +946,43 @@ WHEN NEW.user_id IS NULL
        AND organization_id = NEW.organization_id
        AND revogado_em IS NULL
   )
+  -- O nome e o e-mail gravados são a cópia da identidade de quem aceitou, não
+  -- texto livre: sem esta conferência, a evidência apontava para uma pessoa
+  -- real com o nome e o e-mail de outra (achado da revisão da 3.13). A cópia
+  -- existe para sobreviver à exclusão do usuário, e é por isso que ela tem de
+  -- nascer igual ao original.
+  OR NOT EXISTS (
+    SELECT 1 FROM users
+     WHERE id = NEW.user_id
+       AND email = NEW.usuario_email
+       AND nome = NEW.usuario_nome
+  )
 BEGIN
   SELECT RAISE(
     ABORT,
-    'aceite exige usuario com vinculo ativo na empresa do contrato'
+    'aceite exige usuario com vinculo ativo na empresa, e nome e e-mail iguais aos dele'
+  );
+END;
+
+-- Quem registra aceite pelo Painel é da equipe da Flex, e o nome gravado é o
+-- dele. Vínculo interno é o que tem `organization_id` nulo (001_base.sql).
+CREATE TRIGGER trg_aceites_registrado_por_equipe
+BEFORE INSERT ON aceites
+FOR EACH ROW
+WHEN NEW.registrado_por_user_id IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM users u
+      JOIN memberships m ON m.user_id = u.id
+     WHERE u.id = NEW.registrado_por_user_id
+       AND u.escopo = 'FLEX'
+       AND m.organization_id IS NULL
+       AND m.revogado_em IS NULL
+       AND u.nome = NEW.registrado_por_nome
+  )
+BEGIN
+  SELECT RAISE(
+    ABORT,
+    'quem registra aceite pelo Painel e usuario da Flex, com o nome igual ao dele'
   );
 END;
 
@@ -822,6 +1010,12 @@ WHEN NEW.id IS NOT OLD.id
   OR (OLD.user_id IS NULL AND NEW.user_id IS NOT NULL)
   OR NEW.usuario_nome IS NOT OLD.usuario_nome
   OR NEW.usuario_email IS NOT OLD.usuario_email
+  -- Mesmo desenho para quem lançou o aceite pelo Painel: o id pode ser zerado
+  -- pela saída da pessoa, o nome não muda, e o id não reponta.
+  OR NEW.registrado_por_nome IS NOT OLD.registrado_por_nome
+  OR (OLD.registrado_por_user_id IS NOT NULL AND NEW.registrado_por_user_id IS NOT NULL
+      AND NEW.registrado_por_user_id IS NOT OLD.registrado_por_user_id)
+  OR (OLD.registrado_por_user_id IS NULL AND NEW.registrado_por_user_id IS NOT NULL)
   OR NEW.aceito_em IS NOT OLD.aceito_em
   OR NEW.declaracao IS NOT OLD.declaracao
   OR NEW.origem IS NOT OLD.origem
