@@ -219,22 +219,50 @@ export function versoesDoDocumento(
   });
 }
 
+/**
+ * Dossiê que o reenvio continua — ou nada, e então nasce um dossiê novo.
+ *
+ * A procura é a **mesma** que a leitura faz (`documentosDaOrganizacao`), e
+ * precisa ser: o que a tela mostra é o que o reenvio tem de continuar. As duas
+ * revisões da 3.24 mediram as duas assimetrias possíveis — procurar largo
+ * demais escondia o arquivo novo atrás do dossiê do cadastro fechado (D-262);
+ * procurar estreito demais criava um segundo dossiê do mesmo tipo ao lado do
+ * dossiê sem cadastro, dois "Cartão CNPJ" indistinguíveis na mesma tela
+ * (D-263).
+ *
+ * A ordem da procura é a precedência:
+ *   1. o dossiê **deste** cadastro, se existe;
+ *   2. o dossiê **sem** cadastro, que é adotado em vez de duplicado — é o
+ *      arquivo que a empresa entregou antes de este cadastro abrir;
+ *   3. sem cadastro aberto, o dossiê mais recente daquele tipo, de qualquer
+ *      cadastro: é o que a tela mostra quando não há recorte.
+ */
 function dossieExistente(
   db: Banco,
   ctx: Contexto,
   tipoId: string,
   titulo: string | null,
+  lead: string | null,
 ): LinhaDocumento | null {
   const repo = repositorio(db, ctx);
-  const linhas = repo.lista<LinhaDocumento>('documentos', {
-    onde:
-      titulo === null
-        ? 'tipo_documento_id = ? AND titulo IS NULL AND excluido_em IS NULL'
-        : 'tipo_documento_id = ? AND titulo = ? AND excluido_em IS NULL',
-    parametros: titulo === null ? [tipoId] : [tipoId, titulo],
-    limite: 1,
-  });
-  return linhas[0] ?? null;
+  const porTitulo = titulo === null ? 'titulo IS NULL' : 'titulo = ?';
+  const doTitulo = titulo === null ? [] : [titulo];
+  const buscar = (porLead: string | null, doLead: string[]): LinhaDocumento | null => {
+    const condicoes = ['tipo_documento_id = ?', porTitulo, 'excluido_em IS NULL'];
+    if (porLead !== null) condicoes.splice(1, 0, porLead);
+    return (
+      repo.lista<LinhaDocumento>('documentos', {
+        onde: condicoes.join(' AND '),
+        parametros: [tipoId, ...doLead, ...doTitulo],
+        // Entre irmãos, o mais novo: é o que a tela mostra como atual.
+        ordem: { coluna: 'criado_em', direcao: 'desc' },
+        limite: 1,
+      })[0] ?? null
+    );
+  };
+
+  if (lead === null) return buscar(null, []);
+  return buscar('lead_id = ?', [lead]) ?? buscar('lead_id IS NULL', []);
 }
 
 function tituloNormalizado(titulo: string | undefined | null): string | null {
@@ -344,18 +372,22 @@ export async function enviarDocumento(
   }
 
   const repo = repositorio(db, ctx);
-  const existente = dossieExistente(db, ctx, tipo.id, titulo);
 
   // Lead aberto, quando houver: é o que liga o documento ao cadastro em
-  // análise. Documento de empresa já cliente fica sem lead.
+  // análise. Documento de empresa já cliente fica sem lead. Lido **antes** do
+  // dossiê, porque é ele que diz qual dossiê o reenvio continua.
   const leadAberto = repo.lista<{ id: string }>('leads', {
     colunas: ['id'],
     onde: "excluido_em IS NULL AND status NOT IN ('GANHO', 'PERDIDO', 'ARQUIVADO')",
     ordem: { coluna: 'criado_em', direcao: 'desc' },
     limite: 1,
-  })[0];
+  });
+  const leadId = leadAberto[0]?.id ?? null;
+  const existente = dossieExistente(db, ctx, tipo.id, titulo, leadId);
 
   const documentoId = existente?.id ?? novoId('doc');
+  // Dossiê sem cadastro encontrado por quem tem cadastro aberto: é adoção.
+  const adotado = existente !== null && existente.lead_id === null && leadId !== null;
   // Duas leituras diferentes de propósito: o maior número já usado define o
   // próximo (número não se reaproveita, nem depois de exclusão lógica), e a
   // versão marcada como atual é a que precisa ser rebaixada.
@@ -397,14 +429,23 @@ export async function enviarDocumento(
     if (!existente) {
       repo.inserir('documentos', {
         id: documentoId,
-        lead_id: leadAberto?.id ?? null,
+        lead_id: leadId,
         tipo_documento_id: tipo.id,
         titulo,
         criado_em: iso,
         atualizado_em: iso,
       });
     } else {
-      repo.atualizar('documentos', documentoId, { atualizado_em: iso });
+      // Adoção (caso 2 de `dossieExistente`): o dossiê que a empresa entregou
+      // sem cadastro aberto passa a ser o dossiê deste cadastro. Sem isto, a
+      // decisão da equipe sobre ele não reflete em lead nenhum
+      // (`refletirNoLead` devolve SEM_EFEITO) e a tela fica avisando uma recusa
+      // que nenhum reenvio limpa. Vai na mesma transação da versão, e o
+      // `detalhe` da trilha abaixo registra de onde para onde.
+      repo.atualizar('documentos', documentoId, {
+        atualizado_em: iso,
+        ...(adotado ? { lead_id: leadId } : {}),
+      });
       // Rebaixa a versão atual antes de inserir a nova: o índice único parcial
       // recusaria duas atuais, e é essa recusa que impede divergência. Pelo
       // repositório, para a escrita passar pela guarda de isolamento também.
@@ -453,6 +494,8 @@ export async function enviarDocumento(
           documentoId,
           numero,
           substituiu: anterior?.id ?? null,
+          cadastro: leadId,
+          cadastroAdotado: adotado ? existente?.id ?? null : null,
           nomeOriginal: aceito.nomeOriginal,
           tipoMime: aceito.tipoMime,
           tamanhoBytes: aceito.tamanhoBytes,

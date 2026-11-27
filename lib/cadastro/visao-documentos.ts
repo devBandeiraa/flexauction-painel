@@ -192,7 +192,11 @@ function statusDoGrupo(dossies: DossieNaTela[]): StatusDocumento {
 /** Monta a tela de documentos da organização da sessão. */
 export function visaoDosDocumentos(db: Banco, ctx: Contexto): VisaoDocumentos {
   const lead = cadastroAberto(db, ctx);
-  const dossiesDaOrg = documentosDaOrganizacao(db, ctx);
+  // Recorte por cadastro: com um cadastro fechado e outro em preenchimento, sem
+  // o `lead` esta tela mostraria o dossiê do cadastro antigo como se fosse
+  // deste, e o passo de documentos apareceria cumprido (D-261). Sem cadastro
+  // aberto, responde pela organização inteira — é o dado da própria empresa.
+  const dossiesDaOrg = documentosDaOrganizacao(db, ctx, { lead: lead?.id ?? null });
 
   const grupos: GrupoDocumento[] = tiposDeDocumento(db).map((tipo) => {
     const mimes = formatosDoTipo(tipo);

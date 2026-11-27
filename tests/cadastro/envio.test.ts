@@ -161,7 +161,7 @@ function armazenamentoDeTeste(): PortaArmazenamento {
 let armazenamento: PortaArmazenamento | null = null;
 
 async function anexarObrigatorios(db: Banco, cadastro: Cadastro): Promise<void> {
-  for (const chave of exigenciasDeDocumento(db, cadastro.ctx)
+  for (const chave of exigenciasDeDocumento(db, cadastro.ctx, cadastroAberto(db, cadastro.ctx)?.id ?? null)
     .filter((e) => e.obrigatoriedade === 'OBRIGATORIO')
     .map((e) => e.chave)) {
     const r = await enviarDocumento(
@@ -266,7 +266,7 @@ describe('revisão antes do envio', () => {
   test('documento condicional e opcional não travam o envio', async () => {
     prepararPortas();
     const { db, cadastro } = await cadastroPronto();
-    const exigencias = exigenciasDeDocumento(db, cadastro.ctx);
+    const exigencias = exigenciasDeDocumento(db, cadastro.ctx, cadastroAberto(db, cadastro.ctx)?.id ?? null);
     const naoObrigatorios = exigencias.filter((e) => e.obrigatoriedade !== 'OBRIGATORIO');
     assert.ok(naoObrigatorios.length > 0, 'o catálogo precisa ter tipo não obrigatório');
     assert.ok(naoObrigatorios.some((e) => e.status === 'AUSENTE'));

@@ -144,9 +144,23 @@ export type ExigenciaDocumento = {
   status: StatusDocumento;
 };
 
-/** Situação de cada tipo do catálogo para esta organização. */
-export function exigenciasDeDocumento(db: Banco, ctx: Contexto): ExigenciaDocumento[] {
-  const dossies = documentosDaOrganizacao(db, ctx);
+/**
+ * Situação de cada tipo do catálogo para esta organização.
+ *
+ * `lead` recorta por cadastro, e quem conhece o cadastro deve passá-lo: uma
+ * empresa pode ter um cadastro fechado e outro em preenchimento, e sem o
+ * recorte a exigência obrigatória do cadastro novo apareceria cumprida pelo
+ * arquivo aprovado do cadastro anterior — o envio destravaria sem documento
+ * (D-261). Com `null`, o leitor responde pela organização inteira, o que é o
+ * certo quando não há cadastro em aberto. O argumento não tem default de
+ * propósito: esquecê-lo reintroduziria o furo em silêncio e com tipo válido.
+ */
+export function exigenciasDeDocumento(
+  db: Banco,
+  ctx: Contexto,
+  lead: string | null,
+): ExigenciaDocumento[] {
+  const dossies = documentosDaOrganizacao(db, ctx, { lead });
   const porTipo = new Map<string, StatusDocumento>();
   for (const item of dossies) {
     const atual = porTipo.get(item.documento.tipo_documento_id);
@@ -183,7 +197,7 @@ export function pendenciasDoEnvio(db: Banco, ctx: Contexto, lead: LeadDoCadastro
     });
   }
 
-  const faltandoDocumento = exigenciasDeDocumento(db, ctx).filter(
+  const faltandoDocumento = exigenciasDeDocumento(db, ctx, lead.id).filter(
     (e) => e.obrigatoriedade === 'OBRIGATORIO' && e.status === 'AUSENTE',
   );
   if (faltandoDocumento.length > 0) {
@@ -236,7 +250,7 @@ export function resumoDoCadastro(db: Banco, ctx: Contexto): ResumoCadastro | nul
     lead,
     contatos: contatosDoCadastro(db, ctx, lead.id),
     questionario: revisarQuestionario(respostas),
-    documentos: exigenciasDeDocumento(db, ctx),
+    documentos: exigenciasDeDocumento(db, ctx, lead.id),
     pendencias,
     podeEnviar: lead.status === 'RASCUNHO' && pendencias.length === 0,
     statusPublico: rotuloPublico(lead.status),

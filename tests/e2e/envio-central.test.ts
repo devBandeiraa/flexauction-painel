@@ -36,7 +36,9 @@ const { NOME_COOKIE } = await import('../../lib/auth/cookie.ts');
 const { criarSessao } = await import('../../lib/auth/sessao.ts');
 const { contextoDaSessao } = await import('../../lib/tenant/contexto.ts');
 const { criarContaRepresentante } = await import('../../lib/cadastro/conta-representante.ts');
-const { salvarDadosEmpresa } = await import('../../lib/cadastro/dados-empresa.ts');
+const { salvarDadosEmpresa, cadastroAberto } = await import(
+  '../../lib/cadastro/dados-empresa.ts'
+);
 const { salvarQuestionario } = await import('../../lib/cadastro/questionario.ts');
 const { enviarDocumento } = await import('../../lib/documentos/upload.ts');
 const { exigenciasDeDocumento, ACAO_ENVIO, FORMATO_PROTOCOLO, ROTA_ACOMPANHAMENTO } = await import(
@@ -224,7 +226,7 @@ function pdf(): Uint8Array {
 async function anexarObrigatorios(conta: Conta): Promise<void> {
   const db = banco();
   const ctx = contextoDaConta(conta);
-  for (const exigencia of exigenciasDeDocumento(db, ctx).filter(
+  for (const exigencia of exigenciasDeDocumento(db, ctx, cadastroAberto(db, ctx)?.id ?? null).filter(
     (e) => e.obrigatoriedade === 'OBRIGATORIO',
   )) {
     const r = await enviarDocumento(

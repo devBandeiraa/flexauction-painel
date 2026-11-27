@@ -321,7 +321,7 @@ export function visaoDaRevisao(db: Banco, ctx: Contexto): VisaoRevisao | null {
   return {
     lead,
     grupos: gruposDaRevisao(lead, contatosDoCadastro(db, ctx, lead.id)),
-    documentos: revisarDocumentos(exigenciasDeDocumento(db, ctx)),
+    documentos: revisarDocumentos(exigenciasDeDocumento(db, ctx, lead.id)),
     rotaDocumentos: ROTA_DOCUMENTOS,
     questionario: revisarQuestionario(respostas),
     rotaQuestionario: ROTA_QUESTIONARIO,

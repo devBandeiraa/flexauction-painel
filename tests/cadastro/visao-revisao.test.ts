@@ -21,6 +21,7 @@ import { bancoMigrado } from '../ajuda/banco.ts';
 import type { Banco } from '../../lib/db/driver.ts';
 import { enviarDocumento } from '../../lib/documentos/upload.ts';
 import { exigenciasDeDocumento } from '../../lib/cadastro/envio.ts';
+import { cadastroAberto } from '../../lib/cadastro/dados-empresa.ts';
 import {
   criarArmazenamentoLocal,
   type PortaArmazenamento,
@@ -145,7 +146,7 @@ function armazenamentoDeTeste(): PortaArmazenamento {
 }
 
 async function anexarObrigatorios(db: Banco, cadastro: Cadastro): Promise<void> {
-  for (const exigencia of exigenciasDeDocumento(db, cadastro.ctx).filter(
+  for (const exigencia of exigenciasDeDocumento(db, cadastro.ctx, cadastroAberto(db, cadastro.ctx)?.id ?? null).filter(
     (e) => e.obrigatoriedade === 'OBRIGATORIO',
   )) {
     const r = await enviarDocumento(

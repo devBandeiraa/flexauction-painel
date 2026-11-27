@@ -151,7 +151,7 @@ async function montarEmpresa(sufixo: string, cnpj: string): Promise<Empresa> {
     { ator, origem: ORIGEM, agora: T0 },
   );
 
-  const chave = exigenciasDeDocumento(db, ctx).find(
+  const chave = exigenciasDeDocumento(db, ctx, cadastroAberto(db, ctx)?.id ?? null).find(
     (e) => e.obrigatoriedade === 'OBRIGATORIO',
   )?.chave;
   assert.ok(chave, 'o catálogo precisa de ao menos um documento obrigatório');
@@ -390,7 +390,7 @@ describe('isolamento dos documentos', () => {
   });
 
   test('enviar documento grava na organização da sessão, não na do dossiê pedido', async () => {
-    const chave = exigenciasDeDocumento(db, alfa.ctx).find(
+    const chave = exigenciasDeDocumento(db, alfa.ctx, cadastroAberto(db, alfa.ctx)?.id ?? null).find(
       (e) => e.obrigatoriedade === 'OBRIGATORIO',
     )?.chave;
     assert.ok(chave);

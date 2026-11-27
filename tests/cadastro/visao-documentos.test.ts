@@ -10,7 +10,9 @@
  *   4. histórico de versões completo, da mais nova para a mais velha;
  *   5. varredura inconclusiva e arquivo não liberado aparecem na tela;
  *   6. isolamento entre empresas: a visão de uma organização não traz nada da
- *      outra.
+ *      outra;
+ *   7. recorte por cadastro: dossiê do cadastro fechado não conta no cadastro
+ *      novo da mesma empresa, e dossiê sem cadastro continua aparecendo.
  */
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,7 +25,11 @@ import { criarSessao } from '../../lib/auth/sessao.ts';
 import { contextoDaSessao, type Contexto } from '../../lib/tenant/contexto.ts';
 import { criarContaRepresentante } from '../../lib/cadastro/conta-representante.ts';
 import { documentoLegal } from '../../lib/dominio/legal.ts';
-import { enviarDocumento, type ContextoEnvio } from '../../lib/documentos/upload.ts';
+import {
+  enviarDocumento,
+  versoesDoDocumento,
+  type ContextoEnvio,
+} from '../../lib/documentos/upload.ts';
 import {
   criarArmazenamentoLocal,
   type PortaArmazenamentoLocal,
@@ -35,6 +41,10 @@ import {
   visaoDosDocumentos,
   type GrupoDocumento,
 } from '../../lib/cadastro/visao-documentos.ts';
+import { exigenciasDeDocumento, pendenciasDoEnvio } from '../../lib/cadastro/envio.ts';
+import { cadastroAberto } from '../../lib/cadastro/dados-empresa.ts';
+import { visaoDaRevisao } from '../../lib/cadastro/visao-revisao.ts';
+import { novoId } from '../../lib/dominio/id.ts';
 
 definirEscritor(() => {});
 
@@ -99,7 +109,7 @@ async function enviar(
   cadastro: Cadastro,
   chaveTipo: string,
   opcoes: { nome?: string; titulo?: string; conteudo?: Uint8Array; agora?: Date } = {},
-): Promise<{ documentoId: string; versaoId: string }> {
+): Promise<{ documentoId: string; versaoId: string; numero: number }> {
   const r = await enviarDocumento(
     db,
     cadastro.ctx,
@@ -116,7 +126,7 @@ async function enviar(
   );
   assert.equal(r.ok, true, r.ok === false ? `envio recusado: ${r.motivo}` : '');
   if (!r.ok) throw new Error('envio recusado');
-  return { documentoId: r.documentoId, versaoId: r.versaoId };
+  return { documentoId: r.documentoId, versaoId: r.versaoId, numero: r.numero };
 }
 
 function grupo(grupos: readonly GrupoDocumento[], chave: string): GrupoDocumento {
@@ -354,5 +364,214 @@ describe('isolamento entre empresas', () => {
     const visaoAlfa = visaoDosDocumentos(db, alfa.ctx);
     assert.equal(visaoAlfa.enviados, 2);
     assert.equal(visaoAlfa.obrigatoriosFaltando, 0);
+  });
+});
+
+describe('recorte por cadastro dentro da mesma empresa', () => {
+  const SQL_FECHAR = `UPDATE leads
+       SET status = 'PERDIDO', status_em = ?, motivo_perda_id = 'mpd_concorrente',
+           enviado_em = ?, protocolo = ?
+     WHERE id = ?`;
+
+  const SQL_ABRIR = `INSERT INTO leads
+       (id, organization_id, status, status_em, representante_user_id,
+        razao_social, cnpj, criado_em, atualizado_em)
+     VALUES (?, ?, 'RASCUNHO', ?, ?, 'Alfa Leilões Ltda', '11.222.333/0001-81', ?, ?)`;
+
+  /** Perde o cadastro atual. O CHECK da tabela exige protocolo e data de envio. */
+  function fechar(cadastro: Cadastro, protocolo: string): void {
+    const iso = T1.toISOString();
+    db.run(SQL_FECHAR, [iso, iso, protocolo, cadastro.leadId]);
+  }
+
+  /** Abre um cadastro novo em rascunho para a mesma organização. */
+  function abrirOutro(cadastro: Cadastro): string {
+    const iso = T1.toISOString();
+    const leadId = novoId('led');
+    db.run(SQL_ABRIR, [leadId, cadastro.orgId, iso, cadastro.userId, iso, iso]);
+    return leadId;
+  }
+
+  test('o dossiê do cadastro fechado não aparece no cadastro novo', async () => {
+    const cadastro = abrirCadastro('alfa', '11.222.333/0001-81');
+    await enviar(cadastro, 'CARTAO_CNPJ', { nome: 'cartao-antigo.pdf' });
+    await enviar(cadastro, 'CONTRATO_SOCIAL', { nome: 'contrato-antigo.pdf' });
+    assert.equal(visaoDosDocumentos(db, cadastro.ctx).obrigatoriosFaltando, 0);
+
+    fechar(cadastro, 'FX-2026-AAAA11');
+    abrirOutro(cadastro);
+
+    const visao = visaoDosDocumentos(db, cadastro.ctx);
+    assert.equal(visao.enviados, 0, 'dossiê do cadastro perdido vazou para o novo');
+    assert.equal(visao.obrigatoriosFaltando, 2);
+    for (const g of visao.grupos) assert.equal(g.dossies.length, 0);
+  });
+
+  test('o envio do cadastro novo continua travado pelos documentos obrigatórios', async () => {
+    const cadastro = abrirCadastro('alfa', '11.222.333/0001-81');
+    await enviar(cadastro, 'CARTAO_CNPJ', { nome: 'cartao-antigo.pdf' });
+    await enviar(cadastro, 'CONTRATO_SOCIAL', { nome: 'contrato-antigo.pdf' });
+    fechar(cadastro, 'FX-2026-BBBB22');
+    abrirOutro(cadastro);
+
+    const lead = cadastroAberto(db, cadastro.ctx);
+    assert.ok(lead, 'o segundo cadastro deveria estar aberto');
+    assert.equal(lead.status, 'RASCUNHO');
+
+    for (const exigencia of exigenciasDeDocumento(db, cadastro.ctx, lead.id).filter(
+      (e) => e.obrigatoriedade === 'OBRIGATORIO',
+    )) {
+      assert.equal(exigencia.status, 'AUSENTE', `${exigencia.chave} veio do cadastro anterior`);
+    }
+
+    assert.ok(
+      pendenciasDoEnvio(db, cadastro.ctx, lead).some((pendencia) => pendencia.chave === 'documentos'),
+      'o envio destravou com o documento do cadastro perdido',
+    );
+
+    const revisao = visaoDaRevisao(db, cadastro.ctx);
+    assert.ok(revisao);
+    assert.equal(revisao.podeEnviar, false);
+    for (const documento of revisao.documentos.filter((d) => d.obrigatoriedade === 'OBRIGATORIO')) {
+      assert.equal(documento.faltaAnexar, true);
+    }
+  });
+
+  test('o reenvio no cadastro novo nasce como dossiê do cadastro novo', async () => {
+    const cadastro = abrirCadastro('alfa', '11.222.333/0001-81');
+    const antigo = await enviar(cadastro, 'CARTAO_CNPJ', { nome: 'cartao-antigo.pdf' });
+    await enviar(cadastro, 'CONTRATO_SOCIAL', { nome: 'contrato-antigo.pdf' });
+    fechar(cadastro, 'FX-2026-DDDD44');
+    const novoLead = abrirOutro(cadastro);
+
+    // O caminho que a 3.24 cria: a empresa vê "falta anexar" e anexa de novo.
+    // Antes de 016 o reenvio virava versão 2 do dossiê do cadastro fechado, que
+    // o recorte esconde — arquivo aceito e invisível, exigência travada.
+    const reenvio = await enviar(cadastro, 'CARTAO_CNPJ', {
+      nome: 'cartao-novo.pdf',
+      agora: T1,
+    });
+    await enviar(cadastro, 'CONTRATO_SOCIAL', { nome: 'contrato-novo.pdf', agora: T1 });
+    assert.notEqual(reenvio.documentoId, antigo.documentoId, 'reenvio virou versão do dossiê velho');
+
+    const linha = db.one<{ lead_id: string | null }>(
+      'SELECT lead_id FROM documentos WHERE id = ?',
+      [reenvio.documentoId],
+    );
+    assert.equal(linha?.lead_id, novoLead);
+
+    const visao = visaoDosDocumentos(db, cadastro.ctx);
+    const cartao = grupo(visao.grupos, 'CARTAO_CNPJ');
+    assert.equal(cartao.dossies.length, 1, 'o cadastro novo deveria ver só o próprio dossiê');
+    assert.equal(cartao.dossies[0]!.id, reenvio.documentoId);
+    assert.equal(cartao.dossies[0]!.atual?.numero, 1, 'o dossiê novo começa na versão 1');
+    assert.equal(cartao.pendente, false, 'a exigência continuou ausente depois do reenvio');
+
+    const lead = cadastroAberto(db, cadastro.ctx);
+    assert.ok(lead);
+    assert.equal(
+      pendenciasDoEnvio(db, cadastro.ctx, lead).some((p) => p.chave === 'documentos'),
+      false,
+      'o envio continuou travado mesmo com o documento anexado',
+    );
+  });
+
+  test('o dossiê do cadastro fechado fica intacto depois do reenvio', async () => {
+    const cadastro = abrirCadastro('alfa', '11.222.333/0001-81');
+    const antigo = await enviar(cadastro, 'CARTAO_CNPJ', { nome: 'cartao-antigo.pdf' });
+    fechar(cadastro, 'FX-2026-EEEE55');
+    abrirOutro(cadastro);
+    await enviar(cadastro, 'CARTAO_CNPJ', { nome: 'cartao-novo.pdf', agora: T1 });
+
+    // Histórico do cadastro fechado não se move nem se remenda: as versões, as
+    // decisões e o motivo de recusa seguem presos ao cadastro que os gerou.
+    const versoes = versoesDoDocumento(db, cadastro.ctx, antigo.documentoId);
+    assert.equal(versoes.length, 1);
+    assert.equal(versoes[0]!.numero, 1);
+    assert.equal(versoes[0]!.atual, 1, 'a versão do dossiê antigo foi rebaixada');
+    const linha = db.one<{ lead_id: string | null }>(
+      'SELECT lead_id FROM documentos WHERE id = ?',
+      [antigo.documentoId],
+    );
+    assert.equal(linha?.lead_id, cadastro.leadId, 'o dossiê antigo mudou de cadastro');
+  });
+
+  test('o dossiê sem cadastro é adotado pelo cadastro novo, não duplicado', async () => {
+    // Cenário A da revisão: a empresa anexa com a aba aberta enquanto a equipe
+    // decide o cadastro, o envio cai sem lead, e depois um cadastro novo abre.
+    const cadastro = abrirCadastro('alfa', '11.222.333/0001-81');
+    fechar(cadastro, 'FX-2026-FFFF66');
+    const orfao = await enviar(cadastro, 'CARTAO_CNPJ', { nome: 'cartao-sem-cadastro.pdf' });
+    const novoLead = abrirOutro(cadastro);
+
+    const reenvio = await enviar(cadastro, 'CARTAO_CNPJ', { nome: 'cartao-novo.pdf', agora: T1 });
+    assert.equal(reenvio.documentoId, orfao.documentoId, 'nasceu um segundo dossiê do mesmo tipo');
+    assert.equal(reenvio.numero, 2);
+
+    const cartao = grupo(visaoDosDocumentos(db, cadastro.ctx).grupos, 'CARTAO_CNPJ');
+    assert.equal(cartao.dossies.length, 1, 'dois dossiês do mesmo tipo na mesma tela');
+
+    // A adoção estampa o cadastro: sem isso, a decisão da equipe sobre o dossiê
+    // não reflete em lead nenhum e a tela avisa uma recusa que não limpa.
+    const linha = db.one<{ lead_id: string | null }>(
+      'SELECT lead_id FROM documentos WHERE id = ?',
+      [orfao.documentoId],
+    );
+    assert.equal(linha?.lead_id, novoLead);
+  });
+
+  test('a recusa do dossiê sem cadastro é limpa pelo reenvio no cadastro novo', async () => {
+    // Cenário C da revisão: o aviso "documento aguardando você" que nenhum
+    // reenvio limpava, porque o reenvio ia para outro dossiê.
+    const cadastro = abrirCadastro('alfa', '11.222.333/0001-81');
+    fechar(cadastro, 'FX-2026-HHHH88');
+    const orfao = await enviar(cadastro, 'CARTAO_CNPJ', { nome: 'cartao-sem-cadastro.pdf' });
+    db.run(
+      `UPDATE documento_versoes
+          SET decisao = 'RECUSADO', decidido_em = ?, motivo = 'Cópia sem a última página.'
+        WHERE documento_id = ?`,
+      [T1.toISOString(), orfao.documentoId],
+    );
+    abrirOutro(cadastro);
+    assert.equal(visaoDosDocumentos(db, cadastro.ctx).exigindoAcao, 1);
+
+    await enviar(cadastro, 'CARTAO_CNPJ', { nome: 'cartao-corrigido.pdf', agora: T1 });
+
+    const visao = visaoDosDocumentos(db, cadastro.ctx);
+    assert.equal(visao.exigindoAcao, 0, 'o aviso de recusa sobreviveu ao reenvio');
+    assert.equal(grupo(visao.grupos, 'CARTAO_CNPJ').status, 'PENDENTE');
+  });
+
+  test('sem cadastro aberto, o reenvio continua o dossiê que a tela mostra', async () => {
+    // Cenário B: cadastro ganho, nenhum aberto, e a empresa envia versão nova.
+    const cadastro = abrirCadastro('alfa', '11.222.333/0001-81');
+    const primeiro = await enviar(cadastro, 'CARTAO_CNPJ', { nome: 'cartao-1.pdf' });
+    db.run(
+      `UPDATE leads SET status = 'GANHO', status_em = ?, enviado_em = ?, protocolo = 'FX-2026-GGGG77'
+        WHERE id = ?`,
+      [T1.toISOString(), T1.toISOString(), cadastro.leadId],
+    );
+    assert.equal(cadastroAberto(db, cadastro.ctx), null);
+
+    const reenvio = await enviar(cadastro, 'CARTAO_CNPJ', { nome: 'cartao-2.pdf', agora: T1 });
+    assert.equal(reenvio.documentoId, primeiro.documentoId, 'nasceu dossiê irmão sem cadastro');
+    assert.equal(reenvio.numero, 2);
+    const cartao = grupo(visaoDosDocumentos(db, cadastro.ctx).grupos, 'CARTAO_CNPJ');
+    assert.equal(cartao.dossies.length, 1);
+    assert.equal(cartao.dossies[0]!.versoes.length, 2);
+  });
+
+  test('dossiê enviado sem cadastro aberto continua visível no cadastro seguinte', async () => {
+    const cadastro = abrirCadastro('alfa', '11.222.333/0001-81');
+    fechar(cadastro, 'FX-2026-CCCC33');
+    // Sem cadastro em aberto, o envio grava lead_id nulo: o arquivo é
+    // da empresa, e esconder arquivo entregue seria pior que mostrá-lo no
+    // cadastro seguinte.
+    await enviar(cadastro, 'CARTAO_CNPJ', { nome: 'cartao-sem-cadastro.pdf' });
+    abrirOutro(cadastro);
+
+    const visao = visaoDosDocumentos(db, cadastro.ctx);
+    assert.equal(visao.enviados, 1);
+    assert.equal(grupo(visao.grupos, 'CARTAO_CNPJ').dossies.length, 1);
   });
 });
