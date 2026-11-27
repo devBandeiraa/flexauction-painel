@@ -339,8 +339,6 @@ export function autenticar(
 
   if (!vinculo || vinculo.org_excluida) return falhar('sem_vinculo', usuario.id);
 
-  const mfaExigido = mfaObrigatorioPara(db, usuario.id);
-
   // Senha correta com parâmetros antigos: reescreve agora, que é a única hora
   // em que a senha em texto puro está disponível. O `scrypt` fica **fora** da
   // transação porque é caro (N=2¹⁶) e puro: calculá-lo dentro seguraria o único
@@ -352,7 +350,8 @@ export function autenticar(
   // Seção 8: rehash, sessão, último acesso, tentativa e a trilha que descreve o
   // login entram juntos — sessão aberta sem evento de login não teria autor.
   const aberta = db.transacao<
-    { ok: true; sessao: Sessao; token: string } | { ok: false; motivo: MotivoFalhaLogin }
+    | { ok: true; sessao: Sessao; token: string; mfaExigido: boolean }
+    | { ok: false; motivo: MotivoFalhaLogin }
   >(() => {
     // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): `ativo`, `bloqueado_em` e o
     // vínculo foram lidos lá em cima e decidem **esta** escrita, que é abrir
@@ -380,12 +379,36 @@ export function autenticar(
     );
     if (!vinculoVivo) return { ok: false, motivo: 'sem_vinculo' };
 
+    // O papel também é lido aqui dentro: ele é gravado em
+    // `sessions.mfa_exigido`, e lido antes do `BEGIN` quem fosse promovido a
+    // papel que exige segundo fator no instante do login abria sessão com
+    // `mfaExigido = false` — segundo fator contornado por uma janela
+    // (seção 8). A releitura do vínculo acima confere a existência, não o
+    // papel.
+    const mfaExigido = mfaObrigatorioPara(db, usuario.id);
+
     if (hashNovo) {
-      db.run('UPDATE users SET senha_hash = ?, atualizado_em = ? WHERE id = ?', [
-        hashNovo,
-        agora.toISOString(),
-        usuario.id,
-      ]);
+      // Condicionado ao hash que esta verificação leu (D-212, D-272). Sem a
+      // condição, um login legítimo com parâmetros antigos de scrypt,
+      // concorrente a uma troca de senha, regravava o hash da senha **velha**
+      // por cima da nova: a senha nova parava de funcionar em silêncio, sem
+      // nenhuma linha de trilha dizendo que a coluna voltou atrás.
+      const regravado = db.run(
+        'UPDATE users SET senha_hash = ?, atualizado_em = ? WHERE id = ? AND senha_hash = ?',
+        [hashNovo, agora.toISOString(), usuario.id, usuario.senha_hash],
+      ).alteradas;
+      // Perder esta corrida **não** derruba o login. O rehash é melhoria de
+      // parâmetros, não autenticação: a senha já foi verificada contra o hash
+      // que valia. E `alteradas = 0` não quer dizer "a senha mudou" — quer
+      // dizer "o hash mudou", o que acontece também quando outro login da
+      // **mesma** senha rehashou primeiro (o sal é novo a cada hash), caso
+      // comum na campanha de rehash em massa que o comentário acima descreve.
+      // Recusar aqui gravaria tentativa falha e bloquearia a conta de quem
+      // digitou a senha certa, que é a negação de serviço que o `limite.ts`
+      // proíbe. Quem ganhou a corrida já gravou um hash válido.
+      if (regravado !== 1) {
+        log.warn('login.rehash_corrida_perdida', { userId: usuario.id });
+      }
     }
 
     const criada = criarSessao(
@@ -424,13 +447,13 @@ export function autenticar(
       agora,
     );
 
-    return { ok: true as const, ...criada };
+    return { ok: true as const, ...criada, mfaExigido };
   });
 
   // Quem perdeu a corrida para a equipe não tem sessão: a transação não gravou
   // nada, e a recusa segue o caminho normal de falha, com tentativa e trilha.
   if (!aberta.ok) return falhar(aberta.motivo, usuario.id);
-  const { sessao, token } = aberta;
+  const { sessao, token, mfaExigido } = aberta;
 
   return {
     ok: true,

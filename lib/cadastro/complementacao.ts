@@ -626,29 +626,7 @@ export async function solicitarComplementacao(
     return { ok: false, motivo: 'nota_longa', campo: 'nota' };
   }
 
-  const lead = leadDaEquipe(db, ctx, entrada.leadId, organizacao);
-  if (!lead) return { ok: false, motivo: 'lead_inexistente' };
-  // Antes do envio não há análise: o que falta aparece como pendência do
-  // próprio cadastro (`pendenciasDoEnvio`), não como pedido da equipe.
-  if (!entraNoFunil(lead.status)) return { ok: false, motivo: 'lead_em_rascunho' };
-  if (lead.status === 'GANHO' || lead.status === 'PERDIDO' || lead.status === 'ARQUIVADO') {
-    return { ok: false, motivo: 'lead_encerrado' };
-  }
-
   const referencia = limpar(entrada.referencia);
-  let documento: string | null = null;
-  if (referencia) {
-    const tipo = tipoPorChave(db, referencia);
-    // Tipo desativado é referência desconhecida para efeito de pedido novo: a
-    // Central só lista tipo ativo, então o interessado veria "anexar o
-    // documento X" e não acharia onde anexar. `referenciasDeDocumento` já
-    // oferece só os ativos; esta é a conferência do servidor, que é a que vale
-    // (seção 11: a lista filtra, mas quem decide é o servidor).
-    if (!tipo || tipo.ativo !== 1) {
-      return { ok: false, motivo: 'referencia_desconhecida', campo: 'referencia' };
-    }
-    documento = tipo.nome;
-  }
 
   let prazo: string | null = null;
   const prazoBruto = limpar(entrada.prazoEm);
@@ -666,9 +644,46 @@ export async function solicitarComplementacao(
     entidadeId: entrada.leadId,
   };
 
+  type Criacao =
+    | { criada: false; resultado: ResultadoComplementacao }
+    | { criada: true; pendenciaId: string; leadId: string; documento: string | null };
+
   // A pendência e a trilha que a descreve entram juntas (seção 8): pendência
-  // gravada sem evento ficaria sem autor, data e par de valores.
-  const pendenciaId = db.transacao(() => {
+  // gravada sem evento ficaria sem autor, data e par de valores. O status do
+  // lead e o tipo de documento também são lidos aqui dentro (D-212): lidos
+  // antes do BEGIN, o cadastro que virava GANHO, PERDIDO ou ARQUIVADO na
+  // janela recebia pendência ABERTA que ninguém mais fecharia — o `moverStatus`
+  // abaixo dispensa a transição nesses estados — e o interessado levava um
+  // e-mail pedindo complementação de um cadastro já encerrado.
+  const criacao = db.transacao<Criacao>(() => {
+    const recusa = (resultado: ResultadoComplementacao): Criacao => ({
+      criada: false,
+      resultado,
+    });
+
+    const lead = leadDaEquipe(db, ctx, entrada.leadId, organizacao);
+    if (!lead) return recusa({ ok: false, motivo: 'lead_inexistente' });
+    // Antes do envio não há análise: o que falta aparece como pendência do
+    // próprio cadastro (`pendenciasDoEnvio`), não como pedido da equipe.
+    if (!entraNoFunil(lead.status)) return recusa({ ok: false, motivo: 'lead_em_rascunho' });
+    if (lead.status === 'GANHO' || lead.status === 'PERDIDO' || lead.status === 'ARQUIVADO') {
+      return recusa({ ok: false, motivo: 'lead_encerrado' });
+    }
+
+    let documento: string | null = null;
+    if (referencia) {
+      const tipo = tipoPorChave(db, referencia);
+      // Tipo desativado é referência desconhecida para efeito de pedido novo: a
+      // Central só lista tipo ativo, então o interessado veria "anexar o
+      // documento X" e não acharia onde anexar. `referenciasDeDocumento` já
+      // oferece só os ativos; esta é a conferência do servidor, que é a que vale
+      // (seção 11: a lista filtra, mas quem decide é o servidor).
+      if (!tipo || tipo.ativo !== 1) {
+        return recusa({ ok: false, motivo: 'referencia_desconhecida', campo: 'referencia' });
+      }
+      documento = tipo.nome;
+    }
+
     const id = novoId('pnd');
     repositorio(db, ctx).inserir(
       'lead_pendencias',
@@ -712,18 +727,26 @@ export async function solicitarComplementacao(
       agora,
     );
 
-    return id;
+    return { criada: true, pendenciaId: id, leadId: lead.id, documento };
   });
+
+  if (!criacao.criada) return criacao.resultado;
+  const { pendenciaId, leadId, documento } = criacao;
 
   const statusLead = moverStatus(
     db,
     ctx,
-    lead.id,
+    leadId,
     STATUS_COM_PENDENCIA,
     organizacao,
     base,
     agora,
   );
+
+  // A ficha do aviso é relida depois do COMMIT: o e-mail cita o cadastro
+  // como ele ficou gravado, não como estava antes da transação.
+  const lead = leadDaEquipe(db, ctx, leadId, organizacao);
+  if (!lead) return { ok: false, motivo: 'lead_inexistente' };
 
   const avisoEnviado = await avisarDoPedido(db, lead, pendenciaId, {
     rotuloTipo: rotuloTipoPendencia(entrada.tipo),

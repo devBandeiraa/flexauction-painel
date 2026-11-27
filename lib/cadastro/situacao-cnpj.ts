@@ -137,17 +137,38 @@ export async function atualizarSituacaoCadastral(
   // Escrita e trilha são atômicas (seção 8): a situação anterior só sobrevive
   // no evento, e falha entre as duas deixaria a mudança sem autor, data e par
   // de valores. A consulta externa já aconteceu, bem antes daqui.
-  db.transacao(() => {
-    repo.atualizar(
-      'leads',
-      entrada.leadId,
-      {
-        situacao_cadastral: consulta.situacao,
-        situacao_consultada_em: consultadoEm,
-        atualizado_em: iso,
-      },
-      entrada.organizationId,
-    );
+  //
+  // O UPDATE é condicionado ao estado lido antes da consulta de rede (D-212,
+  // D-272), e a janela aqui é a maior do sistema: entre a leitura e a escrita
+  // há um `await` de rede. Sem a condição, duas consultas simultâneas — ou uma
+  // reconsulta manual durante a automática — gravavam a resposta mais velha
+  // por cima da mais nova, desaprendendo um `ATIVA` recente, e a trilha saía
+  // com um `antes` que já não era o valor substituído.
+  const gravou = db.transacao(() => {
+    const alteradas = db.run(
+      `UPDATE leads
+          SET situacao_cadastral = ?, situacao_consultada_em = ?, atualizado_em = ?
+        WHERE id = ? AND organization_id = ?
+          AND situacao_cadastral IS ? AND situacao_consultada_em IS ?`,
+      [
+        consulta.situacao,
+        consultadoEm,
+        iso,
+        entrada.leadId,
+        entrada.organizationId,
+        atual.situacao_cadastral,
+        atual.situacao_consultada_em,
+      ],
+    ).alteradas;
+    // Perdeu a corrida: nada escrito, nada auditado. Quem ganhou gravou uma
+    // consulta tão recente quanto esta, e a próxima rodada reconsulta.
+    if (alteradas !== 1) {
+      log.warn('cadastro.situacao_cadastral.corrida_perdida', {
+        leadId: entrada.leadId,
+        situacao: consulta.situacao,
+      });
+      return false;
+    }
 
     registrarAlteracao(
       db,
@@ -174,7 +195,8 @@ export async function atualizarSituacaoCadastral(
       },
       agora,
     );
+    return true;
   });
 
-  return { gravou: true, consulta };
+  return { gravou, consulta };
 }

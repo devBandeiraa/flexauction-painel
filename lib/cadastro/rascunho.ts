@@ -343,22 +343,25 @@ export function salvarRascunho(
   const iso = agora.toISOString();
   const orgId = orgIdObrigatorio(ctx);
 
-  const editavel = cadastroEditavel(db, ctx, contexto, agora);
-  if (!editavel.ok) return editavel;
-
   const { limpos, excedeu } = normalizar(entrada.campos);
   if (excedeu) return { ok: false, motivo: 'rascunho_grande' };
-
-  const existente = lerRascunho(db, ctx, editavel.leadId);
-  const dados = { ...(existente?.dados ?? {}) };
   const vazio = Object.keys(limpos).length === 0;
-  if (vazio) delete dados[entrada.etapa];
-  else dados[entrada.etapa] = limpos;
 
-  // Gravação e trilha na mesma transação (seção 8). A recusa por tamanho sai
-  // antes de qualquer escrita, então devolvê-la daqui não deixa nada pela
-  // metade — e, não sendo erro, não dispara rollback.
+  // Leitura e gravação na mesma transação (D-212, D-272). O `dados` gravado é o
+  // blob inteiro, montado por cima do que estava no banco: lendo antes do
+  // `BEGIN`, duas etapas salvas ao mesmo tempo partiam do mesmo blob e a
+  // segunda apagava a etapa da primeira — sem autor, sem par de valores, e a
+  // pessoa reencontrava o formulário em branco. A recusa por tamanho sai antes
+  // de qualquer escrita e, não sendo erro, não dispara rollback.
   const gravacao = db.transacao(() => {
+    const editavel = cadastroEditavel(db, ctx, contexto, agora);
+    if (!editavel.ok) return editavel;
+
+    const existente = lerRascunho(db, ctx, editavel.leadId);
+    const dados = { ...(existente?.dados ?? {}) };
+    if (vazio) delete dados[entrada.etapa];
+    else dados[entrada.etapa] = limpos;
+
     const feita = gravar(db, ctx, editavel.leadId, existente, { dados, etapaAtual: entrada.etapa }, iso);
     if (!feita.ok) return feita;
 
@@ -396,29 +399,35 @@ export function salvarRascunho(
  * linha exigiria abrir um caminho de exclusão na camada de isolamento para
  * ganhar nada — sem `dados`, não resta dado pessoal nenhum ali.
  */
+type ResultadoDescarte =
+  | { ok: true; descartou: boolean }
+  | { ok: false; motivo: MotivoRecusaRascunho };
+
 export function descartarRascunho(
   db: Banco,
   ctx: Contexto,
   alvo: { etapa?: EtapaRascunho },
   contexto: ContextoRascunho,
-): { ok: true; descartou: boolean } | { ok: false; motivo: MotivoRecusaRascunho } {
+): ResultadoDescarte {
   const agora = contexto.agora ?? new Date();
   const iso = agora.toISOString();
   const orgId = orgIdObrigatorio(ctx);
 
-  const lead = cadastroAberto(db, ctx);
-  if (!lead) return { ok: false, motivo: 'sem_cadastro' };
+  // Descarte, leitura e trilha na mesma transação (seção 8, D-212): o que foi
+  // apagado só fica registrado no evento, perder o evento é apagar sem deixar
+  // rastro, e o blob lido antes do `BEGIN` faria o descarte de uma etapa
+  // ressuscitar o conteúdo que outra gravação acabou de apagar.
+  return db.transacao<ResultadoDescarte>(() => {
+    const lead = cadastroAberto(db, ctx);
+    if (!lead) return { ok: false, motivo: 'sem_cadastro' };
 
-  const existente = lerRascunho(db, ctx, lead.id);
-  if (!existente) return { ok: true, descartou: false };
+    const existente = lerRascunho(db, ctx, lead.id);
+    if (!existente) return { ok: true, descartou: false };
 
-  const dados = { ...existente.dados };
-  const tinha = alvo.etapa ? dados[alvo.etapa] !== undefined : Object.keys(dados).length > 0;
-  if (alvo.etapa) delete dados[alvo.etapa];
+    const dados = { ...existente.dados };
+    const tinha = alvo.etapa ? dados[alvo.etapa] !== undefined : Object.keys(dados).length > 0;
+    if (alvo.etapa) delete dados[alvo.etapa];
 
-  // Descarte e trilha na mesma transação (seção 8): o que foi apagado só fica
-  // registrado no evento, e perder o evento é apagar sem deixar rastro.
-  const gravacao = db.transacao(() => {
     const feita = gravar(
       db,
       ctx,
@@ -445,9 +454,6 @@ export function descartarRascunho(
         agora,
       );
     }
-    return feita;
+    return { ok: true, descartou: tinha };
   });
-  if (!gravacao.ok) return gravacao;
-
-  return { ok: true, descartou: tinha };
 }

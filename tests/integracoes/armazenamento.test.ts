@@ -18,6 +18,7 @@ import {
   validarChave,
   chaveValida,
   chaveDaVersao,
+  chaveDaVersaoPorId,
   extensaoDoMime,
   ChaveInvalidaError,
   ArquivoNaoEncontradoError,
@@ -62,6 +63,34 @@ describe('validação da chave', () => {
     });
     assert.equal(chave, 'organizacoes/org_abc123/documentos/doc_xyz789/v2.pdf');
     validarChave(chave);
+  });
+
+  // A chave pelo id da versão existe porque o número da versão só pode ser
+  // lido dentro da transação, e o arquivo vai para o armazenamento antes dela
+  // (D-273). O id nasce no servidor e não depende de leitura nenhuma.
+  test('a chave pelo id da versão é válida e não depende do número', () => {
+    const chave = chaveDaVersaoPorId({
+      organizationId: 'org_abc123',
+      versaoId: 'dvs_xyz789',
+      tipoMime: 'application/pdf',
+    });
+    assert.equal(chave, 'organizacoes/org_abc123/documentos/versoes/dvs_xyz789.pdf');
+    validarChave(chave);
+  });
+
+  test('a chave pelo id recusa id que escaparia do prefixo', () => {
+    for (const ruim of ['../fuga', 'dvs/../..', 'dvs a b']) {
+      assert.throws(
+        () =>
+          chaveDaVersaoPorId({
+            organizationId: 'org_abc123',
+            versaoId: ruim,
+            tipoMime: 'application/pdf',
+          }),
+        ChaveInvalidaError,
+        ruim,
+      );
+    }
   });
 
   test('nada que pareça URL passa', () => {

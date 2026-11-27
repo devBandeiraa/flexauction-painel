@@ -778,37 +778,7 @@ export function criarProposta(
   }
 
   const leadId = limpar(entrada.leadId);
-  if (leadId) {
-    // O gatilho de 013 já recusa cadastro de outra empresa, e o repositório
-    // filtra pela organização conferida. A leitura aqui existe para a tela
-    // receber um motivo, e para a regra de status abaixo ter o que ler.
-    const lead = repositorio(db, ctx).um<{ id: string; status: string }>('leads', leadId, {
-      organizacao,
-      colunas: ['id', 'status'],
-    });
-    if (!lead) return { ok: false, motivo: 'lead_inexistente', campo: 'leadId' };
-    if (!eStatusLead(lead.status)) {
-      throw new Error(`Status de lead desconhecido no banco: ${String(lead.status)}`);
-    }
-    // Proposta para cadastro perdido ou arquivado é erro de quem clicou, e
-    // cadastro em rascunho é formulário que a empresa nem terminou de
-    // preencher. Os demais estados são negociação em algum ponto, e propor é
-    // justamente o que faz o cadastro andar — então nenhum deles bloqueia.
-    if (lead.status === 'RASCUNHO' || lead.status === 'PERDIDO' || lead.status === 'ARQUIVADO') {
-      return { ok: false, motivo: 'lead_nao_negociavel', campo: 'leadId' };
-    }
-  }
-
-  // Responsável é **usuário da Flex, ativo e não excluído**, pela conferência
-  // única de `eUsuarioDaFlex`: qual papel ele tem segue sendo assunto do RBAC,
-  // mas a que lado da plataforma ele pertence não. Conferir só a existência do
-  // id deixava gravar um usuário cliente de **outra** empresa como responsável
-  // (achado 1 da revisão da 3.14, que apontou este ponto e o de
-  // `atualizarProposta` junto com o da conversão).
   const pedido = limpar(entrada.responsavelUserId);
-  if (pedido && !eUsuarioDaFlex(db, pedido)) {
-    return { ok: false, motivo: 'responsavel_invalido', campo: 'responsavelUserId' };
-  }
   const responsavel = pedido ?? contexto.ator.userId ?? null;
 
   const propostaId = novoId('prp');
@@ -818,6 +788,48 @@ export function criarProposta(
     try {
       return db.transacao(() => {
         const repo = repositorio(db, ctx);
+
+        // As duas conferências que decidem a inserção moram DENTRO da
+        // transação, como a doutrina deste módulo manda (LEITURA_DENTRO_DA_
+        // TRANSACAO). Lidas antes do BEGIN, o cadastro que virava PERDIDO ou
+        // ARQUIVADO na janela recebia proposta nova com versão 1 aberta, e o
+        // responsável desativado no mesmo intervalo entrava gravado.
+        if (leadId) {
+          // O gatilho de 013 já recusa cadastro de outra empresa, e o
+          // repositório filtra pela organização conferida. A leitura aqui
+          // existe para a tela receber um motivo, e para a regra de status
+          // abaixo ter o que ler.
+          const lead = repo.um<{ id: string; status: string }>('leads', leadId, {
+            organizacao,
+            colunas: ['id', 'status'],
+          });
+          if (!lead) return { ok: false, motivo: 'lead_inexistente', campo: 'leadId' } as const;
+          if (!eStatusLead(lead.status)) {
+            throw new Error(`Status de lead desconhecido no banco: ${String(lead.status)}`);
+          }
+          // Proposta para cadastro perdido ou arquivado é erro de quem clicou,
+          // e cadastro em rascunho é formulário que a empresa nem terminou de
+          // preencher. Os demais estados são negociação em algum ponto, e
+          // propor é justamente o que faz o cadastro andar — então nenhum
+          // deles bloqueia.
+          if (
+            lead.status === 'RASCUNHO' ||
+            lead.status === 'PERDIDO' ||
+            lead.status === 'ARQUIVADO'
+          ) {
+            return { ok: false, motivo: 'lead_nao_negociavel', campo: 'leadId' } as const;
+          }
+        }
+
+        // Responsável é **usuário da Flex, ativo e não excluído**, pela
+        // conferência única de `eUsuarioDaFlex`: qual papel ele tem segue sendo
+        // assunto do RBAC, mas a que lado da plataforma ele pertence não.
+        // Conferir só a existência do id deixava gravar um usuário cliente de
+        // **outra** empresa como responsável (achado 1 da revisão da 3.14).
+        if (pedido && !eUsuarioDaFlex(db, pedido)) {
+          return { ok: false, motivo: 'responsavel_invalido', campo: 'responsavelUserId' } as const;
+        }
+
         const codigo = proximoCodigo(db, agora.getUTCFullYear());
 
         repo.inserir(

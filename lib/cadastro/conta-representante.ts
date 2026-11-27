@@ -219,73 +219,77 @@ export function criarContaRepresentante(
   const agora = ctx.agora ?? new Date();
   const iso = agora.toISOString();
 
-  const emailEmUso = db.one<{ id: string }>(
-    'SELECT id FROM users WHERE email = ? AND excluido_em IS NULL',
-    [valores.email],
-  );
-  if (emailEmUso) {
-    registrarEvento(
-      db,
-      {
-        ator: { tipo: 'ANONIMO', email: valores.email },
-        origem: ctx.origem,
-        acao: ACAO_CADASTRO.emailEmUso,
-        entidade: 'users',
-        entidadeId: emailEmUso.id,
-        detalhe: { motivo: 'e-mail já cadastrado' },
-      },
-      agora,
+  // Uma transação só, aberta antes das conferências de unicidade (D-212,
+  // D-273). Lidas antes do `BEGIN`, dois cadastros simultâneos com o mesmo
+  // e-mail (ou o mesmo CNPJ) passavam os dois: o índice único impedia a linha
+  // duplicada, mas o perdedor estourava erro cru em vez de devolver a
+  // mensagem que aponta login e recuperação de senha, e a tentativa não
+  // entrava na trilha — justo o registro que a equipe lê. O hash de senha
+  // fica fora da transação, por ser caro e puro.
+  const senhaHash = gerarHashSenha(entrada.senha);
+
+  const recusa = (erros: ErrosConta): ResultadoConta => ({ ok: false, erros });
+
+  return db.transacao<ResultadoConta>(() => {
+    const emailEmUso = db.one<{ id: string }>(
+      'SELECT id FROM users WHERE email = ? AND excluido_em IS NULL',
+      [valores.email],
     );
-    return {
-      ok: false,
-      erros: {
+    if (emailEmUso) {
+      registrarEvento(
+        db,
+        {
+          ator: { tipo: 'ANONIMO', email: valores.email },
+          origem: ctx.origem,
+          acao: ACAO_CADASTRO.emailEmUso,
+          entidade: 'users',
+          entidadeId: emailEmUso.id,
+          detalhe: { motivo: 'e-mail já cadastrado' },
+        },
+        agora,
+      );
+      return recusa({
         email:
           'Não foi possível criar a conta com esse e-mail. Se você já tem conta, entre pela Central; ' +
           'se esqueceu a senha, use "Esqueci minha senha".',
-      },
-    };
-  }
+      });
+    }
 
-  const cnpjEmUso = db.one<{ id: string }>(
-    'SELECT id FROM organizations WHERE cnpj = ? AND excluido_em IS NULL',
-    [valores.cnpj],
-  );
-  if (cnpjEmUso) {
-    registrarEvento(
-      db,
-      {
-        ator: { tipo: 'ANONIMO', email: valores.email },
-        origem: ctx.origem,
-        organizationId: cnpjEmUso.id,
-        acao: ACAO_CADASTRO.cnpjEmUso,
-        entidade: 'organizations',
-        entidadeId: cnpjEmUso.id,
-        detalhe: { motivo: 'CNPJ já cadastrado' },
-      },
-      agora,
+    const cnpjEmUso = db.one<{ id: string }>(
+      'SELECT id FROM organizations WHERE cnpj = ? AND excluido_em IS NULL',
+      [valores.cnpj],
     );
-    return {
-      ok: false,
-      erros: {
+    if (cnpjEmUso) {
+      registrarEvento(
+        db,
+        {
+          ator: { tipo: 'ANONIMO', email: valores.email },
+          origem: ctx.origem,
+          organizationId: cnpjEmUso.id,
+          acao: ACAO_CADASTRO.cnpjEmUso,
+          entidade: 'organizations',
+          entidadeId: cnpjEmUso.id,
+          detalhe: { motivo: 'CNPJ já cadastrado' },
+        },
+        agora,
+      );
+      return recusa({
         cnpj:
           'Esse CNPJ já tem cadastro na FlexAuction. Peça acesso a quem administra a conta da sua ' +
           'empresa, ou fale com a nossa equipe pelo contato do site.',
-      },
-    };
-  }
+      });
+    }
 
-  const userId = novoId('usr');
-  const orgId = novoId('org');
-  const leadId = novoId('led');
-  const consentimentoId = novoId('cns');
-  const senhaHash = gerarHashSenha(entrada.senha);
-  const versao = documentoLegal(DOCUMENTO_DO_CADASTRO).versao;
-  const ator = { tipo: 'USUARIO' as const, userId, email: valores.email, nome: valores.nome };
+    const userId = novoId('usr');
+    const orgId = novoId('org');
+    const leadId = novoId('led');
+    const consentimentoId = novoId('cns');
+    const versao = documentoLegal(DOCUMENTO_DO_CADASTRO).versao;
+    const ator = { tipo: 'USUARIO' as const, userId, email: valores.email, nome: valores.nome };
 
-  // Os três eventos entram na mesma transação das seis escritas (seção 8): a
-  // conta, o lead e o consentimento não podem existir sem o registro de quem os
-  // criou, quando e de onde. O hash de senha fica fora, por ser caro e puro.
-  db.transacao(() => {
+    // Os três eventos entram na mesma transação das seis escritas (seção 8): a
+    // conta, o lead e o consentimento não podem existir sem o registro de quem
+    // os criou, quando e de onde.
     db.run(
       `INSERT INTO organizations (id, razao_social, cnpj, status, status_em, criado_em, atualizado_em)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -398,7 +402,7 @@ export function criarContaRepresentante(
       },
       agora,
     );
-  });
 
-  return { ok: true, userId, organizationId: orgId, leadId, consentimentoId };
+    return { ok: true, userId, organizationId: orgId, leadId, consentimentoId };
+  });
 }

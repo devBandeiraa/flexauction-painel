@@ -515,53 +515,61 @@ export function salvarDadosEmpresa(
   const orgId = orgIdObrigatorio(ctx);
   const repo = repositorio(db, ctx);
 
-  const lead = cadastroAberto(db, ctx);
-  if (!lead) return { ok: false, motivo: 'sem_cadastro' };
+  // Uma transação só, aberta antes da primeira leitura (D-212, D-272). O
+  // status do cadastro e os contatos de agora decidem o que é escrito, e os
+  // dois eram lidos antes do BEGIN: cadastro enviado na janela ainda recebia
+  // edição, duas gravações concorrentes se sobrescreviam com uma trilha cujo
+  // par (anterior, novo) nunca coexistiu, e contato criado por outra sessão
+  // fazia o laço tentar inserir de novo, derrubando o salvamento inteiro no
+  // índice único. Recusa devolvida daqui não é erro: o COMMIT acontece e a
+  // trilha da recusa fica gravada.
+  return db.transacao<ResultadoEmpresa>(() => {
+    const lead = cadastroAberto(db, ctx);
+    if (!lead) return { ok: false, motivo: 'sem_cadastro' };
 
-  if (lead.status !== 'RASCUNHO') {
-    registrarEvento(
-      db,
-      {
-        ator: contexto.ator,
-        origem: contexto.origem,
-        organizationId: orgId,
-        acao: ACAO_EMPRESA.recusado,
-        entidade: 'leads',
-        entidadeId: lead.id,
-        detalhe: { motivo: 'cadastro já enviado', status: lead.status },
-      },
-      agora,
-    );
-    return { ok: false, motivo: 'cadastro_enviado' };
-  }
+    if (lead.status !== 'RASCUNHO') {
+      registrarEvento(
+        db,
+        {
+          ator: contexto.ator,
+          origem: contexto.origem,
+          organizationId: orgId,
+          acao: ACAO_EMPRESA.recusado,
+          entidade: 'leads',
+          entidadeId: lead.id,
+          detalhe: { motivo: 'cadastro já enviado', status: lead.status },
+        },
+        agora,
+      );
+      return { ok: false, motivo: 'cadastro_enviado' };
+    }
 
-  const { erros, valores, contatos } = validarDadosEmpresa(entrada);
-  if (Object.keys(erros).length > 0) return { ok: false, motivo: 'dados_invalidos', erros };
+    const { erros, valores, contatos } = validarDadosEmpresa(entrada);
+    if (Object.keys(erros).length > 0) return { ok: false, motivo: 'dados_invalidos', erros };
 
-  const antes: Record<string, unknown> = {};
-  for (const campo of CAMPOS_EMPRESA) antes[campo] = lead[campo] ?? null;
+    const antes: Record<string, unknown> = {};
+    for (const campo of CAMPOS_EMPRESA) antes[campo] = lead[campo] ?? null;
 
-  const contatosAntes = contatosDoCadastro(db, ctx, lead.id);
-  const tiposEnviados = new Set(contatos.map((c) => c.tipo));
+    const contatosAntes = contatosDoCadastro(db, ctx, lead.id);
+    const tiposEnviados = new Set(contatos.map((c) => c.tipo));
 
-  const depois: Record<string, unknown> = { ...valores };
-  // O número do CPF não vai para a trilha; o fato de ter sido informado ou
-  // retirado, sim. Auditoria não é lugar de reexibir dado pessoal sensível.
-  antes.representante_cpf = antes.representante_cpf ? 'informado' : null;
-  depois.representante_cpf = valores.representante_cpf ? 'informado' : null;
+    const depois: Record<string, unknown> = { ...valores };
+    // O número do CPF não vai para a trilha; o fato de ter sido informado ou
+    // retirado, sim. Auditoria não é lugar de reexibir dado pessoal sensível.
+    antes.representante_cpf = antes.representante_cpf ? 'informado' : null;
+    depois.representante_cpf = valores.representante_cpf ? 'informado' : null;
 
-  const base = {
-    ator: contexto.ator,
-    origem: contexto.origem,
-    organizationId: orgId,
-    acao: ACAO_EMPRESA.salvo,
-    entidade: 'leads',
-    entidadeId: lead.id,
-  };
+    const base = {
+      ator: contexto.ator,
+      origem: contexto.origem,
+      organizationId: orgId,
+      acao: ACAO_EMPRESA.salvo,
+      entidade: 'leads',
+      entidadeId: lead.id,
+    };
 
-  // Escritas e trilha na mesma transação (seção 8): o valor anterior de cada
-  // campo só existe aqui, e falha entre gravar e auditar o perderia de vez.
-  const ids = db.transacao(() => {
+    // Escritas e trilha na mesma transação (seção 8): o valor anterior de cada
+    // campo só existe aqui, e falha entre gravar e auditar o perderia de vez.
     repo.atualizar('leads', lead.id, { ...valores, atualizado_em: iso });
 
     // A organização é o registro do tenant e nasce com a razão social do passo
@@ -609,7 +617,7 @@ export function salvarDadosEmpresa(
       }
     }
 
-    const gravados = registrarAlteracao(
+    registrarAlteracao(
       db,
       { ...base, antes, depois, campos: CAMPOS_EMPRESA },
       agora,
@@ -654,16 +662,12 @@ export function salvarDadosEmpresa(
         agora,
       );
     }
+    const camposAlterados = CAMPOS_EMPRESA.filter(
+      (campo) => String(antes[campo] ?? '') !== String(depois[campo] ?? ''),
+    );
 
-    return gravados;
+    return { ok: true, leadId: lead.id, camposAlterados };
   });
-
-  const camposAlterados = CAMPOS_EMPRESA.filter(
-    (campo) => String(antes[campo] ?? '') !== String(depois[campo] ?? ''),
-  );
-
-  void ids;
-  return { ok: true, leadId: lead.id, camposAlterados };
 }
 
 /**

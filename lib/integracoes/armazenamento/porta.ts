@@ -154,6 +154,35 @@ export function chaveDaVersao(entrada: {
 }
 
 /**
+ * Chave de uma versão de documento pelo id da própria versão.
+ *
+ * Existe porque a chave precisa ser conhecida **antes** da transação que
+ * decide o número da versão: o arquivo vai para o armazenamento primeiro, e o
+ * número só pode ser lido e gravado dentro da transação, senão dois envios
+ * simultâneos calculam o mesmo número (D-212, D-272). O id da versão nasce no
+ * servidor, é único e não depende de leitura nenhuma — então serve de nome.
+ *
+ * Mesma regra de `chaveDaVersao` no resto: só ids opacos e a extensão derivada
+ * do MIME, nunca o nome que o navegador mandou.
+ */
+export function chaveDaVersaoPorId(entrada: {
+  organizationId: string;
+  versaoId: string;
+  tipoMime: string;
+}): string {
+  const { organizationId, versaoId, tipoMime } = entrada;
+  const chave = [
+    'organizacoes',
+    organizationId.toLowerCase(),
+    'documentos',
+    'versoes',
+    `${versaoId.toLowerCase()}.${extensaoDoMime(tipoMime)}`,
+  ].join('/');
+  validarChave(chave);
+  return chave;
+}
+
+/**
  * Monta a chave do documento de uma versão de proposta (tarefa 3.12b).
  *
  * Mora aqui, ao lado de `chaveDaVersao`, porque a regra da chave é da porta: só

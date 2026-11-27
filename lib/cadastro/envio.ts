@@ -440,59 +440,84 @@ export async function enviarCadastro(
   const orgId = orgIdObrigatorio(ctx);
   const repo = repositorio(db, ctx);
 
-  const lead = cadastroAberto(db, ctx);
-  if (!lead) return { ok: false, motivo: 'sem_cadastro' };
-
-  const base = {
-    ator: contexto.ator,
-    origem: contexto.origem,
-    organizationId: orgId,
-    entidade: 'leads',
-    entidadeId: lead.id,
-  };
-
-  if (lead.status !== 'RASCUNHO') {
-    // Enviar duas vezes não gera dois protocolos nem duas análises. O segundo
-    // clique recebe o protocolo que já existe.
-    registrarEvento(
-      db,
-      { ...base, acao: ACAO_ENVIO.recusado, detalhe: { motivo: 'já enviado', status: lead.status } },
-      agora,
-    );
-    return { ok: false, motivo: 'cadastro_enviado', protocolo: lead.protocolo ?? undefined };
-  }
-
-  const pendencias = pendenciasDoEnvio(db, ctx, lead);
-  if (pendencias.length > 0) {
-    registrarEvento(
-      db,
-      {
-        ...base,
-        acao: ACAO_ENVIO.recusado,
-        detalhe: { motivo: 'cadastro incompleto', pendencias: pendencias.map((p) => p.chave) },
-      },
-      agora,
-    );
-    return { ok: false, motivo: 'cadastro_incompleto', pendencias };
-  }
-
-  // A transição é do domínio (D-006), e não um UPDATE solto: é o módulo de
-  // status que sabe de onde para onde o lead pode ir.
-  exigirTransicaoValida(lead.status, 'ENVIADO');
-
   const statusPublico = rotuloPublico('ENVIADO');
 
-  // Status, protocolo e trilha na mesma transação (seção 8): envio gravado sem
-  // evento ficaria sem autor, data e o par de status que o descreve.
-  const protocolo = db.transacao(() => {
+  /**
+   * Veredito da parte transacional. O envio tem efeito externo (e-mail e
+   * WhatsApp ao interessado), e efeito externo não mora dentro da transação:
+   * ela decide e grava, e só depois os avisos saem.
+   */
+  type Veredito =
+    | { enviado: false; resultado: ResultadoEnvioCadastro }
+    | { enviado: true; leadId: string; protocolo: string };
+
+  // Leitura, decisão, gravação e trilha na mesma transação (D-212, D-272). O
+  // status e as pendências eram lidos antes do BEGIN e o UPDATE era
+  // incondicional: dois envios concorrentes geravam dois protocolos, o segundo
+  // sobrescrevia o primeiro, e o interessado ficava com um protocolo de e-mail
+  // que já não existia no cadastro. Agora o UPDATE só vale enquanto o status
+  // ainda for RASCUNHO, e quem perde a corrida não escreve nada.
+  const veredito = db.transacao<Veredito>(() => {
+    const lead = cadastroAberto(db, ctx);
+    if (!lead) return { enviado: false, resultado: { ok: false, motivo: 'sem_cadastro' } };
+
+    const base = {
+      ator: contexto.ator,
+      origem: contexto.origem,
+      organizationId: orgId,
+      entidade: 'leads',
+      entidadeId: lead.id,
+    };
+
+    // Enviar duas vezes não gera dois protocolos nem duas análises. O segundo
+    // clique recebe o protocolo que já existe.
+    const jaEnviado = (status: string, protocolo: string | null): Veredito => {
+      registrarEvento(
+        db,
+        { ...base, acao: ACAO_ENVIO.recusado, detalhe: { motivo: 'já enviado', status } },
+        agora,
+      );
+      return {
+        enviado: false,
+        resultado: { ok: false, motivo: 'cadastro_enviado', protocolo: protocolo ?? undefined },
+      };
+    };
+
+    if (lead.status !== 'RASCUNHO') return jaEnviado(lead.status, lead.protocolo ?? null);
+
+    const pendencias = pendenciasDoEnvio(db, ctx, lead);
+    if (pendencias.length > 0) {
+      registrarEvento(
+        db,
+        {
+          ...base,
+          acao: ACAO_ENVIO.recusado,
+          detalhe: { motivo: 'cadastro incompleto', pendencias: pendencias.map((p) => p.chave) },
+        },
+        agora,
+      );
+      return { enviado: false, resultado: { ok: false, motivo: 'cadastro_incompleto', pendencias } };
+    }
+
+    // A transição é do domínio (D-006), e não um UPDATE solto: é o módulo de
+    // status que sabe de onde para onde o lead pode ir.
+    exigirTransicaoValida(lead.status, 'ENVIADO');
+
     const gerado = gerarProtocolo(agora, (candidato) => protocoloEmUso(db, candidato));
-    repo.atualizar('leads', lead.id, {
-      status: 'ENVIADO',
-      status_em: iso,
-      enviado_em: iso,
-      protocolo: gerado,
-      atualizado_em: iso,
-    });
+    const alteradas = db.run(
+      `UPDATE leads
+          SET status = 'ENVIADO', status_em = ?, enviado_em = ?, protocolo = ?, atualizado_em = ?
+        WHERE id = ? AND organization_id = ? AND status = 'RASCUNHO'`,
+      [iso, iso, gerado, iso, lead.id, repo.organizacaoDe()],
+    ).alteradas;
+    if (alteradas !== 1) {
+      // Rede de segurança, não caminho esperado: com `BEGIN` deferido, a
+      // escrita que perde a corrida levanta `database is locked` antes de
+      // devolver zero (é o conflito do WAL que sustenta D-212). Se chegar aqui,
+      // nada foi escrito — e o protocolo de quem ganhou não pode ser lido deste
+      // snapshot, então a tela recebe a recusa sem número e recarrega.
+      return jaEnviado('ENVIADO', null);
+    }
 
     registrarEvento(
       db,
@@ -506,8 +531,11 @@ export async function enviarCadastro(
       },
       agora,
     );
-    return gerado;
+    return { enviado: true, leadId: lead.id, protocolo: gerado };
   });
+
+  if (!veredito.enviado) return veredito.resultado;
+  const { leadId, protocolo } = veredito;
 
   // O rascunho morre com o envio. Ele existe para quem ainda está
   // preenchendo; depois do envio guardaria dado pessoal (endereço, contatos,
@@ -518,15 +546,18 @@ export async function enviarCadastro(
   // descarte pendente vira linha de log em vez de erro na tela.
   const descarte = descartarRascunho(db, ctx, {}, { ator: contexto.ator, origem: contexto.origem, agora });
   if (!descarte.ok) {
-    log.error('cadastro.rascunho.nao_descartado', { leadId: lead.id, protocolo, motivo: descarte.motivo });
+    log.error('cadastro.rascunho.nao_descartado', { leadId, protocolo, motivo: descarte.motivo });
   }
 
-  const representante = representanteDoLead(db, lead);
-  if (representante) {
-    await avisar(representante, lead, protocolo, statusPublico);
+  // A ficha do aviso é a que acabou de ser gravada, relida depois do COMMIT:
+  // o e-mail cita a razão social que está no cadastro enviado.
+  const enviado = repo.um<LeadDoCadastro>('leads', leadId);
+  const representante = enviado ? representanteDoLead(db, enviado) : null;
+  if (enviado && representante) {
+    await avisar(representante, enviado, protocolo, statusPublico);
   } else {
-    log.warn('cadastro.aviso.sem_representante', { leadId: lead.id, protocolo });
+    log.warn('cadastro.aviso.sem_representante', { leadId, protocolo });
   }
 
-  return { ok: true, leadId: lead.id, protocolo, status: 'ENVIADO', statusPublico };
+  return { ok: true, leadId, protocolo, status: 'ENVIADO', statusPublico };
 }

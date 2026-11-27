@@ -34,7 +34,7 @@ import { registrarEvento, type Ator, type Origem } from '../auditoria.ts';
 import { pode } from '../auth/rbac.ts';
 import {
   portaArmazenamento,
-  chaveDaVersao,
+  chaveDaVersaoPorId,
   type PortaArmazenamento,
 } from '../integracoes/armazenamento/index.ts';
 import { portaAntivirus, type PortaAntivirus } from '../integracoes/antivirus/index.ts';
@@ -373,47 +373,12 @@ export async function enviarDocumento(
 
   const repo = repositorio(db, ctx);
 
-  // Lead aberto, quando houver: é o que liga o documento ao cadastro em
-  // análise. Documento de empresa já cliente fica sem lead. Lido **antes** do
-  // dossiê, porque é ele que diz qual dossiê o reenvio continua.
-  const leadAberto = repo.lista<{ id: string }>('leads', {
-    colunas: ['id'],
-    onde: "excluido_em IS NULL AND status NOT IN ('GANHO', 'PERDIDO', 'ARQUIVADO')",
-    ordem: { coluna: 'criado_em', direcao: 'desc' },
-    limite: 1,
-  });
-  const leadId = leadAberto[0]?.id ?? null;
-  const existente = dossieExistente(db, ctx, tipo.id, titulo, leadId);
-
-  const documentoId = existente?.id ?? novoId('doc');
-  // Dossiê sem cadastro encontrado por quem tem cadastro aberto: é adoção.
-  const adotado = existente !== null && existente.lead_id === null && leadId !== null;
-  // Duas leituras diferentes de propósito: o maior número já usado define o
-  // próximo (número não se reaproveita, nem depois de exclusão lógica), e a
-  // versão marcada como atual é a que precisa ser rebaixada.
-  const maiorNumero = existente
-    ? (repo.lista<VersaoDocumento>('documento_versoes', {
-        colunas: ['numero'],
-        onde: 'documento_id = ?',
-        parametros: [documentoId],
-        ordem: { coluna: 'numero', direcao: 'desc' },
-        limite: 1,
-      })[0]?.numero ?? 0)
-    : 0;
-  const anterior = existente
-    ? repo.lista<VersaoDocumento>('documento_versoes', {
-        colunas: ['id', 'numero'],
-        onde: 'documento_id = ? AND atual = 1',
-        parametros: [documentoId],
-        limite: 1,
-      })[0]
-    : undefined;
-  const numero = maiorNumero + 1;
-
-  const chave = chaveDaVersao({
+  // A chave do arquivo sai do id da versão, não do número dela: o número
+  // depende de uma leitura, e essa leitura mora dentro da transação (abaixo).
+  const versaoId = novoId('dvs');
+  const chave = chaveDaVersaoPorId({
     organizationId: orgId,
-    documentoId,
-    numero,
+    versaoId,
     tipoMime: aceito.tipoMime,
   });
 
@@ -424,8 +389,50 @@ export async function enviarDocumento(
     tipoMime: aceito.tipoMime,
   });
 
-  const versaoId = novoId('dvs');
-  db.transacao(() => {
+  // Tudo o que decide a escrita é lido DENTRO da transação (D-212, D-272).
+  // Antes, as quatro leituras ficavam antes do BEGIN e ainda tinham um `await`
+  // de rede no meio: dois envios do mesmo dossiê calculavam o mesmo `numero` e
+  // batiam no índice único, e o perdedor rebaixava uma versão que já não era a
+  // atual e inseria uma segunda `atual = 1` — derrubando a transação depois de
+  // o arquivo já ter ido para o armazenamento.
+  const gravacao = db.transacao(() => {
+    // Lead aberto, quando houver: é o que liga o documento ao cadastro em
+    // análise. Documento de empresa já cliente fica sem lead. Lido **antes** do
+    // dossiê, porque é ele que diz qual dossiê o reenvio continua.
+    const leadAberto = repo.lista<{ id: string }>('leads', {
+      colunas: ['id'],
+      onde: "excluido_em IS NULL AND status NOT IN ('GANHO', 'PERDIDO', 'ARQUIVADO')",
+      ordem: { coluna: 'criado_em', direcao: 'desc' },
+      limite: 1,
+    });
+    const leadId = leadAberto[0]?.id ?? null;
+    const existente = dossieExistente(db, ctx, tipo.id, titulo, leadId);
+
+    const documentoId = existente?.id ?? novoId('doc');
+    // Dossiê sem cadastro encontrado por quem tem cadastro aberto: é adoção.
+    const adotado = existente !== null && existente.lead_id === null && leadId !== null;
+    // Duas leituras diferentes de propósito: o maior número já usado define o
+    // próximo (número não se reaproveita, nem depois de exclusão lógica), e a
+    // versão marcada como atual é a que precisa ser rebaixada.
+    const maiorNumero = existente
+      ? (repo.lista<VersaoDocumento>('documento_versoes', {
+          colunas: ['numero'],
+          onde: 'documento_id = ?',
+          parametros: [documentoId],
+          ordem: { coluna: 'numero', direcao: 'desc' },
+          limite: 1,
+        })[0]?.numero ?? 0)
+      : 0;
+    const anterior = existente
+      ? repo.lista<VersaoDocumento>('documento_versoes', {
+          colunas: ['id', 'numero'],
+          onde: 'documento_id = ? AND atual = 1',
+          parametros: [documentoId],
+          limite: 1,
+        })[0]
+      : undefined;
+    const numero = maiorNumero + 1;
+
     if (!existente) {
       repo.inserir('documentos', {
         id: documentoId,
@@ -506,13 +513,15 @@ export async function enviarDocumento(
       },
       agora,
     );
+
+    return { documentoId, numero };
   });
 
   return {
     ok: true,
-    documentoId,
+    documentoId: gravacao.documentoId,
     versaoId,
-    numero,
+    numero: gravacao.numero,
     status: statusDoDocumento({ decisao: null }),
   };
 }

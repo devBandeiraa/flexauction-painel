@@ -443,66 +443,73 @@ export function salvarQuestionario(
   const orgId = orgIdObrigatorio(ctx);
   const repo = repositorio(db, ctx);
 
-  const lead = cadastroAberto(db, ctx);
-  if (!lead) return { ok: false, motivo: 'sem_cadastro' };
+  // Uma transação só, aberta antes da primeira leitura (D-212, D-272). O que
+  // decide a escrita aqui é o status do cadastro e o conjunto de respostas
+  // atuais, e os dois eram lidos antes do `BEGIN`: duas gravações concorrentes
+  // liam o mesmo "antes", regravavam por cima e a trilha saía com um par de
+  // valores que nunca existiu — ou com evento nenhum, quando o "antes" lido já
+  // era o valor novo. Recusa devolvida daqui não é erro, então o `COMMIT`
+  // acontece e a trilha da recusa fica gravada.
+  return db.transacao<ResultadoQuestionario>(() => {
+    const lead = cadastroAberto(db, ctx);
+    if (!lead) return { ok: false, motivo: 'sem_cadastro' };
 
-  if (lead.status !== 'RASCUNHO') {
-    registrarEvento(
-      db,
-      {
-        ator: contexto.ator,
-        origem: contexto.origem,
-        organizationId: orgId,
-        acao: ACAO_QUESTIONARIO.recusado,
-        entidade: 'leads',
-        entidadeId: lead.id,
-        detalhe: { motivo: 'cadastro já enviado', status: lead.status },
-      },
-      agora,
+    if (lead.status !== 'RASCUNHO') {
+      registrarEvento(
+        db,
+        {
+          ator: contexto.ator,
+          origem: contexto.origem,
+          organizationId: orgId,
+          acao: ACAO_QUESTIONARIO.recusado,
+          entidade: 'leads',
+          entidadeId: lead.id,
+          detalhe: { motivo: 'cadastro já enviado', status: lead.status },
+        },
+        agora,
+      );
+      return { ok: false, motivo: 'cadastro_enviado' };
+    }
+
+    const { erros, valores, desconhecidas } = validarQuestionario(entrada);
+    if (Object.keys(erros).length > 0) return { ok: false, motivo: 'dados_invalidos', erros };
+
+    if (desconhecidas.length > 0) {
+      registrarEvento(
+        db,
+        {
+          ator: contexto.ator,
+          origem: contexto.origem,
+          organizationId: orgId,
+          acao: ACAO_QUESTIONARIO.recusado,
+          entidade: 'lead_respostas_questionario',
+          entidadeId: lead.id,
+          detalhe: { motivo: 'pergunta fora do catálogo', perguntas: desconhecidas },
+        },
+        agora,
+      );
+    }
+
+    const antes = respostasDoCadastro(db, ctx, lead.id);
+    // Ordem do catálogo, e não a ordem em que a requisição chegou: a trilha fica
+    // na mesma sequência da tela.
+    const alteradas = PERGUNTAS.filter(
+      (pergunta) =>
+        valores[pergunta.chave] !== undefined &&
+        !mesmaResposta(antes[pergunta.chave], valores[pergunta.chave] as ValorResposta),
     );
-    return { ok: false, motivo: 'cadastro_enviado' };
-  }
 
-  const { erros, valores, desconhecidas } = validarQuestionario(entrada);
-  if (Object.keys(erros).length > 0) return { ok: false, motivo: 'dados_invalidos', erros };
-
-  if (desconhecidas.length > 0) {
-    registrarEvento(
-      db,
-      {
-        ator: contexto.ator,
-        origem: contexto.origem,
-        organizationId: orgId,
-        acao: ACAO_QUESTIONARIO.recusado,
-        entidade: 'lead_respostas_questionario',
-        entidadeId: lead.id,
-        detalhe: { motivo: 'pergunta fora do catálogo', perguntas: desconhecidas },
-      },
-      agora,
+    // O id da linha nova nasce antes do `INSERT`, como `upload.ts` já faz com a
+    // versão do documento. Sem isso a trilha da primeira resposta de cada
+    // pergunta ia com `entidadeId: null` — e um evento que não aponta para a
+    // linha que criou obriga quem audita a adivinhar qual é (dívida da fase 2,
+    // D-091).
+    const idNovo = new Map<string, string>(
+      alteradas
+        .filter((pergunta) => !antes[pergunta.chave])
+        .map((pergunta) => [pergunta.chave, novoId('qst')]),
     );
-  }
 
-  const antes = respostasDoCadastro(db, ctx, lead.id);
-  // Ordem do catálogo, e não a ordem em que a requisição chegou: a trilha fica
-  // na mesma sequência da tela.
-  const alteradas = PERGUNTAS.filter(
-    (pergunta) =>
-      valores[pergunta.chave] !== undefined &&
-      !mesmaResposta(antes[pergunta.chave], valores[pergunta.chave] as ValorResposta),
-  );
-
-  // O id da linha nova nasce **antes** da transação, como `upload.ts` já faz
-  // com a versão do documento. Sem isso a trilha da primeira resposta de cada
-  // pergunta ia com `entidadeId: null` — e um evento que não aponta para a
-  // linha que criou obriga quem audita a adivinhar qual é (dívida da fase 2,
-  // D-091).
-  const idNovo = new Map<string, string>(
-    alteradas
-      .filter((pergunta) => !antes[pergunta.chave])
-      .map((pergunta) => [pergunta.chave, novoId('qst')]),
-  );
-
-  db.transacao(() => {
     for (const pergunta of alteradas) {
       const valor = valores[pergunta.chave] as ValorResposta;
       const existente = antes[pergunta.chave];
@@ -545,13 +552,13 @@ export function salvarQuestionario(
         agora,
       );
     }
-  });
 
-  const depois = respostasDoCadastro(db, ctx, lead.id);
-  return {
-    ok: true,
-    leadId: lead.id,
-    perguntasAlteradas: alteradas.map((p) => p.chave),
-    completo: questionarioCompleto(depois),
-  };
+    const depois = respostasDoCadastro(db, ctx, lead.id);
+    return {
+      ok: true,
+      leadId: lead.id,
+      perguntasAlteradas: alteradas.map((p) => p.chave),
+      completo: questionarioCompleto(depois),
+    };
+  });
 }

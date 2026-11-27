@@ -292,36 +292,40 @@ export function promoverLeadACliente(
   if (!cliente) return { ok: false, motivo: 'cliente_inexistente' };
   if (cliente.cliente_desde) return { ok: false, motivo: 'ja_promovido' };
 
-  const lead = repositorio(db, ctx).um<LeadParaFicha>('leads', entrada.leadId, {
-    organizacao,
-    colunas: ['id', 'organization_id', 'status', ...CAMPOS_COPIADOS],
-  });
-  if (!lead) return { ok: false, motivo: 'lead_inexistente' };
-  if (!eStatusLead(lead.status)) {
-    throw new Error(`Status de lead desconhecido no banco: ${String(lead.status)}`);
-  }
-  // Só cadastro ganho vira cliente. Qualificado, em proposta ou em negociação
-  // ainda é interessado — e perdido ou arquivado nunca mais será.
-  if (lead.status !== 'GANHO') return { ok: false, motivo: 'lead_nao_ganho' };
-
-  const contatos = db.query<{
-    id: string;
-    tipo: string;
-    nome: string;
-    email: string | null;
-    telefone: string | null;
-    cargo: string | null;
-    observacao: string | null;
-  }>(
-    `SELECT id, tipo, nome, email, telefone, cargo, observacao
-       FROM lead_contatos
-      WHERE organization_id = ? AND lead_id = ? AND excluido_em IS NULL
-      ORDER BY criado_em`,
-    [organizacao, lead.id],
-  );
-
   return db.transacao(() => {
     const repo = repositorio(db, ctx);
+
+    // O lead e os contatos também são relidos DENTRO (D-212). Lidos antes do
+    // BEGIN, um cadastro que saía de GANHO na janela (voltava a negociação,
+    // era arquivado ou excluído) ainda virava cliente, e um contato excluído
+    // nesse intervalo era ressuscitado na ficha do cliente.
+    const lead = repo.um<LeadParaFicha>('leads', entrada.leadId, {
+      organizacao,
+      colunas: ['id', 'organization_id', 'status', ...CAMPOS_COPIADOS],
+    });
+    if (!lead) return { ok: false, motivo: 'lead_inexistente' } as const;
+    if (!eStatusLead(lead.status)) {
+      throw new Error(`Status de lead desconhecido no banco: ${String(lead.status)}`);
+    }
+    // Só cadastro ganho vira cliente. Qualificado, em proposta ou em negociação
+    // ainda é interessado — e perdido ou arquivado nunca mais será.
+    if (lead.status !== 'GANHO') return { ok: false, motivo: 'lead_nao_ganho' } as const;
+
+    const contatos = db.query<{
+      id: string;
+      tipo: string;
+      nome: string;
+      email: string | null;
+      telefone: string | null;
+      cargo: string | null;
+      observacao: string | null;
+    }>(
+      `SELECT id, tipo, nome, email, telefone, cargo, observacao
+         FROM lead_contatos
+        WHERE organization_id = ? AND lead_id = ? AND excluido_em IS NULL
+        ORDER BY criado_em`,
+      [organizacao, lead.id],
+    );
 
     // A ficha de agora, relida DENTRO da transação. Fora dela, a leitura é de
     // antes e duas promoções simultâneas (dois processos, ou um script
@@ -480,28 +484,34 @@ export function mudarStatusCliente(
     return { ok: false, motivo: 'nota_longa', campo: 'notaInterna' };
   }
 
-  const cliente = clienteDaEquipe(db, ctx, organizacao);
-  if (!cliente) return { ok: false, motivo: 'cliente_inexistente' };
-
-  const de = cliente.status;
-  // Pedir o estado que já vale não é erro nem mudança: é tela recarregada ou
-  // dois cliques. Nada é gravado, e o histórico não ganha ruído.
-  if (de === entrada.para) return { ok: true, alterou: false };
-
-  if (!transicaoClientePermitida(de, entrada.para)) {
-    return { ok: false, motivo: 'transicao_invalida', campo: 'status' };
-  }
-  if (exigeMotivoDeStatus(entrada.para) && !motivo) {
-    return { ok: false, motivo: 'motivo_obrigatorio', campo: 'motivo' };
-  }
-  // Empresa que nunca foi promovida não tem ficha de cliente, e sem ficha não
-  // há implantação nem encerramento de nada.
-  if (de === 'PROSPECT' && !cliente.cliente_desde) {
-    return { ok: false, motivo: 'cliente_nao_promovido' };
-  }
-
-  db.transacao(() => {
+  // O estado atual é lido DENTRO da transação e o UPDATE é condicionado a ele
+  // (D-212, D-264, D-272). Lido antes do BEGIN, duas mudanças concorrentes
+  // passavam as duas pela validação de transição: ATIVO→SUSPENSO e
+  // ATIVO→ENCERRADO gravavam dois históricos dizendo ambos `de = ATIVO`, duas
+  // linhas de trilha com um par de valores que nunca existiu, e o status final
+  // era de quem escreveu por último.
+  return db.transacao<ResultadoCliente>(() => {
     const repo = repositorio(db, ctx);
+
+    const cliente = clienteDaEquipe(db, ctx, organizacao);
+    if (!cliente) return { ok: false, motivo: 'cliente_inexistente' };
+
+    const de = cliente.status;
+    // Pedir o estado que já vale não é erro nem mudança: é tela recarregada ou
+    // dois cliques. Nada é gravado, e o histórico não ganha ruído.
+    if (de === entrada.para) return { ok: true, alterou: false };
+
+    if (!transicaoClientePermitida(de, entrada.para)) {
+      return { ok: false, motivo: 'transicao_invalida', campo: 'status' };
+    }
+    if (exigeMotivoDeStatus(entrada.para) && !motivo) {
+      return { ok: false, motivo: 'motivo_obrigatorio', campo: 'motivo' };
+    }
+    // Empresa que nunca foi promovida não tem ficha de cliente, e sem ficha não
+    // há implantação nem encerramento de nada.
+    if (de === 'PROSPECT' && !cliente.cliente_desde) {
+      return { ok: false, motivo: 'cliente_nao_promovido' };
+    }
 
     const auditoriaId = registrarEvento(
       db,
@@ -538,13 +548,24 @@ export function mudarStatusCliente(
       organizacao,
     );
 
-    repo.atualizar(
-      'organizations',
-      organizacao,
-      { status: entrada.para, status_em: iso, atualizado_em: iso },
-      organizacao,
-    );
-  });
+    // Condicionado ao estado que acabou de ser lido: corrida perdida não
+    // escreve nada, e derrubar a transação desfaz o histórico e a trilha que
+    // descreviam uma transição que não aconteceu (mesmo critério de D-264).
+    // Entre conexões, o conflito de escrita do WAL costuma levantar antes de
+    // chegar a zero: este ramo é a rede de segurança, não o caminho comum.
+    const alteradas = db.run(
+      `UPDATE organizations
+          SET status = ?, status_em = ?, atualizado_em = ?
+        WHERE id = ? AND status = ?`,
+      [entrada.para, iso, iso, organizacao, de],
+    ).alteradas;
+    if (alteradas !== 1) {
+      throw new Error(
+        `O status do cliente ${organizacao} mudou entre a leitura e a escrita: ` +
+          'a transição foi desfeita.',
+      );
+    }
 
-  return { ok: true, alterou: true };
+    return { ok: true, alterou: true };
+  });
 }

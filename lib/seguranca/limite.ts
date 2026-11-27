@@ -151,6 +151,16 @@ function recusa(
   return { ok: false, dimensao, limite, liberaEm };
 }
 
+/** Recusa levada para fora da transação: lançar é o que desfaz a gravação. */
+class RecusaDoLimite extends Error {
+  veredito: ResultadoLimite;
+
+  constructor(veredito: ResultadoLimite) {
+    super('limite excedido');
+    this.veredito = veredito;
+  }
+}
+
 /**
  * Consome uma tentativa. Devolve `ok: false` com a dimensão estourada e a hora
  * em que a janela libera; nesse caso nada é gravado.
@@ -158,6 +168,15 @@ function recusa(
  * Chame **antes** de executar a operação. Cada chamada gasta uma tentativa, e é
  * isso que se quer: tentativa malsucedida precisa custar igual à bem-sucedida,
  * senão o limite só atrasa quem erra a senha uma vez.
+ *
+ * **Grava primeiro, conta depois, tudo numa transação** (D-212, D-272). Contar
+ * antes do `BEGIN` furava o teto: N pedidos paralelos liam a mesma contagem
+ * abaixo do limite e cada um gravava a sua tentativa, então vinte tentativas de
+ * senha passavam onde o teto era cinco. Com o `INSERT` abrindo a transação, a
+ * gravação pega o lock de escrita e serializa as conexões, e a contagem abaixo
+ * já enxerga toda tentativa concorrente — inclusive a própria. Estourou:
+ * `ROLLBACK`, e a tentativa recusada não fica gravada (terceira regra do
+ * módulo).
  */
 export function consumirLimite(
   db: Banco,
@@ -185,35 +204,47 @@ export function consumirLimite(
     log.warn('limite.sem_origem_nem_identidade', { acao: entrada.acao });
   }
 
-  const ip = temIp ? eventosNaJanela(db, entrada.acao, 'IP', chaveIp, desde) : null;
-  if (ip && ip.total >= limite.porIp) {
-    return recusa(entrada, 'IP', limite.porIp, ip.maisAntigo, limite.janelaSegundos, agora);
+  try {
+    return db.transacao(() => {
+      if (temIp) registrar(db, entrada.acao, 'IP', chaveIp, agora);
+      if (temIdentidade) registrar(db, entrada.acao, 'IDENTIDADE', chaveIdentidade, agora);
+
+      // As contagens já incluem a tentativa gravada acima, então o teto é `>` e
+      // não `>=`: total de 6 com teto 5 é a sexta tentativa, que recusa e é
+      // desfeita pelo `ROLLBACK`.
+      const ip = temIp ? eventosNaJanela(db, entrada.acao, 'IP', chaveIp, desde) : null;
+      if (ip && ip.total > limite.porIp) {
+        throw new RecusaDoLimite(
+          recusa(entrada, 'IP', limite.porIp, ip.maisAntigo, limite.janelaSegundos, agora),
+        );
+      }
+
+      const identidade = temIdentidade
+        ? eventosNaJanela(db, entrada.acao, 'IDENTIDADE', chaveIdentidade, desde)
+        : null;
+      if (identidade && identidade.total > limite.porIdentidade) {
+        throw new RecusaDoLimite(
+          recusa(
+            entrada,
+            'IDENTIDADE',
+            limite.porIdentidade,
+            identidade.maisAntigo,
+            limite.janelaSegundos,
+            agora,
+          ),
+        );
+      }
+
+      return {
+        ok: true,
+        restanteIp: ip ? limite.porIp - ip.total : limite.porIp,
+        restanteIdentidade: identidade ? limite.porIdentidade - identidade.total : null,
+      };
+    });
+  } catch (erro) {
+    if (erro instanceof RecusaDoLimite) return erro.veredito;
+    throw erro;
   }
-
-  const identidade = temIdentidade
-    ? eventosNaJanela(db, entrada.acao, 'IDENTIDADE', chaveIdentidade, desde)
-    : null;
-  if (identidade && identidade.total >= limite.porIdentidade) {
-    return recusa(
-      entrada,
-      'IDENTIDADE',
-      limite.porIdentidade,
-      identidade.maisAntigo,
-      limite.janelaSegundos,
-      agora,
-    );
-  }
-
-  db.transacao(() => {
-    if (temIp) registrar(db, entrada.acao, 'IP', chaveIp, agora);
-    if (temIdentidade) registrar(db, entrada.acao, 'IDENTIDADE', chaveIdentidade, agora);
-  });
-
-  return {
-    ok: true,
-    restanteIp: ip ? limite.porIp - ip.total - 1 : limite.porIp,
-    restanteIdentidade: identidade ? limite.porIdentidade - identidade.total - 1 : null,
-  };
 }
 
 /** Quanto falta para estourar, sem gastar tentativa. Serve à tela e ao teste. */
