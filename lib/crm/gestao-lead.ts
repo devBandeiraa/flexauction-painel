@@ -201,13 +201,19 @@ export function classificarLead(
     return { ok: false, motivo: 'classificacao_invalida', campo: 'classificacao' };
   }
 
-  const lead = leadDaEquipe(db, ctx, entrada.leadId, organizacao);
-  if (!lead) return { ok: false, motivo: 'lead_inexistente' };
+  // `LEITURA_DENTRO_DA_TRANSACAO` (a regra está escrita em
+  // `lib/propostas/montagem.ts`): a leitura que decide o `antes` da trilha mora
+  // na mesma transação da escrita. Fora dela, duas classificações concorrentes
+  // se sobrescreviam e o `valor_anterior` gravado não era o valor substituído —
+  // e, quando a leitura velha coincidia com o valor pedido, a função devolvia
+  // `alterou: false` e descartava a mudança sem trilha nenhuma (D-212).
+  return db.transacao<ResultadoCrm>(() => {
+    const lead = leadDaEquipe(db, ctx, entrada.leadId, organizacao);
+    if (!lead) return { ok: false, motivo: 'lead_inexistente' };
 
-  const anterior = eClassificacaoLead(lead.classificacao) ? lead.classificacao : null;
-  if (anterior === nova) return { ok: true, alterou: false };
+    const anterior = eClassificacaoLead(lead.classificacao) ? lead.classificacao : null;
+    if (anterior === nova) return { ok: true, alterou: false };
 
-  db.transacao(() => {
     repositorio(db, ctx).atualizar(
       'leads',
       lead.id,
@@ -228,9 +234,9 @@ export function classificarLead(
       },
       agora,
     );
-  });
 
-  return { ok: true, alterou: true };
+    return { ok: true, alterou: true };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -271,40 +277,62 @@ export function atribuirResponsavel(
     return { ok: false, motivo: 'motivo_longo', campo: 'motivo' };
   }
 
-  const lead = leadDaEquipe(db, ctx, entrada.leadId, organizacao);
-  if (!lead) return { ok: false, motivo: 'lead_inexistente' };
+  // `LEITURA_DENTRO_DA_TRANSACAO`: a atribuição aberta decide o `antes` da
+  // trilha **e** qual linha encerrar. Lida fora da transação, duas atribuições
+  // concorrentes gravavam "liberado, de Rita para ninguém" enquanto o cadastro
+  // já era do Paulo; no sentido inverso, estouravam o índice único parcial de
+  // `009_crm.sql` com um 500 cru em vez da recusa prevista (D-212).
+  return db.transacao<ResultadoCrm>(() => {
+    const lead = leadDaEquipe(db, ctx, entrada.leadId, organizacao);
+    if (!lead) return { ok: false, motivo: 'lead_inexistente' };
 
-  let candidato: CandidatoResponsavel | null = null;
-  if (entrada.responsavelUserId) {
-    candidato =
-      db.one<CandidatoResponsavel>(
-        'SELECT id, nome, escopo, ativo FROM users WHERE id = ? AND excluido_em IS NULL',
-        [entrada.responsavelUserId],
-      ) ?? null;
-    if (!candidato || candidato.ativo !== 1) {
-      return { ok: false, motivo: 'responsavel_inexistente', campo: 'responsavel' };
+    let candidato: CandidatoResponsavel | null = null;
+    if (entrada.responsavelUserId) {
+      candidato =
+        db.one<CandidatoResponsavel>(
+          'SELECT id, nome, escopo, ativo FROM users WHERE id = ? AND excluido_em IS NULL',
+          [entrada.responsavelUserId],
+        ) ?? null;
+      if (!candidato || candidato.ativo !== 1) {
+        return { ok: false, motivo: 'responsavel_inexistente', campo: 'responsavel' };
+      }
+      if (candidato.escopo !== 'FLEX' || !podeReceberLead(db, candidato.id)) {
+        return { ok: false, motivo: 'responsavel_sem_permissao', campo: 'responsavel' };
+      }
     }
-    if (candidato.escopo !== 'FLEX' || !podeReceberLead(db, candidato.id)) {
-      return { ok: false, motivo: 'responsavel_sem_permissao', campo: 'responsavel' };
-    }
-  }
 
-  const aberta = atribuicaoAberta(db, ctx, lead.id, organizacao);
-  const anteriorId = aberta?.responsavel_user_id ?? null;
-  const anteriorNome = aberta?.responsavel_nome ?? null;
-  if (anteriorId === (candidato?.id ?? null)) return { ok: true, alterou: false };
+    const aberta = atribuicaoAberta(db, ctx, lead.id, organizacao);
+    const anteriorId = aberta?.responsavel_user_id ?? null;
+    const anteriorNome = aberta?.responsavel_nome ?? null;
+    if (anteriorId === (candidato?.id ?? null)) return { ok: true, alterou: false };
 
-  db.transacao(() => {
     // Fechar antes de abrir, na mesma transação: o índice único parcial de
     // `009_crm.sql` recusaria a segunda linha aberta, e é essa recusa que
     // prova que o histórico não pode ter dois donos ao mesmo tempo.
     if (aberta) {
-      db.run(
+      // `AND encerrada_em IS NULL` e a organização no `WHERE`, com a
+      // conferência de `alteradas`: se a linha mudou entre a leitura e a
+      // escrita, o estado lido não é mais o que se está substituindo e a
+      // trilha mentiria.
+      //
+      // Levanta, e não devolve recusa: é corrida perdida, não entrada
+      // inválida, e aí a transação inteira cai com a trilha dentro. Mesmo
+      // critério de `exigirUmaLinha` em `lib/propostas/montagem.ts`. Numa só
+      // conexão isto é inalcançável, porque a releitura acima acontece na
+      // mesma transação; entre processos, o WAL costuma recusar antes com
+      // `database is locked`, e esta é a rede por baixo dela.
+      const { alteradas } = db.run(
         `UPDATE lead_atribuicoes
             SET encerrada_em = ?, encerrada_por_user_id = ?, atualizado_em = ?
-          WHERE id = ?`,
-        [iso, contexto.ator.userId ?? null, iso, aberta.id],
+          WHERE id = ? AND encerrada_em IS NULL AND organization_id = ?`,
+        [iso, contexto.ator.userId ?? null, iso, aberta.id, organizacao],
       );
+      if (alteradas !== 1) {
+        throw new Error(
+          `Encerramento da atribuição ${aberta.id} não alcançou a linha: ela foi ` +
+            'encerrada entre a leitura e a escrita. Releia e refaça.',
+        );
+      }
     }
     if (candidato) {
       repositorio(db, ctx).inserir(
@@ -345,9 +373,9 @@ export function atribuirResponsavel(
       },
       agora,
     );
-  });
 
-  return { ok: true, alterou: true };
+    return { ok: true, alterou: true };
+  });
 }
 
 /** Tem `lead.atribuir` por algum papel de escopo Flex ainda vigente. */
@@ -490,32 +518,36 @@ export function registrarOrigem(
     if (valor && valor.length > limite) return { ok: false, motivo: 'campo_longo', campo: nome };
   }
 
-  const lead = leadDaEquipe(db, ctx, entrada.leadId, organizacao);
-  if (!lead) return { ok: false, motivo: 'lead_inexistente' };
+  // `LEITURA_DENTRO_DA_TRANSACAO`: a origem atual decide o `antes` de cada
+  // campo da trilha e se a escrita é `INSERT` ou `UPDATE`. Fora da transação,
+  // duas requisições concorrentes inseriam duas origens para o mesmo cadastro,
+  // e a trilha de uma delas descrevia um estado que nunca existiu (D-212).
+  return db.transacao<ResultadoCrm>(() => {
+    const lead = leadDaEquipe(db, ctx, entrada.leadId, organizacao);
+    if (!lead) return { ok: false, motivo: 'lead_inexistente' };
 
-  const atual = origemDoLead(db, ctx, lead.id, organizacao);
-  const valores: Record<string, string | null> = { canal: entrada.canal };
-  for (const [nome, valor] of campos) valores[nome] = valor;
-  const depois: Record<string, unknown> = { ...valores };
+    const atual = origemDoLead(db, ctx, lead.id, organizacao);
+    const valores: Record<string, string | null> = { canal: entrada.canal };
+    for (const [nome, valor] of campos) valores[nome] = valor;
+    const depois: Record<string, unknown> = { ...valores };
 
-  const antes: Record<string, unknown> = atual
-    ? {
-        canal: atual.canal,
-        campanha: atual.campanha,
-        indicado_por: atual.indicado_por,
-        observacao: atual.observacao,
-        utm_source: atual.utm_source,
-        utm_medium: atual.utm_medium,
-        utm_campaign: atual.utm_campaign,
-        utm_term: atual.utm_term,
-        utm_content: atual.utm_content,
-      }
-    : Object.fromEntries(Object.keys(depois).map((k) => [k, null]));
+    const antes: Record<string, unknown> = atual
+      ? {
+          canal: atual.canal,
+          campanha: atual.campanha,
+          indicado_por: atual.indicado_por,
+          observacao: atual.observacao,
+          utm_source: atual.utm_source,
+          utm_medium: atual.utm_medium,
+          utm_campaign: atual.utm_campaign,
+          utm_term: atual.utm_term,
+          utm_content: atual.utm_content,
+        }
+      : Object.fromEntries(Object.keys(depois).map((k) => [k, null]));
 
-  const mudou = Object.keys(depois).some((k) => (antes[k] ?? null) !== (depois[k] ?? null));
-  if (atual && !mudou) return { ok: true, alterou: false };
+    const mudou = Object.keys(depois).some((k) => (antes[k] ?? null) !== (depois[k] ?? null));
+    if (atual && !mudou) return { ok: true, alterou: false };
 
-  db.transacao(() => {
     if (atual) {
       repositorio(db, ctx).atualizar(
         'lead_origens',
@@ -555,9 +587,9 @@ export function registrarOrigem(
       },
       agora,
     );
-  });
 
-  return { ok: true, alterou: true };
+    return { ok: true, alterou: true };
+  });
 }
 
 /**

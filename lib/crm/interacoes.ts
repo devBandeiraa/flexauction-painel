@@ -355,20 +355,24 @@ export function atualizarStatusTarefa(
     return { ok: false, motivo: 'status_invalido', campo: 'status' };
   }
 
-  const linha = repositorio(db, ctx).um<InteracaoBruta>('lead_interacoes', entrada.interacaoId, {
-    organizacao,
-    colunas: ['id', 'lead_id', 'tipo', 'assunto', 'tarefa_status', 'concluida_em'],
-  });
-  if (!linha) return { ok: false, motivo: 'interacao_inexistente' };
-  if (linha.tipo !== 'TAREFA') return { ok: false, motivo: 'nao_e_tarefa' };
+  // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): o `tarefa_status` lido é o
+  // `valor_anterior` da trilha. Fora da transação, cancelar uma tarefa que
+  // outra requisição acabou de concluir gravava "de ABERTA para CANCELADA"
+  // sobre uma tarefa que estava CONCLUIDA.
+  return db.transacao<ResultadoInteracao>(() => {
+    const linha = repositorio(db, ctx).um<InteracaoBruta>('lead_interacoes', entrada.interacaoId, {
+      organizacao,
+      colunas: ['id', 'lead_id', 'tipo', 'assunto', 'tarefa_status', 'concluida_em'],
+    });
+    if (!linha) return { ok: false, motivo: 'interacao_inexistente' };
+    if (linha.tipo !== 'TAREFA') return { ok: false, motivo: 'nao_e_tarefa' };
 
-  const anterior = eStatusTarefa(linha.tarefa_status) ? linha.tarefa_status : null;
-  if (anterior === entrada.status) {
-    return { ok: true, interacaoId: linha.id, alterou: false };
-  }
+    const anterior = eStatusTarefa(linha.tarefa_status) ? linha.tarefa_status : null;
+    if (anterior === entrada.status) {
+      return { ok: true, interacaoId: linha.id, alterou: false };
+    }
 
-  const concluidaEm = entrada.status === 'CONCLUIDA' ? iso : null;
-  db.transacao(() => {
+    const concluidaEm = entrada.status === 'CONCLUIDA' ? iso : null;
     repositorio(db, ctx).atualizar(
       'lead_interacoes',
       linha.id,
@@ -390,9 +394,9 @@ export function atualizarStatusTarefa(
       },
       agora,
     );
-  });
 
-  return { ok: true, interacaoId: linha.id, alterou: true };
+    return { ok: true, interacaoId: linha.id, alterou: true };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -428,13 +432,17 @@ export function excluirInteracao(
   if (!motivo) return { ok: false, motivo: 'campo_longo', campo: 'motivo' };
   if (motivo.length > LIMITE_MOTIVO) return { ok: false, motivo: 'campo_longo', campo: 'motivo' };
 
-  const linha = repositorio(db, ctx).um<InteracaoBruta>('lead_interacoes', entrada.interacaoId, {
-    organizacao,
-    colunas: ['id', 'lead_id', 'tipo', 'assunto', 'tarefa_status', 'concluida_em'],
-  });
-  if (!linha) return { ok: false, motivo: 'interacao_inexistente' };
+  // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): a linha lida descreve o
+  // estado que a trilha da exclusão registra. Fora da transação, duas
+  // exclusões concorrentes gravavam dois eventos, e o segundo descrevia um
+  // estado que já não existia.
+  return db.transacao<ResultadoInteracao>(() => {
+    const linha = repositorio(db, ctx).um<InteracaoBruta>('lead_interacoes', entrada.interacaoId, {
+      organizacao,
+      colunas: ['id', 'lead_id', 'tipo', 'assunto', 'tarefa_status', 'concluida_em'],
+    });
+    if (!linha) return { ok: false, motivo: 'interacao_inexistente' };
 
-  db.transacao(() => {
     repositorio(db, ctx).atualizar(
       'lead_interacoes',
       linha.id,
@@ -457,9 +465,9 @@ export function excluirInteracao(
       },
       agora,
     );
-  });
 
-  return { ok: true, interacaoId: linha.id, alterou: true };
+    return { ok: true, interacaoId: linha.id, alterou: true };
+  });
 }
 
 // ---------------------------------------------------------------------------

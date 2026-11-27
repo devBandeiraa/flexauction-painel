@@ -268,80 +268,84 @@ export function moverEtapa(
     return { ok: false, motivo: 'fora_do_funil', campo: 'status' };
   }
 
-  const lead = leadDaEquipe(db, ctx, entrada.leadId, organizacao);
-  if (!lead) return { ok: false, motivo: 'lead_inexistente' };
+  // `LEITURA_DENTRO_DA_TRANSACAO`: o lead lido decide a transição permitida, o
+  // `antes` da trilha e o `status_em`. Fora da transação, duas mudanças de
+  // etapa concorrentes gravavam um `valor_anterior` que não era o valor
+  // substituído, e a etapa passava a contradizer a trilha (D-212).
+  return db.transacao<ResultadoFunil>(() => {
+    const lead = leadDaEquipe(db, ctx, entrada.leadId, organizacao);
+    if (!lead) return { ok: false, motivo: 'lead_inexistente' };
 
-  if (!entraNoFunil(lead.status)) {
-    return { ok: false, motivo: 'fora_do_funil', campo: 'status' };
-  }
+    if (!entraNoFunil(lead.status)) {
+      return { ok: false, motivo: 'fora_do_funil', campo: 'status' };
+    }
 
-  if (!transicaoPermitida(lead.status, entrada.para)) {
-    return {
-      ok: false,
-      motivo: 'transicao_invalida',
-      campo: 'status',
-      de: lead.status,
-      permitidos: transicoesValidas(lead.status),
+    if (!transicaoPermitida(lead.status, entrada.para)) {
+      return {
+        ok: false,
+        motivo: 'transicao_invalida',
+        campo: 'status',
+        de: lead.status,
+        permitidos: transicoesValidas(lead.status),
+      };
+    }
+
+    const previsao = aferirPrevisao(entrada.previsaoFechamentoEm, agora);
+    if (!previsao.ok) {
+      return { ok: false, motivo: previsao.motivo, campo: 'previsaoFechamentoEm' };
+    }
+
+    // O motivo de perda é exigido pelo status de destino, não pelo de origem:
+    // continuar em `PERDIDO` (reenvio do mesmo formulário) também passa por aqui,
+    // e o gatilho de `009_crm.sql` recusaria o UPDATE que apagasse o motivo.
+    let motivoId: string | null = lead.motivo_perda_id;
+    let motivoDetalhe: string | null = lead.motivo_perda_detalhe;
+
+    if (exigeMotivoDePerda(entrada.para)) {
+      const escolhido = (entrada.motivoPerdaId ?? '').trim();
+      if (escolhido === '') {
+        return { ok: false, motivo: 'motivo_perda_ausente', campo: 'motivoPerda' };
+      }
+      const catalogo = motivoDePerda(db, escolhido);
+      if (!catalogo || !catalogo.ativo) {
+        return { ok: false, motivo: 'motivo_perda_invalido', campo: 'motivoPerda' };
+      }
+
+      const detalhe = (entrada.motivoPerdaDetalhe ?? '').trim();
+      if (catalogo.exigeDetalhe && detalhe === '') {
+        return { ok: false, motivo: 'motivo_perda_detalhe_ausente', campo: 'motivoPerdaDetalhe' };
+      }
+      if (detalhe.length > LIMITE_MOTIVO) {
+        return { ok: false, motivo: 'motivo_perda_detalhe_longo', campo: 'motivoPerdaDetalhe' };
+      }
+
+      motivoId = catalogo.id;
+      motivoDetalhe = detalhe === '' ? null : detalhe;
+    } else {
+      motivoId = null;
+      motivoDetalhe = null;
+    }
+
+    const antes: Record<string, unknown> = {
+      status: lead.status,
+      previsao_fechamento_em: lead.previsao_fechamento_em,
+      motivo_perda_id: lead.motivo_perda_id,
+      motivo_perda_detalhe: lead.motivo_perda_detalhe,
     };
-  }
+    const depois: Record<string, unknown> = {
+      status: entrada.para,
+      // Previsão omitida na entrada fica como está: mover de etapa não é revisar
+      // a previsão, e apagá-la por omissão perderia dado sem ninguém pedir.
+      previsao_fechamento_em:
+        entrada.previsaoFechamentoEm === undefined ? lead.previsao_fechamento_em : previsao.valor,
+      motivo_perda_id: motivoId,
+      motivo_perda_detalhe: motivoDetalhe,
+    };
 
-  const previsao = aferirPrevisao(entrada.previsaoFechamentoEm, agora);
-  if (!previsao.ok) {
-    return { ok: false, motivo: previsao.motivo, campo: 'previsaoFechamentoEm' };
-  }
+    const mudou = Object.keys(depois).some((k) => (antes[k] ?? null) !== (depois[k] ?? null));
+    if (!mudou) return { ok: true, alterou: false, status: lead.status };
 
-  // O motivo de perda é exigido pelo status de destino, não pelo de origem:
-  // continuar em `PERDIDO` (reenvio do mesmo formulário) também passa por aqui,
-  // e o gatilho de `009_crm.sql` recusaria o UPDATE que apagasse o motivo.
-  let motivoId: string | null = lead.motivo_perda_id;
-  let motivoDetalhe: string | null = lead.motivo_perda_detalhe;
-
-  if (exigeMotivoDePerda(entrada.para)) {
-    const escolhido = (entrada.motivoPerdaId ?? '').trim();
-    if (escolhido === '') {
-      return { ok: false, motivo: 'motivo_perda_ausente', campo: 'motivoPerda' };
-    }
-    const catalogo = motivoDePerda(db, escolhido);
-    if (!catalogo || !catalogo.ativo) {
-      return { ok: false, motivo: 'motivo_perda_invalido', campo: 'motivoPerda' };
-    }
-
-    const detalhe = (entrada.motivoPerdaDetalhe ?? '').trim();
-    if (catalogo.exigeDetalhe && detalhe === '') {
-      return { ok: false, motivo: 'motivo_perda_detalhe_ausente', campo: 'motivoPerdaDetalhe' };
-    }
-    if (detalhe.length > LIMITE_MOTIVO) {
-      return { ok: false, motivo: 'motivo_perda_detalhe_longo', campo: 'motivoPerdaDetalhe' };
-    }
-
-    motivoId = catalogo.id;
-    motivoDetalhe = detalhe === '' ? null : detalhe;
-  } else {
-    motivoId = null;
-    motivoDetalhe = null;
-  }
-
-  const antes: Record<string, unknown> = {
-    status: lead.status,
-    previsao_fechamento_em: lead.previsao_fechamento_em,
-    motivo_perda_id: lead.motivo_perda_id,
-    motivo_perda_detalhe: lead.motivo_perda_detalhe,
-  };
-  const depois: Record<string, unknown> = {
-    status: entrada.para,
-    // Previsão omitida na entrada fica como está: mover de etapa não é revisar
-    // a previsão, e apagá-la por omissão perderia dado sem ninguém pedir.
-    previsao_fechamento_em:
-      entrada.previsaoFechamentoEm === undefined ? lead.previsao_fechamento_em : previsao.valor,
-    motivo_perda_id: motivoId,
-    motivo_perda_detalhe: motivoDetalhe,
-  };
-
-  const mudou = Object.keys(depois).some((k) => (antes[k] ?? null) !== (depois[k] ?? null));
-  if (!mudou) return { ok: true, alterou: false, status: lead.status };
-
-  const mudouDeStatus = entrada.para !== lead.status;
-  db.transacao(() => {
+    const mudouDeStatus = entrada.para !== lead.status;
     repositorio(db, ctx).atualizar(
       'leads',
       lead.id,
@@ -389,9 +393,9 @@ export function moverEtapa(
       },
       agora,
     );
-  });
 
-  return { ok: true, alterou: true, status: entrada.para };
+    return { ok: true, alterou: true, status: entrada.para };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -427,15 +431,17 @@ export function definirPrevisaoFechamento(
     return { ok: false, motivo: previsao.motivo, campo: 'previsaoFechamentoEm' };
   }
 
-  const lead = leadDaEquipe(db, ctx, entrada.leadId, organizacao);
-  if (!lead) return { ok: false, motivo: 'lead_inexistente' };
+  // `LEITURA_DENTRO_DA_TRANSACAO`: a previsão lida decide o `antes` da trilha,
+  // e precisa ser a mesma linha que o UPDATE substitui (D-212).
+  return db.transacao<ResultadoFunil>(() => {
+    const lead = leadDaEquipe(db, ctx, entrada.leadId, organizacao);
+    if (!lead) return { ok: false, motivo: 'lead_inexistente' };
 
-  if ((lead.previsao_fechamento_em ?? null) === previsao.valor) {
-    return { ok: true, alterou: false, status: lead.status };
-  }
+    if ((lead.previsao_fechamento_em ?? null) === previsao.valor) {
+      return { ok: true, alterou: false, status: lead.status };
+    }
 
-  const iso = agora.toISOString();
-  db.transacao(() => {
+    const iso = agora.toISOString();
     repositorio(db, ctx).atualizar(
       'leads',
       lead.id,
@@ -458,9 +464,9 @@ export function definirPrevisaoFechamento(
       },
       agora,
     );
-  });
 
-  return { ok: true, alterou: true, status: lead.status };
+    return { ok: true, alterou: true, status: lead.status };
+  });
 }
 
 // ---------------------------------------------------------------------------

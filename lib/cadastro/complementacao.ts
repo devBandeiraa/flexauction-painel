@@ -366,28 +366,39 @@ function moverStatus(
   base: Trilha,
   agora: Date,
 ): StatusLead {
-  const atual = statusDoLead(db, ctx, leadId, organizacao);
-  if (atual === destino) return atual;
+  // `LEITURA_DENTRO_DA_TRANSACAO`: o status lido decide a transição e o
+  // `valor_anterior` da trilha, e precisa ser o mesmo que o UPDATE substitui
+  // (D-212, D-264).
+  //
+  // Esta transação é sempre de primeiro nível, e **não** um SAVEPOINT dentro
+  // da transação de quem chama: os três chamadores comitam a própria antes de
+  // chegar aqui. Então mover o status do lead não é atômico com a pendência
+  // que o motivou — falha entre as duas deixa o lead em
+  // `AGUARDANDO_DOCUMENTOS` sem pendência viva. Era assim antes desta correção
+  // e continua sendo; o que a transação garante é a atomicidade entre o
+  // `UPDATE` do status e a trilha que o descreve, que é o que D-256 exige.
+  return db.transacao<StatusLead>(() => {
+    const atual = statusDoLead(db, ctx, leadId, organizacao);
+    if (atual === destino) return atual;
 
-  if (!transicaoPermitida(atual, destino)) {
-    registrarEvento(
-      db,
-      {
-        ...base,
-        acao: ACAO_COMPLEMENTACAO.statusLead,
-        entidade: 'leads',
-        entidadeId: leadId,
-        detalhe: { dispensada: true, de: atual, para: destino },
-      },
-      agora,
-    );
-    return atual;
-  }
+    if (!transicaoPermitida(atual, destino)) {
+      registrarEvento(
+        db,
+        {
+          ...base,
+          acao: ACAO_COMPLEMENTACAO.statusLead,
+          entidade: 'leads',
+          entidadeId: leadId,
+          detalhe: { dispensada: true, de: atual, para: destino },
+        },
+        agora,
+      );
+      return atual;
+    }
 
-  const iso = agora.toISOString();
-  // Mudança de status e trilha na mesma transação: alteração sem autor, data e
-  // par de valores viola a seção 8, e é o que uma falha entre as duas deixava.
-  db.transacao(() => {
+    const iso = agora.toISOString();
+    // Mudança de status e trilha na mesma transação: alteração sem autor, data e
+    // par de valores viola a seção 8, e é o que uma falha entre as duas deixava.
     repositorio(db, ctx).atualizar(
       'leads',
       leadId,
@@ -408,8 +419,8 @@ function moverStatus(
       },
       agora,
     );
+    return destino;
   });
-  return destino;
 }
 
 // ---------------------------------------------------------------------------
