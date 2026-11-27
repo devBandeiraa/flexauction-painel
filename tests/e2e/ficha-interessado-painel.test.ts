@@ -41,6 +41,7 @@ const { NOME_COOKIE } = await import('../../lib/auth/cookie.ts');
 const { criarSessao } = await import('../../lib/auth/sessao.ts');
 const { rotacionarCsrfParaSessao } = await import('../../lib/auth/servidor.ts');
 const { CAMPO } = await import('../../lib/crm/estados.ts');
+const { contextoDaSessao } = await import('../../lib/tenant/contexto.ts');
 const { atribuicaoAberta, origemDoLead } = await import('../../lib/crm/gestao-lead.ts');
 const acoes = await import('../../app/admin/interessados/acoes.ts');
 
@@ -50,6 +51,20 @@ const COFRE = 'flex_csrf_painel';
 const AGORA = new Date('2026-11-26T10:00:00.000Z').toISOString();
 
 type Operador = { cookies: Record<string, string>; userId: string; sessaoId: string };
+
+/**
+ * Contexto de leitura de um operador, para chamar as leituras como a página faz.
+ *
+ * `atribuicaoAberta` e `origemDoLead` passaram a exigir sessão e organização na
+ * tarefa 3.16: as duas liam tabela multiempresa sem filtro de empresa.
+ */
+function contexto(op: Operador) {
+  const sessao = banco().one<Record<string, unknown>>('SELECT * FROM sessions WHERE id = ?', [
+    op.sessaoId,
+  ]);
+  assert.ok(sessao, 'a sessão do operador desapareceu');
+  return contextoDaSessao(banco(), sessao as never);
+}
 
 before(() => {
   aplicarMigracoes(banco(), 'migrations');
@@ -410,7 +425,7 @@ describe('classificar pela ficha', () => {
 
 describe('atribuir pela ficha', () => {
   test('atribui, e liberar devolve o cadastro para a fila', async () => {
-    const { leadId } = empresaComLead('alfa');
+    const { leadId, orgId } = empresaComLead('alfa');
     const op = operador('ana');
     const rita = operador('rita');
     // `operador` deixou a requisição montada como Rita; volta a ser Ana.
@@ -422,14 +437,14 @@ describe('atribuir pela ficha', () => {
       [CAMPO.motivo]: 'Carteira do Paraná.',
     });
     assert.equal(atribuido.salvo, true);
-    assert.equal(atribuicaoAberta(banco(), leadId)?.responsavel_user_id, rita.userId);
+    assert.equal(atribuicaoAberta(banco(), contexto(op), leadId, orgId)?.responsavel_user_id, rita.userId);
 
     const liberado = await acionar(acoes.atribuirInteressado, op, {
       [CAMPO.lead]: leadId,
       [CAMPO.responsavel]: '',
     });
     assert.equal(liberado.salvo, true);
-    assert.equal(atribuicaoAberta(banco(), leadId), null);
+    assert.equal(atribuicaoAberta(banco(), contexto(op), leadId, orgId), null);
 
     assert.deepEqual(
       trilha('lead.responsavel.atribuido').map((e) => e.valor_novo),
@@ -465,11 +480,11 @@ describe('atribuir pela ficha', () => {
       String((estado.campos as Record<string, string> | undefined)?.[CAMPO.responsavel]),
       /permiss[ãa]o/i,
     );
-    assert.equal(atribuicaoAberta(banco(), alfa.leadId), null);
+    assert.equal(atribuicaoAberta(banco(), contexto(op), alfa.leadId, alfa.orgId), null);
   });
 
   test('papel com lead.editar e sem lead.atribuir não atribui', async () => {
-    const { leadId } = empresaComLead('alfa');
+    const { leadId, orgId } = empresaComLead('alfa');
     const db = banco();
     // Papel novo com `lead.ler` e `lead.editar`, sem `lead.atribuir`: é a
     // combinação que a seção 6.6 permite e que a tela precisa tratar.
@@ -489,7 +504,7 @@ describe('atribuir pela ficha', () => {
     });
 
     assert.match(String(estado.erro), /atribuir/i);
-    assert.equal(atribuicaoAberta(banco(), leadId), null);
+    assert.equal(atribuicaoAberta(banco(), contexto(pre), leadId, orgId), null);
 
     // E o mesmo papel continua podendo classificar: a recusa é da ação certa.
     const classificou = await acionar(acoes.classificarInteressado, pre, {
@@ -500,7 +515,7 @@ describe('atribuir pela ficha', () => {
   });
 
   test('motivo longo demais volta no campo e não grava', async () => {
-    const { leadId } = empresaComLead('alfa');
+    const { leadId, orgId } = empresaComLead('alfa');
     const op = operador('ana');
     const rita = operador('rita');
     comoOperador(op);
@@ -515,7 +530,7 @@ describe('atribuir pela ficha', () => {
       String((estado.campos as Record<string, string> | undefined)?.[CAMPO.motivo]),
       /500/,
     );
-    assert.equal(atribuicaoAberta(banco(), leadId), null);
+    assert.equal(atribuicaoAberta(banco(), contexto(op), leadId, orgId), null);
   });
 });
 
@@ -525,7 +540,7 @@ describe('atribuir pela ficha', () => {
 
 describe('registrar origem pela ficha', () => {
   test('grava canal, campanha e UTM, e reenviar igual não suja a trilha', async () => {
-    const { leadId } = empresaComLead('alfa');
+    const { leadId, orgId } = empresaComLead('alfa');
     const op = operador('ana');
 
     const campos = {
@@ -540,7 +555,7 @@ describe('registrar origem pela ficha', () => {
 
     assert.equal((await acionar(acoes.registrarOrigemDoInteressado, op, campos)).salvo, true);
 
-    const origem = origemDoLead(banco(), leadId);
+    const origem = origemDoLead(banco(), contexto(op), leadId, orgId);
     assert.equal(origem?.canal, 'ANUNCIO');
     assert.equal(origem?.campanha, 'Leilão Judicial — abril');
     assert.equal(origem?.utm_source, 'google');
@@ -557,7 +572,7 @@ describe('registrar origem pela ficha', () => {
   });
 
   test('canal fora do catálogo volta no campo do canal', async () => {
-    const { leadId } = empresaComLead('alfa');
+    const { leadId, orgId } = empresaComLead('alfa');
     const op = operador('ana');
 
     const estado = await acionar(acoes.registrarOrigemDoInteressado, op, {
@@ -569,11 +584,11 @@ describe('registrar origem pela ficha', () => {
       String((estado.campos as Record<string, string> | undefined)?.[CAMPO.canal]),
       /lista/i,
     );
-    assert.equal(origemDoLead(banco(), leadId), null);
+    assert.equal(origemDoLead(banco(), contexto(op), leadId, orgId), null);
   });
 
   test('texto longo em "indicado por" volta no campo do formulário, não no da coluna', async () => {
-    const { leadId } = empresaComLead('alfa');
+    const { leadId, orgId } = empresaComLead('alfa');
     const op = operador('ana');
 
     const estado = await acionar(acoes.registrarOrigemDoInteressado, op, {
@@ -587,6 +602,6 @@ describe('registrar origem pela ficha', () => {
     // mensagem tem de cair no primeiro, senão nenhum campo da tela a mostra.
     assert.ok(campos?.[CAMPO.indicadoPor], 'a mensagem não caiu no campo da tela');
     assert.equal(campos?.indicado_por, undefined);
-    assert.equal(origemDoLead(banco(), leadId), null);
+    assert.equal(origemDoLead(banco(), contexto(op), leadId, orgId), null);
   });
 });

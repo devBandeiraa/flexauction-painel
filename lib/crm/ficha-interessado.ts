@@ -334,11 +334,14 @@ export function fichaDoInteressado(
     utm_term: string | null;
     utm_content: string | null;
   }>(
+    // `organization_id` no `WHERE` mesmo com a função já escopada: a tabela é
+    // multiempresa, e consulta crua sem o filtro é o hábito que a próxima
+    // leitura copia (achado 2 da revisão da 3.16).
     `SELECT canal, campanha, indicado_por, observacao,
             utm_source, utm_medium, utm_campaign, utm_term, utm_content
        FROM lead_origens
-      WHERE lead_id = ?`,
-    [leadId],
+      WHERE lead_id = ? AND organization_id = ?`,
+    [leadId, lead.organization_id],
   );
 
   // A marca de promoção vive na organização, e é lida com o id que o próprio
@@ -422,7 +425,7 @@ export function fichaDoInteressado(
       telefone: c.telefone,
       cargo: c.cargo,
     })),
-    responsavel: periodo(atribuicaoAberta(db, lead.id)),
+    responsavel: periodo(atribuicaoAberta(db, ctx, lead.id, lead.organization_id)),
     historicoResponsaveis: historicoDeAtribuicoes(db, ctx, lead.id, lead.organization_id)
       .map((l) => periodo(l))
       .filter((l): l is PeriodoDeResponsabilidade => l !== null),

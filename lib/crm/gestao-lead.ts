@@ -112,6 +112,26 @@ export type LeadBruto = {
   motivo_perda_detalhe: string | null;
 };
 
+/**
+ * As colunas que a consulta pede, nome por nome.
+ *
+ * Sem esta lista o repositório monta `SELECT *`, e o objeto em tempo de
+ * execução vinha com as 36 colunas de `leads` — inclusive `representante_cpf`,
+ * cujo acesso a 3.9b fez passar por `revelarCpfDoRepresentante`, com
+ * `documento.sensivel.ler` e trilha. O tipo `LeadBruto` declarava sete campos e
+ * escondia o resto, e bastava um `{...lead}` para um componente de cliente
+ * (D-111) para o CPF ir no HTML. Achado 1 da revisão da 3.16.
+ */
+const COLUNAS_LEAD = [
+  'id',
+  'organization_id',
+  'status',
+  'classificacao',
+  'previsao_fechamento_em',
+  'motivo_perda_id',
+  'motivo_perda_detalhe',
+] as const;
+
 function limpar(valor: string | null | undefined): string | null {
   if (typeof valor !== 'string') return null;
   const texto = valor.trim();
@@ -125,6 +145,10 @@ function limpar(valor: string | null | undefined): string | null {
  * prestes a **escrever**, e escrever sobre uma linha que o domínio não entende
  * é como o dado corrompido se espalha. Na leitura da lista o mesmo caso cai em
  * `ARQUIVADO`, porque lá o custo de parar a fila inteira é maior.
+ *
+ * `lead.ler` é exigida aqui, e não só em quem chama: a função é exportada, e
+ * três módulos a usam como leitor único do lead. Era o único leitor de lead da
+ * superfície comercial sem conferência própria (achado 1 da revisão da 3.16).
  */
 export function leadDaEquipe(
   db: Banco,
@@ -132,7 +156,11 @@ export function leadDaEquipe(
   leadId: string,
   organizacao: string,
 ): (LeadBruto & { status: StatusLead }) | null {
-  const lead = repositorio(db, ctx).um<LeadBruto>('leads', leadId, { organizacao });
+  exigirPermissao(ctx, 'lead.ler');
+  const lead = repositorio(db, ctx).um<LeadBruto>('leads', leadId, {
+    organizacao,
+    colunas: COLUNAS_LEAD,
+  });
   if (!lead) return null;
   if (!eStatusLead(lead.status)) {
     throw new Error(`Status de lead desconhecido no banco: ${String(lead.status)}`);
@@ -262,7 +290,7 @@ export function atribuirResponsavel(
     }
   }
 
-  const aberta = atribuicaoAberta(db, lead.id);
+  const aberta = atribuicaoAberta(db, ctx, lead.id, organizacao);
   const anteriorId = aberta?.responsavel_user_id ?? null;
   const anteriorNome = aberta?.responsavel_nome ?? null;
   if (anteriorId === (candidato?.id ?? null)) return { ok: true, alterou: false };
@@ -346,14 +374,30 @@ export type AtribuicaoAberta = {
   motivo: string | null;
 };
 
-/** A linha de responsabilidade em aberto, ou nada se o cadastro está na fila. */
-export function atribuicaoAberta(db: Banco, leadId: string): AtribuicaoAberta | null {
+/**
+ * A linha de responsabilidade em aberto, ou nada se o cadastro está na fila.
+ *
+ * A organização entrou na assinatura na tarefa 3.16 (achado 2 da revisão).
+ * `lead_atribuicoes` é tabela multiempresa, e a consulta ia por `db.one` cru,
+ * sem `organization_id` no `WHERE` — escapava do repositório **e** da
+ * heurística de `consultaCrua`, as duas defesas do limite "filtro por
+ * organização no servidor em toda consulta". A irmã `historicoDeAtribuicoes`
+ * já fazia certo, e esta passa a seguir o mesmo molde.
+ */
+export function atribuicaoAberta(
+  db: Banco,
+  ctx: Contexto,
+  leadId: string,
+  organizacao: string | null,
+): AtribuicaoAberta | null {
+  exigirPermissao(ctx, 'lead.ler');
+  const org = escopoDeDados(ctx, organizacao);
   return (
     db.one<AtribuicaoAberta>(
       `SELECT id, responsavel_user_id, responsavel_nome, atribuida_em, motivo
          FROM lead_atribuicoes
-        WHERE lead_id = ? AND encerrada_em IS NULL`,
-      [leadId],
+        WHERE lead_id = ? AND organization_id = ? AND encerrada_em IS NULL`,
+      [leadId, org],
     ) ?? null
   );
 }
@@ -451,7 +495,7 @@ export function registrarOrigem(
   const lead = leadDaEquipe(db, ctx, entrada.leadId, organizacao);
   if (!lead) return { ok: false, motivo: 'lead_inexistente' };
 
-  const atual = origemDoLead(db, lead.id);
+  const atual = origemDoLead(db, ctx, lead.id, organizacao);
   const valores: Record<string, string | null> = { canal: entrada.canal };
   for (const [nome, valor] of campos) valores[nome] = valor;
   const depois: Record<string, unknown> = { ...valores };
@@ -517,15 +561,28 @@ export function registrarOrigem(
   return { ok: true, alterou: true };
 }
 
-/** A origem registrada do cadastro, se houver. */
-export function origemDoLead(db: Banco, leadId: string): OrigemBruta | null {
+/**
+ * A origem registrada do cadastro, se houver.
+ *
+ * A organização entrou na assinatura na tarefa 3.16, pelo mesmo motivo de
+ * `atribuicaoAberta`: `lead_origens` é multiempresa e a consulta corria sem
+ * filtro de empresa.
+ */
+export function origemDoLead(
+  db: Banco,
+  ctx: Contexto,
+  leadId: string,
+  organizacao: string | null,
+): OrigemBruta | null {
+  exigirPermissao(ctx, 'lead.ler');
+  const org = escopoDeDados(ctx, organizacao);
   return (
     db.one<OrigemBruta>(
       `SELECT id, canal, campanha, indicado_por, observacao,
               utm_source, utm_medium, utm_campaign, utm_term, utm_content
          FROM lead_origens
-        WHERE lead_id = ?`,
-      [leadId],
+        WHERE lead_id = ? AND organization_id = ?`,
+      [leadId, org],
     ) ?? null
   );
 }

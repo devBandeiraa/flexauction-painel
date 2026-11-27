@@ -50,13 +50,15 @@ export type { ItemMontado, TotaisDaVersao };
  *
  * `proposta.ler` entra pelo mesmo motivo, e a ausência dela era defeito real
  * (bloqueante 1 da revisão da 3.14c): esta visão lê a versão de proposta, os
- * itens e os totais dela, e `itensDaVersao` não tem guarda própria. Sem a chave
- * declarada aqui, a proteção dependia de `propostaDaEquipe` ser chamada — o que
- * só acontece quando o contrato tem `proposta_id`, coluna anulável. Com
+ * itens e os totais dela, e `itensDaVersao` **não tinha** guarda própria. Sem a
+ * chave declarada aqui, a proteção dependia de `propostaDaEquipe` ser chamada —
+ * o que só acontece quando o contrato tem `proposta_id`, coluna anulável. Com
  * `proposta_id` nulo, um perfil sem `proposta.ler` lia itens e dinheiro da
  * proposta; e, com ela preenchida, recebia uma exceção crua (500) em vez da
- * frase da tela. Amarra no código, não na esperança de o catálogo continuar
- * como está.
+ * frase da tela. A tarefa 3.16 deu a `itensDaVersao` a guarda que faltava
+ * (D-250), e esta declaração continua: é ela que transforma a recusa na frase
+ * da tela em vez de um 500, e é amarra no código em vez de esperança de o
+ * catálogo continuar como está.
  */
 const PERMISSOES_LER = ['contrato.ler', 'preco.ler', 'proposta.ler'] as const;
 

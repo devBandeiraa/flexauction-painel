@@ -199,7 +199,7 @@ describe('responsável comercial', () => {
     );
 
     assert.deepEqual(r, { ok: true, alterou: true });
-    const aberta = atribuicaoAberta(db, 'led1');
+    const aberta = atribuicaoAberta(db, ctxFlex, 'led1', orgA);
     assert.equal(aberta?.responsavel_user_id, alvo);
     assert.equal(aberta?.responsavel_nome, 'Comercial rita');
 
@@ -231,7 +231,7 @@ describe('responsável comercial', () => {
       ['led1'],
     );
     assert.equal(em(abertas, 0, 'contagem de atribuições abertas').n, 1);
-    assert.equal(atribuicaoAberta(db, 'led1')?.responsavel_user_id, paulo);
+    assert.equal(atribuicaoAberta(db, ctxFlex, 'led1', orgA)?.responsavel_user_id, paulo);
 
     const historico = historicoDeAtribuicoes(db, ctxFlex, 'led1', orgA);
     assert.equal(historico.length, 2);
@@ -255,7 +255,7 @@ describe('responsável comercial', () => {
     );
 
     assert.deepEqual(r, { ok: true, alterou: true });
-    assert.equal(atribuicaoAberta(db, 'led1'), null);
+    assert.equal(atribuicaoAberta(db, ctxFlex, 'led1', orgA), null);
     const eventos = trilha(db, ACAO_CRM.liberado);
     assert.equal(eventos.length, 1);
     const evento = em(eventos, 0, 'trilha da liberação');
@@ -292,7 +292,7 @@ describe('responsável comercial', () => {
     );
 
     assert.deepEqual(r, { ok: false, motivo: 'responsavel_sem_permissao', campo: 'responsavel' });
-    assert.equal(atribuicaoAberta(db, 'led1'), null);
+    assert.equal(atribuicaoAberta(db, ctxFlex, 'led1', orgA), null);
   });
 
   test('usuário da Flex sem `lead.atribuir` no papel também é recusado', () => {
@@ -348,7 +348,7 @@ describe('responsável comercial', () => {
     );
 
     assert.deepEqual(r, { ok: false, motivo: 'motivo_longo', campo: 'motivo' });
-    assert.equal(atribuicaoAberta(db, 'led1'), null);
+    assert.equal(atribuicaoAberta(db, ctxFlex, 'led1', orgA), null);
   });
 });
 
@@ -365,7 +365,7 @@ describe('origem e campanha', () => {
     );
 
     assert.deepEqual(r, { ok: true, alterou: true });
-    const origem = origemDoLead(db, 'led1');
+    const origem = origemDoLead(db, ctxFlex, 'led1', orgA);
     assert.equal(origem?.canal, 'ANUNCIO');
     assert.equal(origem?.campanha, 'leilao-judicial-2026');
 
@@ -432,7 +432,7 @@ describe('origem e campanha', () => {
       ),
       { ok: false, motivo: 'campo_longo', campo: 'campanha' },
     );
-    assert.equal(origemDoLead(db, 'led1'), null);
+    assert.equal(origemDoLead(db, ctxFlex, 'led1', orgA), null);
   });
 
   test('os parâmetros de rastreio são guardados como vieram', () => {
@@ -451,7 +451,7 @@ describe('origem e campanha', () => {
       CTX_TRILHA,
     );
 
-    const origem = origemDoLead(db, 'led1');
+    const origem = origemDoLead(db, ctxFlex, 'led1', orgA);
     assert.equal(origem?.utm_source, 'google');
     assert.equal(origem?.utm_term, 'leilão judicial');
     assert.equal(origem?.utm_content, 'v2');

@@ -886,10 +886,12 @@ describe('permissões e sessão nas três ações', () => {
     const base = await contratoEmRascunho('le_sem_proposta');
     const db = banco();
     // O papel perde só `proposta.ler`. A tela publica os itens e os dois
-    // totais **da proposta**, e `itensDaVersao` não tem guarda própria: sem a
+    // totais **da proposta**, e `itensDaVersao` não tinha guarda própria: sem a
     // chave declarada na visão, a proteção dependia de `propostaDaEquipe` ser
     // chamada — o que só acontece com `proposta_id` preenchido, coluna
-    // anulável (bloqueante 1 da revisão).
+    // anulável (bloqueante 1 da revisão). A 3.16 deu guarda própria a
+    // `itensDaVersao` (D-250); a chave declarada na visão é o que faz a recusa
+    // sair como a frase da tela, e é ela que este teste cobra.
     db.run('DELETE FROM role_permissions WHERE role_id = ? AND permission_id = ?', [
       'rol_admin_master',
       'per_proposta_ler',

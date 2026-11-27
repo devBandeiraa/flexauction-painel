@@ -512,11 +512,41 @@ export type MontagemDaProposta = {
  *
  * Exportada desde a 3.12: a revisão precisa dos itens da versão **com a
  * conferência de catálogo**, e remapear a linha crua passava por cima dela.
+ *
+ * **A guarda própria entrou na tarefa 3.16.** Até aqui a função não conferia
+ * nada e a proteção morava em cada chamador — desenho que o comentário de
+ * `visao-contrato.ts` já descrevia como amarra frágil, e que o bloqueante 1 da
+ * revisão da 3.14c tinha cobrado uma vez. O que ela entrega é dinheiro: a
+ * descrição, a quantidade e o valor unitário de cada linha da proposta. As duas
+ * permissões são as de `versaoAtual`, pelo mesmo motivo que o comentário dela
+ * dá: a função é exportada, e o furo seria o da primeira tela que a chamasse
+ * direto. Todo chamador de hoje (`montagemDaProposta`, `abrirVersaoNova`,
+ * `enviarContrato` e `visaoDoContrato`) já exige as duas, então nada muda para
+ * eles. O recorte por empresa já era do repositório, que resolve
+ * `opcoes.organizacao` por `escopoDeDados`; o que faltava era a permissão.
+ *
+ * O `EXISTS` é o mesmo de `versaoAtual`, e pelo mesmo motivo: `proposta_itens`
+ * não sabe se a proposta foi descartada, e sem a junção os itens de uma
+ * proposta excluída saíam com descrição, quantidade e valor. É alcançável por
+ * `visaoDoContrato` quando `contrato.proposta_id` aponta para proposta
+ * descartada — ali `propostaDaEquipe` devolve `null` e a lista de itens enchia
+ * igual (achado 7 da revisão da 3.16).
  */
-export function itensDaVersao(db: Banco, ctx: Contexto, versaoId: string, orgId: string): ItemMontado[] {
+export function itensDaVersao(
+  db: Banco,
+  ctx: Contexto,
+  versaoId: string,
+  organizacao: string | null,
+): ItemMontado[] {
+  exigirTodas(ctx, PERMISSOES_LER);
   const linhas = repositorio(db, ctx).lista<ItemBruto>('proposta_itens', {
-    organizacao: orgId,
-    onde: 'versao_id = ?',
+    organizacao,
+    onde: `versao_id = ?
+           AND EXISTS (SELECT 1 FROM proposta_versoes v
+                         JOIN propostas p ON p.id = v.proposta_id
+                        WHERE v.id = proposta_itens.versao_id
+                          AND p.organization_id = proposta_itens.organization_id
+                          AND p.excluido_em IS NULL)`,
     parametros: [versaoId],
     ordem: { coluna: 'ordem' },
   });
