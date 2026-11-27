@@ -466,6 +466,10 @@ export async function enviarCadastro(
   // status que sabe de onde para onde o lead pode ir.
   exigirTransicaoValida(lead.status, 'ENVIADO');
 
+  const statusPublico = rotuloPublico('ENVIADO');
+
+  // Status, protocolo e trilha na mesma transação (seção 8): envio gravado sem
+  // evento ficaria sem autor, data e o par de status que o descreve.
   const protocolo = db.transacao(() => {
     const gerado = gerarProtocolo(agora, (candidato) => protocoloEmUso(db, candidato));
     repo.atualizar('leads', lead.id, {
@@ -475,23 +479,21 @@ export async function enviarCadastro(
       protocolo: gerado,
       atualizado_em: iso,
     });
+
+    registrarEvento(
+      db,
+      {
+        ...base,
+        acao: ACAO_ENVIO.enviado,
+        campo: 'status',
+        valorAnterior: lead.status,
+        valorNovo: 'ENVIADO',
+        detalhe: { protocolo: gerado, statusPublico },
+      },
+      agora,
+    );
     return gerado;
   });
-
-  const statusPublico = rotuloPublico('ENVIADO');
-
-  registrarEvento(
-    db,
-    {
-      ...base,
-      acao: ACAO_ENVIO.enviado,
-      campo: 'status',
-      valorAnterior: lead.status,
-      valorNovo: 'ENVIADO',
-      detalhe: { protocolo, statusPublico },
-    },
-    agora,
-  );
 
   // O rascunho morre com o envio. Ele existe para quem ainda está
   // preenchendo; depois do envio guardaria dado pessoal (endereço, contatos,

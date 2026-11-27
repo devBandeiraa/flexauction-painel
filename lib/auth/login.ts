@@ -239,20 +239,24 @@ export function autenticar(
   const comum = { email, escopo, ip: entrada.ip, userAgent: entrada.userAgent };
 
   const falhar = (motivo: MotivoFalhaLogin, userId: string | null): FalhaLogin => {
-    registrarTentativa(db, { ...comum, userId, sucesso: false, motivo }, agora);
-    registrarAutenticacao(
-      db,
-      {
-        acao: ACAO.loginFalha,
-        area: entrada.area,
-        userId,
-        email,
-        ip: entrada.ip,
-        userAgent: entrada.userAgent,
-        detalhe: { motivo, area: entrada.area },
-      },
-      agora,
-    );
+    // Seção 8: a tentativa gravada e o evento que a descreve são atômicos —
+    // tentativa sem trilha deixaria o bloqueio contando falha sem autor.
+    db.transacao(() => {
+      registrarTentativa(db, { ...comum, userId, sucesso: false, motivo }, agora);
+      registrarAutenticacao(
+        db,
+        {
+          acao: ACAO.loginFalha,
+          area: entrada.area,
+          userId,
+          email,
+          ip: entrada.ip,
+          userAgent: entrada.userAgent,
+          detalhe: { motivo, area: entrada.area },
+        },
+        agora,
+      );
+    });
     return { ok: false, motivo };
   };
 
@@ -335,52 +339,65 @@ export function autenticar(
 
   if (!vinculo || vinculo.org_excluida) return falhar('sem_vinculo', usuario.id);
 
-  // Senha correta com parâmetros antigos: reescreve agora, que é a única hora
-  // em que a senha em texto puro está disponível.
-  if (verificacao.precisaRehash) {
-    db.run('UPDATE users SET senha_hash = ?, atualizado_em = ? WHERE id = ?', [
-      gerarHashSenha(entrada.senha),
-      agora.toISOString(),
-      usuario.id,
-    ]);
-  }
-
   const mfaExigido = mfaObrigatorioPara(db, usuario.id);
-  const { sessao, token } = criarSessao(
-    db,
-    {
-      userId: usuario.id,
-      escopo,
-      organizationId: vinculo.organization_id,
-      mfaExigido,
-      ip: entrada.ip ?? null,
-      userAgent: entrada.userAgent ?? null,
-    },
-    agora,
-  );
 
-  db.run('UPDATE users SET ultimo_acesso_em = ? WHERE id = ?', [agora.toISOString(), usuario.id]);
+  // Senha correta com parâmetros antigos: reescreve agora, que é a única hora
+  // em que a senha em texto puro está disponível. O `scrypt` fica **fora** da
+  // transação porque é caro (N=2¹⁶) e puro: calculá-lo dentro seguraria o único
+  // lock de escrita do SQLite pelo tempo todo do hash — e o rehash é evento de
+  // massa, logo depois de subir os parâmetros, com todo mundo rehashando no
+  // primeiro login.
+  const hashNovo = verificacao.precisaRehash ? gerarHashSenha(entrada.senha) : null;
 
-  registrarTentativa(db, { ...comum, userId: usuario.id, sucesso: true }, agora);
-  // Quem provou quem é não segue pagando pelas tentativas erradas anteriores.
-  perdoarIdentidade(db, 'login', email);
+  // Seção 8: rehash, sessão, último acesso, tentativa e a trilha que descreve o
+  // login entram juntos — sessão aberta sem evento de login não teria autor.
+  const { sessao, token } = db.transacao(() => {
+    if (hashNovo) {
+      db.run('UPDATE users SET senha_hash = ?, atualizado_em = ? WHERE id = ?', [
+        hashNovo,
+        agora.toISOString(),
+        usuario.id,
+      ]);
+    }
 
-  registrarAutenticacao(
-    db,
-    {
-      acao: ACAO.loginSucesso,
-      area: entrada.area,
-      userId: usuario.id,
-      email: usuario.email,
-      nome: usuario.nome,
-      organizationId: vinculo.organization_id,
-      sessaoId: sessao.id,
-      ip: entrada.ip,
-      userAgent: entrada.userAgent,
-      detalhe: { papel: vinculo.papel, mfaExigido },
-    },
-    agora,
-  );
+    const criada = criarSessao(
+      db,
+      {
+        userId: usuario.id,
+        escopo,
+        organizationId: vinculo.organization_id,
+        mfaExigido,
+        ip: entrada.ip ?? null,
+        userAgent: entrada.userAgent ?? null,
+      },
+      agora,
+    );
+
+    db.run('UPDATE users SET ultimo_acesso_em = ? WHERE id = ?', [agora.toISOString(), usuario.id]);
+
+    registrarTentativa(db, { ...comum, userId: usuario.id, sucesso: true }, agora);
+    // Quem provou quem é não segue pagando pelas tentativas erradas anteriores.
+    perdoarIdentidade(db, 'login', email);
+
+    registrarAutenticacao(
+      db,
+      {
+        acao: ACAO.loginSucesso,
+        area: entrada.area,
+        userId: usuario.id,
+        email: usuario.email,
+        nome: usuario.nome,
+        organizationId: vinculo.organization_id,
+        sessaoId: criada.sessao.id,
+        ip: entrada.ip,
+        userAgent: entrada.userAgent,
+        detalhe: { papel: vinculo.papel, mfaExigido },
+      },
+      agora,
+    );
+
+    return criada;
+  });
 
   return {
     ok: true,
@@ -393,26 +410,30 @@ export function autenticar(
 
 /** Encerra a sessão e deixa o rastro. Idempotente: sessão já revogada não falha. */
 export function encerrarSessao(db: Banco, sessao: Sessao, agora: Date = new Date()): void {
-  revogarSessao(db, sessao.id, 'logout', agora);
+  // Seção 8: revogação e trilha do logout numa transação só, para não existir
+  // sessão encerrada sem o evento que diz quem a encerrou e quando.
+  db.transacao(() => {
+    revogarSessao(db, sessao.id, 'logout', agora);
 
-  const usuario = db.one<{ email: string; nome: string }>(
-    'SELECT email, nome FROM users WHERE id = ?',
-    [sessao.user_id],
-  );
+    const usuario = db.one<{ email: string; nome: string }>(
+      'SELECT email, nome FROM users WHERE id = ?',
+      [sessao.user_id],
+    );
 
-  registrarAutenticacao(
-    db,
-    {
-      acao: ACAO.logout,
-      area: AREA_DO_ESCOPO[sessao.escopo],
-      userId: sessao.user_id,
-      email: usuario?.email ?? null,
-      nome: usuario?.nome ?? null,
-      organizationId: sessao.organization_id,
-      sessaoId: sessao.id,
-      ip: sessao.ip,
-      userAgent: sessao.user_agent,
-    },
-    agora,
-  );
+    registrarAutenticacao(
+      db,
+      {
+        acao: ACAO.logout,
+        area: AREA_DO_ESCOPO[sessao.escopo],
+        userId: sessao.user_id,
+        email: usuario?.email ?? null,
+        nome: usuario?.nome ?? null,
+        organizationId: sessao.organization_id,
+        sessaoId: sessao.id,
+        ip: sessao.ip,
+        userAgent: sessao.user_agent,
+      },
+      agora,
+    );
+  });
 }

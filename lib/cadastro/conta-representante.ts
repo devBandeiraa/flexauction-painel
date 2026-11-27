@@ -280,7 +280,11 @@ export function criarContaRepresentante(
   const consentimentoId = novoId('cns');
   const senhaHash = gerarHashSenha(entrada.senha);
   const versao = documentoLegal(DOCUMENTO_DO_CADASTRO).versao;
+  const ator = { tipo: 'USUARIO' as const, userId, email: valores.email, nome: valores.nome };
 
+  // Os três eventos entram na mesma transação das seis escritas (seção 8): a
+  // conta, o lead e o consentimento não podem existir sem o registro de quem os
+  // criou, quando e de onde. O hash de senha fica fora, por ser caro e puro.
   db.transacao(() => {
     db.run(
       `INSERT INTO organizations (id, razao_social, cnpj, status, status_em, criado_em, atualizado_em)
@@ -343,60 +347,58 @@ export function criarContaRepresentante(
         iso,
       ],
     );
-  });
 
-  const ator = { tipo: 'USUARIO' as const, userId, email: valores.email, nome: valores.nome };
-
-  registrarEvento(
-    db,
-    {
-      ator,
-      origem: ctx.origem,
-      organizationId: orgId,
-      acao: ACAO_CADASTRO.contaCriada,
-      entidade: 'users',
-      entidadeId: userId,
-      // Sem senha e sem hash no detalhe. O que importa à trilha é quem, quando
-      // e de onde — e o CPF não é coletado neste passo.
-      detalhe: { cargo: valores.cargoTexto, organizationId: orgId },
-    },
-    agora,
-  );
-
-  registrarEvento(
-    db,
-    {
-      ator,
-      origem: ctx.origem,
-      organizationId: orgId,
-      acao: ACAO_CADASTRO.leadAberto,
-      entidade: 'leads',
-      entidadeId: leadId,
-      campo: 'status',
-      valorAnterior: null,
-      valorNovo: 'RASCUNHO',
-      detalhe: { razaoSocial: valores.razaoSocial },
-    },
-    agora,
-  );
-
-  registrarEvento(
-    db,
-    {
-      ator,
-      origem: ctx.origem,
-      organizationId: orgId,
-      acao: ACAO_CADASTRO.consentimento,
-      entidade: 'consentimentos',
-      entidadeId: consentimentoId,
-      detalhe: {
-        documento: DOCUMENTO_DO_CADASTRO,
-        versao,
-        rascunhoJuridico: documentoLegal(DOCUMENTO_DO_CADASTRO).rascunho,
+    registrarEvento(
+      db,
+      {
+        ator,
+        origem: ctx.origem,
+        organizationId: orgId,
+        acao: ACAO_CADASTRO.contaCriada,
+        entidade: 'users',
+        entidadeId: userId,
+        // Sem senha e sem hash no detalhe. O que importa à trilha é quem, quando
+        // e de onde — e o CPF não é coletado neste passo.
+        detalhe: { cargo: valores.cargoTexto, organizationId: orgId },
       },
-    },
-    agora,
-  );
+      agora,
+    );
+
+    registrarEvento(
+      db,
+      {
+        ator,
+        origem: ctx.origem,
+        organizationId: orgId,
+        acao: ACAO_CADASTRO.leadAberto,
+        entidade: 'leads',
+        entidadeId: leadId,
+        campo: 'status',
+        valorAnterior: null,
+        valorNovo: 'RASCUNHO',
+        detalhe: { razaoSocial: valores.razaoSocial },
+      },
+      agora,
+    );
+
+    registrarEvento(
+      db,
+      {
+        ator,
+        origem: ctx.origem,
+        organizationId: orgId,
+        acao: ACAO_CADASTRO.consentimento,
+        entidade: 'consentimentos',
+        entidadeId: consentimentoId,
+        detalhe: {
+          documento: DOCUMENTO_DO_CADASTRO,
+          versao,
+          rascunhoJuridico: documentoLegal(DOCUMENTO_DO_CADASTRO).rascunho,
+        },
+      },
+      agora,
+    );
+  });
 
   return { ok: true, userId, organizationId: orgId, leadId, consentimentoId };
 }

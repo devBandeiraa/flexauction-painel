@@ -214,22 +214,21 @@ export function classificarLead(
       { classificacao: nova, atualizado_em: agora.toISOString() },
       organizacao,
     );
+    registrarAlteracao(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        acao: ACAO_CRM.classificado,
+        entidade: 'leads',
+        entidadeId: lead.id,
+        antes: { classificacao: anterior },
+        depois: { classificacao: nova },
+      },
+      agora,
+    );
   });
-
-  registrarAlteracao(
-    db,
-    {
-      ator: contexto.ator,
-      origem: contexto.origem,
-      organizationId: organizacao,
-      acao: ACAO_CRM.classificado,
-      entidade: 'leads',
-      entidadeId: lead.id,
-      antes: { classificacao: anterior },
-      depois: { classificacao: nova },
-    },
-    agora,
-  );
 
   return { ok: true, alterou: true };
 }
@@ -324,30 +323,29 @@ export function atribuirResponsavel(
         organizacao,
       );
     }
-  });
-
-  registrarEvento(
-    db,
-    {
-      ator: contexto.ator,
-      origem: contexto.origem,
-      organizationId: organizacao,
-      acao: candidato ? ACAO_CRM.atribuido : ACAO_CRM.liberado,
-      entidade: 'lead_atribuicoes',
-      entidadeId: lead.id,
-      campo: 'responsavel_user_id',
-      valorAnterior: anteriorId,
-      valorNovo: candidato?.id ?? null,
-      // Os nomes vão junto porque a trilha é lida por gente: dois ids opacos
-      // não dizem que o cadastro passou da Rita para o Paulo.
-      detalhe: {
-        responsavelAnterior: anteriorNome,
-        responsavelNovo: candidato?.nome ?? null,
-        motivo,
+    registrarEvento(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        acao: candidato ? ACAO_CRM.atribuido : ACAO_CRM.liberado,
+        entidade: 'lead_atribuicoes',
+        entidadeId: lead.id,
+        campo: 'responsavel_user_id',
+        valorAnterior: anteriorId,
+        valorNovo: candidato?.id ?? null,
+        // Os nomes vão junto porque a trilha é lida por gente: dois ids opacos
+        // não dizem que o cadastro passou da Rita para o Paulo.
+        detalhe: {
+          responsavelAnterior: anteriorNome,
+          responsavelNovo: candidato?.nome ?? null,
+          motivo,
+        },
       },
-    },
-    agora,
-  );
+      agora,
+    );
+  });
 
   return { ok: true, alterou: true };
 }
@@ -539,24 +537,25 @@ export function registrarOrigem(
         organizacao,
       );
     }
-  });
 
-  // Uma linha de trilha por campo mudado, e não um evento com o objeto inteiro:
-  // a seção 8 pede valor anterior e valor novo, e isso só existe por campo.
-  registrarAlteracao(
-    db,
-    {
-      ator: contexto.ator,
-      origem: contexto.origem,
-      organizationId: organizacao,
-      acao: ACAO_CRM.origemRegistrada,
-      entidade: 'lead_origens',
-      entidadeId: lead.id,
-      antes,
-      depois,
-    },
-    agora,
-  );
+    // Uma linha de trilha por campo mudado, e não um evento com o objeto
+    // inteiro: a seção 8 pede valor anterior e valor novo, e isso só existe
+    // por campo.
+    registrarAlteracao(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        acao: ACAO_CRM.origemRegistrada,
+        entidade: 'lead_origens',
+        entidadeId: lead.id,
+        antes,
+        depois,
+      },
+      agora,
+    );
+  });
 
   return { ok: true, alterou: true };
 }

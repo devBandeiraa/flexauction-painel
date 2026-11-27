@@ -523,26 +523,29 @@ export function salvarQuestionario(
       }
     }
     if (alteradas.length > 0) repo.atualizar('leads', lead.id, { atualizado_em: iso });
-  });
 
-  for (const pergunta of alteradas) {
-    const existente = antes[pergunta.chave];
-    registrarEvento(
-      db,
-      {
-        ator: contexto.ator,
-        origem: contexto.origem,
-        organizationId: orgId,
-        acao: ACAO_QUESTIONARIO.salvo,
-        entidade: 'lead_respostas_questionario',
-        entidadeId: existente?.id ?? idNovo.get(pergunta.chave) ?? null,
-        campo: pergunta.chave,
-        valorAnterior: existente ? resumoDaResposta(pergunta, existente) : null,
-        valorNovo: resumoDaResposta(pergunta, valores[pergunta.chave] as ValorResposta),
-      },
-      agora,
-    );
-  }
+    // A trilha de cada resposta entra na mesma transação das escritas (seção 8):
+    // o valor anterior só existe aqui, e falha entre gravar e auditar deixaria
+    // respostas alteradas sem autor, data e par de valores.
+    for (const pergunta of alteradas) {
+      const existente = antes[pergunta.chave];
+      registrarEvento(
+        db,
+        {
+          ator: contexto.ator,
+          origem: contexto.origem,
+          organizationId: orgId,
+          acao: ACAO_QUESTIONARIO.salvo,
+          entidade: 'lead_respostas_questionario',
+          entidadeId: existente?.id ?? idNovo.get(pergunta.chave) ?? null,
+          campo: pergunta.chave,
+          valorAnterior: existente ? resumoDaResposta(pergunta, existente) : null,
+          valorNovo: resumoDaResposta(pergunta, valores[pergunta.chave] as ValorResposta),
+        },
+        agora,
+      );
+    }
+  });
 
   const depois = respostasDoCadastro(db, ctx, lead.id);
   return {

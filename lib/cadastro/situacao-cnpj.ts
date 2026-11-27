@@ -134,42 +134,47 @@ export async function atualizarSituacaoCadastral(
     return { gravou: false, consulta };
   }
 
-  repo.atualizar(
-    'leads',
-    entrada.leadId,
-    {
-      situacao_cadastral: consulta.situacao,
-      situacao_consultada_em: consultadoEm,
-      atualizado_em: iso,
-    },
-    entrada.organizationId,
-  );
-
-  registrarAlteracao(
-    db,
-    {
-      ator: ATOR_SISTEMA,
-      origem: entrada.origem,
-      organizationId: entrada.organizationId,
-      acao: ACAO_SITUACAO,
-      entidade: 'leads',
-      entidadeId: entrada.leadId,
-      antes: {
-        situacao_cadastral: atual.situacao_cadastral,
-        situacao_consultada_em: atual.situacao_consultada_em,
-      },
-      depois: {
+  // Escrita e trilha são atômicas (seção 8): a situação anterior só sobrevive
+  // no evento, e falha entre as duas deixaria a mudança sem autor, data e par
+  // de valores. A consulta externa já aconteceu, bem antes daqui.
+  db.transacao(() => {
+    repo.atualizar(
+      'leads',
+      entrada.leadId,
+      {
         situacao_cadastral: consulta.situacao,
         situacao_consultada_em: consultadoEm,
+        atualizado_em: iso,
       },
-      detalhe: {
-        adaptador: consulta.adaptador,
-        consultaReal: consulta.consultaReal,
-        observacao: consulta.observacao ?? null,
+      entrada.organizationId,
+    );
+
+    registrarAlteracao(
+      db,
+      {
+        ator: ATOR_SISTEMA,
+        origem: entrada.origem,
+        organizationId: entrada.organizationId,
+        acao: ACAO_SITUACAO,
+        entidade: 'leads',
+        entidadeId: entrada.leadId,
+        antes: {
+          situacao_cadastral: atual.situacao_cadastral,
+          situacao_consultada_em: atual.situacao_consultada_em,
+        },
+        depois: {
+          situacao_cadastral: consulta.situacao,
+          situacao_consultada_em: consultadoEm,
+        },
+        detalhe: {
+          adaptador: consulta.adaptador,
+          consultaReal: consulta.consultaReal,
+          observacao: consulta.observacao ?? null,
+        },
       },
-    },
-    agora,
-  );
+      agora,
+    );
+  });
 
   return { gravou: true, consulta };
 }

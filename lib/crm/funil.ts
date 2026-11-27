@@ -358,34 +358,38 @@ export function moverEtapa(
       },
       organizacao,
     );
-  });
 
-  registrarAlteracao(
-    db,
-    {
-      ator: contexto.ator,
-      origem: contexto.origem,
-      organizationId: organizacao,
-      acao: ACAO_FUNIL.etapaAlterada,
-      entidade: 'leads',
-      entidadeId: lead.id,
-      antes,
-      depois,
-      // A trilha é lida por gente: etapa e rótulo público dizem o que mudou
-      // para a equipe e o que o interessado passou a ver, que é a pergunta que
-      // aparece quando alguém reclama do status na Central.
-      // `etapaDestino` e não `etapaNova`: `campoSensivel` redige qualquer nome
-      // que **contenha** "pan" (de PAN, o número do cartão), e "eta**pan**ova"
-      // contém. A guarda está certa; o nome do campo é que estava errado — e o
-      // sintoma era a trilha gravar "[redigido]" no lugar da etapa.
-      detalhe: {
-        etapaAnterior: etapaCrm(lead.status),
-        etapaDestino: etapaCrm(entrada.para),
-        statusPublico: rotuloPublico(entrada.para),
+    // A trilha entra na mesma transação da alteração que ela descreve: falha
+    // entre as duas deixaria o lead em outra etapa sem autor, data e par de
+    // valores, contra a seção 8 (ver D-256).
+    registrarAlteracao(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        acao: ACAO_FUNIL.etapaAlterada,
+        entidade: 'leads',
+        entidadeId: lead.id,
+        antes,
+        depois,
+        // A trilha é lida por gente: etapa e rótulo público dizem o que mudou
+        // para a equipe e o que o interessado passou a ver, que é a pergunta
+        // que aparece quando alguém reclama do status na Central.
+        // `etapaDestino` e não `etapaNova`: `campoSensivel` redige qualquer
+        // nome que **contenha** "pan" (de PAN, o número do cartão), e
+        // "eta**pan**ova" contém. A guarda está certa; o nome do campo é que
+        // estava errado — e o sintoma era a trilha gravar "[redigido]" no
+        // lugar da etapa.
+        detalhe: {
+          etapaAnterior: etapaCrm(lead.status),
+          etapaDestino: etapaCrm(entrada.para),
+          statusPublico: rotuloPublico(entrada.para),
+        },
       },
-    },
-    agora,
-  );
+      agora,
+    );
+  });
 
   return { ok: true, alterou: true, status: entrada.para };
 }
@@ -438,22 +442,23 @@ export function definirPrevisaoFechamento(
       { previsao_fechamento_em: previsao.valor, atualizado_em: iso },
       organizacao,
     );
-  });
 
-  registrarAlteracao(
-    db,
-    {
-      ator: contexto.ator,
-      origem: contexto.origem,
-      organizationId: organizacao,
-      acao: ACAO_FUNIL.previsaoAlterada,
-      entidade: 'leads',
-      entidadeId: lead.id,
-      antes: { previsao_fechamento_em: lead.previsao_fechamento_em },
-      depois: { previsao_fechamento_em: previsao.valor },
-    },
-    agora,
-  );
+    // Alteração e trilha na mesma transação, pelo motivo de `moverEtapa`.
+    registrarAlteracao(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        acao: ACAO_FUNIL.previsaoAlterada,
+        entidade: 'leads',
+        entidadeId: lead.id,
+        antes: { previsao_fechamento_em: lead.previsao_fechamento_em },
+        depois: { previsao_fechamento_em: previsao.valor },
+      },
+      agora,
+    );
+  });
 
   return { ok: true, alterou: true, status: lead.status };
 }

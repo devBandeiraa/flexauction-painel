@@ -430,41 +430,40 @@ export async function enviarDocumento(
       enviado_por_email: contexto.ator.email ?? 'desconhecido',
       enviado_por_area: contexto.origem.area === 'PAINEL' ? 'PAINEL' : 'CENTRAL',
     });
-  });
-
-  registrarEvento(
-    db,
-    {
-      ator: contexto.ator,
-      origem: contexto.origem,
-      organizationId: orgId,
-      acao: ACAO_DOCUMENTO.enviado,
-      entidade: 'documento_versoes',
-      entidadeId: versaoId,
-      campo: tipo.chave,
-      // Metadado, nunca conteúdo.
-      //
-      // Só um prefixo do sha256 entra aqui, e não é economia de espaço: a
-      // redação de `lib/log.ts` troca por `[redigido]` todo valor hexadecimal
-      // longo, porque é assim que token de sessão e hash de senha vazam para a
-      // trilha. A regra está certa e não é para ser afrouxada — e o hash
-      // inteiro já vive em `documento_versoes.sha256`, para onde
-      // `entidadeId` aponta. O prefixo serve para conferir a olho qual arquivo
-      // é qual ao ler a trilha.
-      detalhe: {
-        documentoId,
-        numero,
-        substituiu: anterior?.id ?? null,
-        nomeOriginal: aceito.nomeOriginal,
-        tipoMime: aceito.tipoMime,
-        tamanhoBytes: aceito.tamanhoBytes,
-        sha256Prefixo: aceito.sha256.slice(0, 12),
-        antivirus: varredura.status,
-        adaptadorArmazenamento: gravado.adaptador,
+    registrarEvento(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: orgId,
+        acao: ACAO_DOCUMENTO.enviado,
+        entidade: 'documento_versoes',
+        entidadeId: versaoId,
+        campo: tipo.chave,
+        // Metadado, nunca conteúdo.
+        //
+        // Só um prefixo do sha256 entra aqui, e não é economia de espaço: a
+        // redação de `lib/log.ts` troca por `[redigido]` todo valor hexadecimal
+        // longo, porque é assim que token de sessão e hash de senha vazam para a
+        // trilha. A regra está certa e não é para ser afrouxada — e o hash
+        // inteiro já vive em `documento_versoes.sha256`, para onde
+        // `entidadeId` aponta. O prefixo serve para conferir a olho qual arquivo
+        // é qual ao ler a trilha.
+        detalhe: {
+          documentoId,
+          numero,
+          substituiu: anterior?.id ?? null,
+          nomeOriginal: aceito.nomeOriginal,
+          tipoMime: aceito.tipoMime,
+          tamanhoBytes: aceito.tamanhoBytes,
+          sha256Prefixo: aceito.sha256.slice(0, 12),
+          antivirus: varredura.status,
+          adaptadorArmazenamento: gravado.adaptador,
+        },
       },
-    },
-    agora,
-  );
+      agora,
+    );
+  });
 
   return {
     ok: true,

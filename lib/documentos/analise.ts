@@ -313,32 +313,31 @@ export async function analisarDocumento(
         organizacao,
       );
       repo.atualizar('documentos', dossie.id, { atualizado_em: iso }, organizacao);
-    });
-
-    registrarAlteracao(
-      db,
-      {
-        ator: contexto.ator,
-        origem: contexto.origem,
-        organizationId: organizacao,
-        acao: ACAO_ANALISE.decidida,
-        entidade: 'documento_versoes',
-        entidadeId: versao.id,
-        antes,
-        depois,
-        // A trilha é lida por gente: o tipo e o número da versão dizem sobre o
-        // que foi decidido sem precisar de uma segunda consulta, e o estado
-        // resultante é o que o interessado passa a ver.
-        detalhe: {
-          documentoId: dossie.id,
-          leadId: dossie.lead_id,
-          tipoDocumento: tipo?.chave ?? null,
-          versao: versao.numero,
-          statusDocumento: status,
+      registrarAlteracao(
+        db,
+        {
+          ator: contexto.ator,
+          origem: contexto.origem,
+          organizationId: organizacao,
+          acao: ACAO_ANALISE.decidida,
+          entidade: 'documento_versoes',
+          entidadeId: versao.id,
+          antes,
+          depois,
+          // A trilha é lida por gente: o tipo e o número da versão dizem sobre o
+          // que foi decidido sem precisar de uma segunda consulta, e o estado
+          // resultante é o que o interessado passa a ver.
+          detalhe: {
+            documentoId: dossie.id,
+            leadId: dossie.lead_id,
+            tipoDocumento: tipo?.chave ?? null,
+            versao: versao.numero,
+            statusDocumento: status,
+          },
         },
-      },
-      agora,
-    );
+        agora,
+      );
+    });
   }
 
   const efeito = await refletirNoLead(

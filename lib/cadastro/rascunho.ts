@@ -355,24 +355,31 @@ export function salvarRascunho(
   if (vazio) delete dados[entrada.etapa];
   else dados[entrada.etapa] = limpos;
 
-  const gravacao = gravar(db, ctx, editavel.leadId, existente, { dados, etapaAtual: entrada.etapa }, iso);
-  if (!gravacao.ok) return gravacao;
+  // Gravação e trilha na mesma transação (seção 8). A recusa por tamanho sai
+  // antes de qualquer escrita, então devolvê-la daqui não deixa nada pela
+  // metade — e, não sendo erro, não dispara rollback.
+  const gravacao = db.transacao(() => {
+    const feita = gravar(db, ctx, editavel.leadId, existente, { dados, etapaAtual: entrada.etapa }, iso);
+    if (!feita.ok) return feita;
 
-  registrarEvento(
-    db,
-    {
-      ator: contexto.ator,
-      origem: contexto.origem,
-      organizationId: orgId,
-      acao: vazio ? ACAO_RASCUNHO.descartado : ACAO_RASCUNHO.salvo,
-      entidade: 'cadastro_rascunhos',
-      entidadeId: existente?.id ?? null,
-      campo: entrada.etapa,
-      // Quantidade, não conteúdo: ver a terceira regra do módulo.
-      detalhe: { etapa: entrada.etapa, campos: Object.keys(limpos).length },
-    },
-    agora,
-  );
+    registrarEvento(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: orgId,
+        acao: vazio ? ACAO_RASCUNHO.descartado : ACAO_RASCUNHO.salvo,
+        entidade: 'cadastro_rascunhos',
+        entidadeId: existente?.id ?? null,
+        campo: entrada.etapa,
+        // Quantidade, não conteúdo: ver a terceira regra do módulo.
+        detalhe: { etapa: entrada.etapa, campos: Object.keys(limpos).length },
+      },
+      agora,
+    );
+    return feita;
+  });
+  if (!gravacao.ok) return gravacao;
 
   return { ok: true, etapa: entrada.etapa, campos: Object.keys(limpos).length, vazio };
 }
@@ -409,32 +416,38 @@ export function descartarRascunho(
   const tinha = alvo.etapa ? dados[alvo.etapa] !== undefined : Object.keys(dados).length > 0;
   if (alvo.etapa) delete dados[alvo.etapa];
 
-  const gravacao = gravar(
-    db,
-    ctx,
-    lead.id,
-    existente,
-    { dados: alvo.etapa ? dados : {}, etapaAtual: alvo.etapa ?? existente.etapaAtual },
-    iso,
-  );
-  if (!gravacao.ok) return gravacao;
-
-  if (tinha) {
-    registrarEvento(
+  // Descarte e trilha na mesma transação (seção 8): o que foi apagado só fica
+  // registrado no evento, e perder o evento é apagar sem deixar rastro.
+  const gravacao = db.transacao(() => {
+    const feita = gravar(
       db,
-      {
-        ator: contexto.ator,
-        origem: contexto.origem,
-        organizationId: orgId,
-        acao: ACAO_RASCUNHO.descartado,
-        entidade: 'cadastro_rascunhos',
-        entidadeId: existente.id,
-        campo: alvo.etapa ?? null,
-        detalhe: { etapa: alvo.etapa ?? 'todas' },
-      },
-      agora,
+      ctx,
+      lead.id,
+      existente,
+      { dados: alvo.etapa ? dados : {}, etapaAtual: alvo.etapa ?? existente.etapaAtual },
+      iso,
     );
-  }
+    if (!feita.ok) return feita;
+
+    if (tinha) {
+      registrarEvento(
+        db,
+        {
+          ator: contexto.ator,
+          origem: contexto.origem,
+          organizationId: orgId,
+          acao: ACAO_RASCUNHO.descartado,
+          entidade: 'cadastro_rascunhos',
+          entidadeId: existente.id,
+          campo: alvo.etapa ?? null,
+          detalhe: { etapa: alvo.etapa ?? 'todas' },
+        },
+        agora,
+      );
+    }
+    return feita;
+  });
+  if (!gravacao.ok) return gravacao;
 
   return { ok: true, descartou: tinha };
 }

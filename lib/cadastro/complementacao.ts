@@ -385,26 +385,30 @@ function moverStatus(
   }
 
   const iso = agora.toISOString();
-  repositorio(db, ctx).atualizar(
-    'leads',
-    leadId,
-    { status: destino, status_em: iso, atualizado_em: iso },
-    organizacao,
-  );
-  registrarEvento(
-    db,
-    {
-      ...base,
-      acao: ACAO_COMPLEMENTACAO.statusLead,
-      entidade: 'leads',
-      entidadeId: leadId,
-      campo: 'status',
-      valorAnterior: atual,
-      valorNovo: destino,
-      detalhe: { statusPublico: rotuloPublico(destino) },
-    },
-    agora,
-  );
+  // Mudança de status e trilha na mesma transação: alteração sem autor, data e
+  // par de valores viola a seção 8, e é o que uma falha entre as duas deixava.
+  db.transacao(() => {
+    repositorio(db, ctx).atualizar(
+      'leads',
+      leadId,
+      { status: destino, status_em: iso, atualizado_em: iso },
+      organizacao,
+    );
+    registrarEvento(
+      db,
+      {
+        ...base,
+        acao: ACAO_COMPLEMENTACAO.statusLead,
+        entidade: 'leads',
+        entidadeId: leadId,
+        campo: 'status',
+        valorAnterior: atual,
+        valorNovo: destino,
+        detalhe: { statusPublico: rotuloPublico(destino) },
+      },
+      agora,
+    );
+  });
   return destino;
 }
 
@@ -649,6 +653,8 @@ export async function solicitarComplementacao(
     entidadeId: entrada.leadId,
   };
 
+  // A pendência e a trilha que a descreve entram juntas (seção 8): pendência
+  // gravada sem evento ficaria sem autor, data e par de valores.
   const pendenciaId = db.transacao(() => {
     const id = novoId('pnd');
     repositorio(db, ctx).inserir(
@@ -668,32 +674,33 @@ export async function solicitarComplementacao(
       },
       organizacao,
     );
+
+    registrarEvento(
+      db,
+      {
+        ...base,
+        entidadeId: id,
+        acao: ACAO_COMPLEMENTACAO.solicitada,
+        campo: 'status',
+        valorAnterior: null,
+        valorNovo: 'ABERTA',
+        // A descrição entra na trilha porque é o que foi prometido ao cliente, e
+        // o teor do pedido é parte do "valor novo". A nota interna também: ela é
+        // do Painel, e a trilha é do Painel.
+        detalhe: {
+          leadId: lead.id,
+          tipo: entrada.tipo,
+          referencia,
+          descricao,
+          notaInterna,
+          prazoEm: prazo,
+        },
+      },
+      agora,
+    );
+
     return id;
   });
-
-  registrarEvento(
-    db,
-    {
-      ...base,
-      entidadeId: pendenciaId,
-      acao: ACAO_COMPLEMENTACAO.solicitada,
-      campo: 'status',
-      valorAnterior: null,
-      valorNovo: 'ABERTA',
-      // A descrição entra na trilha porque é o que foi prometido ao cliente, e
-      // o teor do pedido é parte do "valor novo". A nota interna também: ela é
-      // do Painel, e a trilha é do Painel.
-      detalhe: {
-        leadId: lead.id,
-        tipo: entrada.tipo,
-        referencia,
-        descricao,
-        notaInterna,
-        prazoEm: prazo,
-      },
-    },
-    agora,
-  );
 
   const statusLead = moverStatus(
     db,
@@ -771,29 +778,33 @@ export function responderComplementacao(
   if (aguardaEquipe(status)) return { ok: false, motivo: 'pendencia_respondida' };
   exigirTransicaoPendenciaValida(status, 'RESPONDIDA');
 
-  repo.atualizar('lead_pendencias', linha.id, {
-    status: 'RESPONDIDA',
-    respondida_em: iso,
-    respondida_por_user_id: ctx.userId,
-    atualizado_em: iso,
-  });
+  // Escrita e trilha numa transação só: a resposta do interessado só existe na
+  // trilha (D-083), e perder o evento seria perder a resposta inteira (seção 8).
+  db.transacao(() => {
+    repo.atualizar('lead_pendencias', linha.id, {
+      status: 'RESPONDIDA',
+      respondida_em: iso,
+      respondida_por_user_id: ctx.userId,
+      atualizado_em: iso,
+    });
 
-  registrarEvento(
-    db,
-    {
-      ator: contexto.ator,
-      origem: contexto.origem,
-      organizationId: linha.organization_id,
-      entidade: 'lead_pendencias',
-      entidadeId: linha.id,
-      acao: ACAO_COMPLEMENTACAO.respondida,
-      campo: 'status',
-      valorAnterior: status,
-      valorNovo: 'RESPONDIDA',
-      detalhe: { leadId: linha.lead_id, mensagem },
-    },
-    agora,
-  );
+    registrarEvento(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: linha.organization_id,
+        entidade: 'lead_pendencias',
+        entidadeId: linha.id,
+        acao: ACAO_COMPLEMENTACAO.respondida,
+        campo: 'status',
+        valorAnterior: status,
+        valorNovo: 'RESPONDIDA',
+        detalhe: { leadId: linha.lead_id, mensagem },
+      },
+      agora,
+    );
+  });
 
   return { ok: true, pendenciaId: linha.id, status: 'RESPONDIDA' };
 }
@@ -831,23 +842,6 @@ function encerrar(
   if (!pendenciaViva(status)) return { ok: false, motivo: 'pendencia_encerrada' };
   exigirTransicaoPendenciaValida(status, destino);
 
-  repo.atualizar(
-    'lead_pendencias',
-    linha.id,
-    {
-      status: destino,
-      // `resolvida_em` é a coluna que o CHECK da migração exige em `RESOLVIDA`.
-      // Em `CANCELADA` ela fica nula: cancelar não é resolver, e misturar as
-      // duas datas apagaria a diferença no relatório.
-      ...(destino === 'RESOLVIDA'
-        ? { resolvida_em: iso, resolvida_por_user_id: ctx.userId }
-        : {}),
-      ...(notaInterna ? { nota_interna: notaInterna } : {}),
-      atualizado_em: iso,
-    },
-    organizacao,
-  );
-
   const base: Trilha = {
     ator: contexto.ator,
     origem: contexto.origem,
@@ -856,21 +850,42 @@ function encerrar(
     entidadeId: linha.id,
   };
 
-  registrarEvento(
-    db,
-    {
-      ...base,
-      acao:
-        destino === 'RESOLVIDA'
-          ? ACAO_COMPLEMENTACAO.resolvida
-          : ACAO_COMPLEMENTACAO.cancelada,
-      campo: 'status',
-      valorAnterior: status,
-      valorNovo: destino,
-      detalhe: { leadId: linha.lead_id, notaInterna },
-    },
-    agora,
-  );
+  // Encerramento e trilha são atômicos por causa da seção 8: pendência fechada
+  // sem evento perderia quem fechou, quando e de que status para qual.
+  db.transacao(() => {
+    repo.atualizar(
+      'lead_pendencias',
+      linha.id,
+      {
+        status: destino,
+        // `resolvida_em` é a coluna que o CHECK da migração exige em `RESOLVIDA`.
+        // Em `CANCELADA` ela fica nula: cancelar não é resolver, e misturar as
+        // duas datas apagaria a diferença no relatório.
+        ...(destino === 'RESOLVIDA'
+          ? { resolvida_em: iso, resolvida_por_user_id: ctx.userId }
+          : {}),
+        ...(notaInterna ? { nota_interna: notaInterna } : {}),
+        atualizado_em: iso,
+      },
+      organizacao,
+    );
+
+    registrarEvento(
+      db,
+      {
+        ...base,
+        acao:
+          destino === 'RESOLVIDA'
+            ? ACAO_COMPLEMENTACAO.resolvida
+            : ACAO_COMPLEMENTACAO.cancelada,
+        campo: 'status',
+        valorAnterior: status,
+        valorNovo: destino,
+        detalhe: { leadId: linha.lead_id, notaInterna },
+      },
+      agora,
+    );
+  });
 
   // Última pendência viva encerrada devolve o lead à análise: deixá-lo em
   // "aguardando documentos" sem nada pendente mente ao interessado.
@@ -968,24 +983,6 @@ export function reabrirComplementacao(
   if (status !== 'RESPONDIDA') return { ok: false, motivo: 'pendencia_encerrada' };
   exigirTransicaoPendenciaValida(status, 'ABERTA');
 
-  repo.atualizar(
-    'lead_pendencias',
-    linha.id,
-    {
-      status: 'ABERTA',
-      descricao,
-      // A data da resposta é apagada: ela descrevia uma resposta que não
-      // serviu, e mantê-la faria a Central contar os dias do pedido novo a
-      // partir de um fato antigo. Quem respondeu, quando e o quê fica na
-      // trilha, que é onde histórico mora (D-083).
-      respondida_em: null,
-      respondida_por_user_id: null,
-      ...(notaInterna ? { nota_interna: notaInterna } : {}),
-      atualizado_em: iso,
-    },
-    organizacao,
-  );
-
   const base: Trilha = {
     ator: contexto.ator,
     origem: contexto.origem,
@@ -994,17 +991,39 @@ export function reabrirComplementacao(
     entidadeId: linha.id,
   };
 
-  registrarAlteracao(
-    db,
-    {
-      ...base,
-      acao: ACAO_COMPLEMENTACAO.solicitada,
-      antes: { status, descricao: linha.descricao },
-      depois: { status: 'ABERTA', descricao },
-      detalhe: { leadId: linha.lead_id, reaberta: true, notaInterna },
-    },
-    agora,
-  );
+  // A descrição antiga só sobrevive na trilha: escrever a nova sem gravar o
+  // evento perderia o valor anterior para sempre, contra a seção 8.
+  db.transacao(() => {
+    repo.atualizar(
+      'lead_pendencias',
+      linha.id,
+      {
+        status: 'ABERTA',
+        descricao,
+        // A data da resposta é apagada: ela descrevia uma resposta que não
+        // serviu, e mantê-la faria a Central contar os dias do pedido novo a
+        // partir de um fato antigo. Quem respondeu, quando e o quê fica na
+        // trilha, que é onde histórico mora (D-083).
+        respondida_em: null,
+        respondida_por_user_id: null,
+        ...(notaInterna ? { nota_interna: notaInterna } : {}),
+        atualizado_em: iso,
+      },
+      organizacao,
+    );
+
+    registrarAlteracao(
+      db,
+      {
+        ...base,
+        acao: ACAO_COMPLEMENTACAO.solicitada,
+        antes: { status, descricao: linha.descricao },
+        depois: { status: 'ABERTA', descricao },
+        detalhe: { leadId: linha.lead_id, reaberta: true, notaInterna },
+      },
+      agora,
+    );
+  });
 
   const statusLead = moverStatus(
     db,

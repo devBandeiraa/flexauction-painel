@@ -266,6 +266,67 @@ describe('uso do link', () => {
     db.close();
   });
 
+  test('a troca de e-mail deixa trilha com valor anterior e valor novo', async () => {
+    const { db, userId, organizationId } = cenario();
+    await enviarConfirmacaoEmail(db, { userId, origem: ORIGEM }, T0);
+    const confirmacao = confirmarEmail(db, tokenDoEmail(), ORIGEM, T0);
+    assert.equal(confirmacao.ok, true);
+
+    const quando = new Date(T0.getTime() + 60_000);
+    registrarTrocaDeEmail(db, userId, 'ANA.NOVA@alfaleiloes.test', quando);
+
+    const eventos = db.query<{
+      campo: string;
+      valor_anterior: string | null;
+      valor_novo: string | null;
+      entidade: string;
+      entidade_id: string | null;
+      organization_id: string | null;
+      ator_tipo: string;
+      ocorrido_em: string;
+    }>('SELECT * FROM audit_log WHERE acao = ? ORDER BY campo', [ACAO_CONFIRMACAO.trocado]);
+
+    // Uma linha por campo alterado, com o par de valores: é o que a seção 8
+    // pede, e era exatamente o que a troca de e-mail não gravava.
+    assert.deepEqual(
+      eventos.map((e) => [e.campo, e.valor_anterior, e.valor_novo]),
+      [
+        ['email', 'ana@alfaleiloes.test', 'ana.nova@alfaleiloes.test'],
+        ['email_confirmado_em', T0.toISOString(), null],
+      ],
+    );
+    for (const evento of eventos) {
+      assert.equal(evento.entidade, 'users');
+      assert.equal(evento.entidade_id, userId);
+      assert.equal(evento.organization_id, organizationId);
+      // Sem chamador com sessão, o ator é o sistema: nulo honesto em vez de
+      // autor inventado.
+      assert.equal(evento.ator_tipo, 'SISTEMA');
+      assert.equal(evento.ocorrido_em, quando.toISOString());
+    }
+    db.close();
+  });
+
+  test('a troca feita por uma sessão grava o ator e a origem dela', async () => {
+    const { db, userId } = cenario();
+    await enviarConfirmacaoEmail(db, { userId, origem: ORIGEM }, T0);
+
+    registrarTrocaDeEmail(db, userId, 'ana.nova@alfaleiloes.test', T0, {
+      ator: { tipo: 'USUARIO', userId, email: 'ana@alfaleiloes.test', nome: 'Ana Pereira' },
+      origem: ORIGEM,
+    });
+
+    const evento = db.one<{ ator_user_id: string | null; ator_email: string | null; origem_area: string; origem_ip: string | null }>(
+      'SELECT * FROM audit_log WHERE acao = ? AND campo = ?',
+      [ACAO_CONFIRMACAO.trocado, 'email'],
+    );
+    assert.equal(evento?.ator_user_id, userId);
+    assert.equal(evento?.ator_email, 'ana@alfaleiloes.test');
+    assert.equal(evento?.origem_area, 'PUBLICO');
+    assert.equal(evento?.origem_ip, '203.0.113.7');
+    db.close();
+  });
+
   test('conta desativada entre o envio e o clique não confirma', async () => {
     const { db, userId } = cenario();
     await enviarConfirmacaoEmail(db, { userId, origem: ORIGEM }, T0);

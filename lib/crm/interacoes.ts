@@ -268,33 +268,32 @@ export function registrarInteracao(
       },
       organizacao,
     );
-  });
-
-  registrarEvento(
-    db,
-    {
-      ator: contexto.ator,
-      origem: contexto.origem,
-      organizationId: organizacao,
-      acao: ACAO_INTERACAO.registrada,
-      entidade: 'lead_interacoes',
-      // O id da linha, e não o do lead: a trilha precisa apontar para o
-      // registro criado, que é o que pode ser excluído depois.
-      entidadeId: id,
-      campo: 'tipo',
-      valorAnterior: null,
-      valorNovo: tipo,
-      detalhe: {
-        leadId: lead.id,
-        assunto,
-        canal,
-        ocorridaEm,
-        agendadaEm,
-        tarefaResponsavel: responsavel?.nome ?? null,
+    registrarEvento(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        acao: ACAO_INTERACAO.registrada,
+        entidade: 'lead_interacoes',
+        // O id da linha, e não o do lead: a trilha precisa apontar para o
+        // registro criado, que é o que pode ser excluído depois.
+        entidadeId: id,
+        campo: 'tipo',
+        valorAnterior: null,
+        valorNovo: tipo,
+        detalhe: {
+          leadId: lead.id,
+          assunto,
+          canal,
+          ocorridaEm,
+          agendadaEm,
+          tarefaResponsavel: responsavel?.nome ?? null,
+        },
       },
-    },
-    agora,
-  );
+      agora,
+    );
+  });
 
   return { ok: true, interacaoId: id, alterou: true };
 }
@@ -376,23 +375,22 @@ export function atualizarStatusTarefa(
       { tarefa_status: entrada.status, concluida_em: concluidaEm, atualizado_em: iso },
       organizacao,
     );
+    registrarAlteracao(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        acao: ACAO_INTERACAO.tarefaAlterada,
+        entidade: 'lead_interacoes',
+        entidadeId: linha.id,
+        antes: { tarefa_status: anterior },
+        depois: { tarefa_status: entrada.status },
+        detalhe: { leadId: linha.lead_id, assunto: linha.assunto },
+      },
+      agora,
+    );
   });
-
-  registrarAlteracao(
-    db,
-    {
-      ator: contexto.ator,
-      origem: contexto.origem,
-      organizationId: organizacao,
-      acao: ACAO_INTERACAO.tarefaAlterada,
-      entidade: 'lead_interacoes',
-      entidadeId: linha.id,
-      antes: { tarefa_status: anterior },
-      depois: { tarefa_status: entrada.status },
-      detalhe: { leadId: linha.lead_id, assunto: linha.assunto },
-    },
-    agora,
-  );
 
   return { ok: true, interacaoId: linha.id, alterou: true };
 }
@@ -443,24 +441,23 @@ export function excluirInteracao(
       { excluido_em: iso, atualizado_em: iso },
       organizacao,
     );
+    registrarEvento(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        acao: ACAO_INTERACAO.excluida,
+        entidade: 'lead_interacoes',
+        entidadeId: linha.id,
+        campo: 'excluido_em',
+        valorAnterior: null,
+        valorNovo: iso,
+        detalhe: { leadId: linha.lead_id, tipo: linha.tipo, assunto: linha.assunto, motivo },
+      },
+      agora,
+    );
   });
-
-  registrarEvento(
-    db,
-    {
-      ator: contexto.ator,
-      origem: contexto.origem,
-      organizationId: organizacao,
-      acao: ACAO_INTERACAO.excluida,
-      entidade: 'lead_interacoes',
-      entidadeId: linha.id,
-      campo: 'excluido_em',
-      valorAnterior: null,
-      valorNovo: iso,
-      detalhe: { leadId: linha.lead_id, tipo: linha.tipo, assunto: linha.assunto, motivo },
-    },
-    agora,
-  );
 
   return { ok: true, interacaoId: linha.id, alterou: true };
 }

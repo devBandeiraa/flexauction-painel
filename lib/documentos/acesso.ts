@@ -156,47 +156,52 @@ function registrarAcesso(
   // não — e o acesso ficaria arquivado numa empresa e auditado em outra.
   const orgId = escopoDeDados(ctx, organizacao);
 
-  repositorio(db, ctx).inserir('documento_acessos', {
-    id: novoId('dac'),
-    documento_id: dados.documentoId,
-    versao_id: dados.versaoId,
-    acao: dados.acao,
-    user_id: ctx.userId ?? null,
-    user_email: contexto.ator.email ?? null,
-    area: contexto.origem.area === 'PAINEL' ? 'PAINEL' : 'CENTRAL',
-    origem_ip: contexto.origem.ip ?? null,
-    origem_user_agent: contexto.origem.userAgent ?? null,
-    motivo: dados.motivo ?? null,
-    link_expira_em: dados.linkExpiraEm ?? null,
-    ocorrido_em: iso,
-  }, orgId);
+  // As duas gravações do acesso — a linha do dossiê e a da trilha global —
+  // entram na mesma transação: falha entre elas deixaria o download contado de
+  // um lado e invisível do outro, e a seção 8 pede os dois (ver D-256).
+  db.transacao(() => {
+    repositorio(db, ctx).inserir('documento_acessos', {
+      id: novoId('dac'),
+      documento_id: dados.documentoId,
+      versao_id: dados.versaoId,
+      acao: dados.acao,
+      user_id: ctx.userId ?? null,
+      user_email: contexto.ator.email ?? null,
+      area: contexto.origem.area === 'PAINEL' ? 'PAINEL' : 'CENTRAL',
+      origem_ip: contexto.origem.ip ?? null,
+      origem_user_agent: contexto.origem.userAgent ?? null,
+      motivo: dados.motivo ?? null,
+      link_expira_em: dados.linkExpiraEm ?? null,
+      ocorrido_em: iso,
+    }, orgId);
 
-  // Emissão de link fica fora da trilha global: ver o cabeçalho do módulo.
-  if (dados.acao === 'LINK_EMITIDO') return;
+    // Emissão de link fica fora da trilha global: ver o cabeçalho do módulo.
+    if (dados.acao === 'LINK_EMITIDO') return;
 
-  const acaoAuditoria =
-    dados.acao === 'DOWNLOAD'
-      ? ACAO_ACESSO_AUDITORIA.baixado
-      : dados.acao === 'VISUALIZACAO'
-        ? ACAO_ACESSO_AUDITORIA.visualizado
-        : ACAO_ACESSO_AUDITORIA.recusado;
+    const acaoAuditoria =
+      dados.acao === 'DOWNLOAD'
+        ? ACAO_ACESSO_AUDITORIA.baixado
+        : dados.acao === 'VISUALIZACAO'
+          ? ACAO_ACESSO_AUDITORIA.visualizado
+          : ACAO_ACESSO_AUDITORIA.recusado;
 
-  registrarEvento(
-    db,
-    {
-      ator: contexto.ator,
-      origem: contexto.origem,
-      organizationId: orgId,
-      acao: acaoAuditoria,
-      entidade: 'documento_versoes',
-      entidadeId: dados.versaoId,
-      detalhe: {
-        documentoId: dados.documentoId,
-        motivo: dados.motivo ?? null,
+    registrarEvento(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: orgId,
+        acao: acaoAuditoria,
+        entidade: 'documento_versoes',
+        entidadeId: dados.versaoId,
+        detalhe: {
+          documentoId: dados.documentoId,
+          motivo: dados.motivo ?? null,
+        },
       },
-    },
-    agora,
-  );
+      agora,
+    );
+  });
 }
 
 /** O dossiê, dentro do tenant da sessão. `null` quando não é desta empresa. */

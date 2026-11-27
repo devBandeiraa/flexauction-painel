@@ -29,7 +29,14 @@ import type { Banco } from '../db/driver.ts';
 import { novoId } from '../dominio/id.ts';
 import { config } from '../config/ambiente.ts';
 import { enviarEmail } from '../integracoes/email/index.ts';
-import { registrarEvento, type Origem } from '../auditoria.ts';
+import {
+  ATOR_SISTEMA,
+  ORIGEM_SISTEMA,
+  registrarAlteracao,
+  registrarEvento,
+  type Ator,
+  type Origem,
+} from '../auditoria.ts';
 
 /** Validade do link de confirmação. Mais folgada que a de senha: o risco é menor. */
 export const VALIDADE_MINUTOS = 60 * 24;
@@ -41,6 +48,7 @@ export const ACAO_CONFIRMACAO = {
   limite: 'cadastro.email.confirmacao_limitada',
   confirmado: 'cadastro.email.confirmado',
   falha: 'cadastro.email.confirmacao_falhou',
+  trocado: 'cadastro.email.trocado',
 } as const;
 
 export function gerarTokenConfirmacao(): string {
@@ -132,47 +140,52 @@ export async function enviarConfirmacaoEmail(
     return { aceito: true, enviado: false, motivo: 'limite_por_hora' };
   }
 
-  db.run(
-    `UPDATE email_confirmation_tokens SET invalidado_em = ?
-      WHERE user_id = ? AND usado_em IS NULL AND invalidado_em IS NULL`,
-    [agora.toISOString(), usuario.id],
-  );
-
   const token = gerarTokenConfirmacao();
   const id = novoId('tnt');
   const expiraEm = new Date(agora.getTime() + VALIDADE_MINUTOS * 60_000);
 
-  db.run(
-    `INSERT INTO email_confirmation_tokens
-       (id, token_hash, user_id, email, ip_solicitante, criado_em, expira_em)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [
-      id,
-      hashToken(token),
-      usuario.id,
-      usuario.email,
-      entrada.origem.ip ?? null,
-      agora.toISOString(),
-      expiraEm.toISOString(),
-    ],
-  );
+  // As duas escritas e a trilha entram juntas (seção 8). Auditar fora da
+  // transação deixava a brecha que o próprio comentário abaixo quer fechar:
+  // token válido no banco e nenhum registro de quem o pediu.
+  db.transacao(() => {
+    db.run(
+      `UPDATE email_confirmation_tokens SET invalidado_em = ?
+        WHERE user_id = ? AND usado_em IS NULL AND invalidado_em IS NULL`,
+      [agora.toISOString(), usuario.id],
+    );
 
-  // Auditoria antes do envio, pelo mesmo motivo do reset de senha: o token já
-  // existe no banco, e processo que morre no meio do `await` do provedor não
-  // pode deixar token válido sem registro de quem o pediu.
-  registrarEvento(
-    db,
-    {
-      ator,
-      origem: entrada.origem,
-      organizationId,
-      acao: ACAO_CONFIRMACAO.enviada,
-      entidade: 'users',
-      entidadeId: usuario.id,
-      detalhe: { tokenId: id, expiraEm: expiraEm.toISOString() },
-    },
-    agora,
-  );
+    db.run(
+      `INSERT INTO email_confirmation_tokens
+         (id, token_hash, user_id, email, ip_solicitante, criado_em, expira_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        hashToken(token),
+        usuario.id,
+        usuario.email,
+        entrada.origem.ip ?? null,
+        agora.toISOString(),
+        expiraEm.toISOString(),
+      ],
+    );
+
+    // Auditoria antes do envio, pelo mesmo motivo do reset de senha: o token já
+    // existe no banco, e processo que morre no meio do `await` do provedor não
+    // pode deixar token válido sem registro de quem o pediu.
+    registrarEvento(
+      db,
+      {
+        ator,
+        origem: entrada.origem,
+        organizationId,
+        acao: ACAO_CONFIRMACAO.enviada,
+        entidade: 'users',
+        entidadeId: usuario.id,
+        detalhe: { tokenId: id, expiraEm: expiraEm.toISOString() },
+      },
+      agora,
+    );
+  });
 
   const url = `${config.appUrl}/cadastro/confirmar?token=${encodeURIComponent(token)}`;
   await enviarEmail({
@@ -291,6 +304,8 @@ export function confirmarEmail(
   const jaEstavaConfirmado = usuario.email_confirmado_em !== null;
   const iso = agora.toISOString();
 
+  // A confirmação e a trilha que a descreve são atômicas (seção 8): e-mail
+  // marcado como confirmado sem evento ficaria sem autor, data e par de valores.
   db.transacao(() => {
     db.run('UPDATE email_confirmation_tokens SET usado_em = ? WHERE id = ?', [iso, linha.id]);
     if (!jaEstavaConfirmado) {
@@ -300,23 +315,23 @@ export function confirmarEmail(
         linha.user_id,
       ]);
     }
-  });
 
-  registrarEvento(
-    db,
-    {
-      ator: { tipo: 'USUARIO', userId: linha.user_id, email: usuario.email, nome: usuario.nome },
-      origem,
-      organizationId: organizacaoDoUsuario(db, linha.user_id),
-      acao: ACAO_CONFIRMACAO.confirmado,
-      entidade: 'users',
-      entidadeId: linha.user_id,
-      campo: 'email_confirmado_em',
-      valorAnterior: usuario.email_confirmado_em,
-      valorNovo: iso,
-    },
-    agora,
-  );
+    registrarEvento(
+      db,
+      {
+        ator: { tipo: 'USUARIO', userId: linha.user_id, email: usuario.email, nome: usuario.nome },
+        origem,
+        organizationId: organizacaoDoUsuario(db, linha.user_id),
+        acao: ACAO_CONFIRMACAO.confirmado,
+        entidade: 'users',
+        entidadeId: linha.user_id,
+        campo: 'email_confirmado_em',
+        valorAnterior: usuario.email_confirmado_em,
+        valorNovo: iso,
+      },
+      agora,
+    );
+  });
 
   return { ok: true, userId: linha.user_id, email: usuario.email, jaEstavaConfirmado };
 }
@@ -333,15 +348,33 @@ export function emailConfirmado(db: Banco, userId: string): boolean {
 /**
  * Trocar o e-mail da conta derruba a confirmação e os tokens pendentes: o
  * endereço novo precisa provar posse por conta própria.
+ *
+ * `contexto` é opcional porque nenhum chamador de produção existe ainda — a
+ * troca é só uma rotina interna até a tela de perfil entrar. Quem chamar de uma
+ * superfície com sessão passa o ator e a origem de lá; sem isso a trilha fica
+ * com `ATOR_SISTEMA`/`ORIGEM_SISTEMA`, que é honesto e não inventa autor.
  */
 export function registrarTrocaDeEmail(
   db: Banco,
   userId: string,
   emailNovo: string,
   agora: Date = new Date(),
+  contexto?: { ator?: Ator; origem?: Origem },
 ): void {
   const iso = agora.toISOString();
+  const normalizado = emailNovo.trim().toLowerCase();
+  // Alteração e trilha numa transação só (seção 8): o endereço anterior e a
+  // data de confirmação derrubada só sobrevivem no evento, e falha entre
+  // gravar e auditar deixaria a troca sem autor, data e par de valores.
   db.transacao(() => {
+    const antes = db.one<{ email: string; email_confirmado_em: string | null }>(
+      'SELECT email, email_confirmado_em FROM users WHERE id = ?',
+      [userId],
+    );
+    // Usuário inexistente não altera nada, e a trilha é append-only: gravar o
+    // evento aqui deixaria para sempre uma troca de e-mail que nunca houve.
+    if (!antes) return;
+
     db.run(
       `UPDATE email_confirmation_tokens SET invalidado_em = ?
         WHERE user_id = ? AND usado_em IS NULL AND invalidado_em IS NULL`,
@@ -349,7 +382,25 @@ export function registrarTrocaDeEmail(
     );
     db.run(
       'UPDATE users SET email = ?, email_confirmado_em = NULL, atualizado_em = ? WHERE id = ?',
-      [emailNovo.trim().toLowerCase(), iso, userId],
+      [normalizado, iso, userId],
+    );
+
+    registrarAlteracao(
+      db,
+      {
+        ator: contexto?.ator ?? ATOR_SISTEMA,
+        origem: contexto?.origem ?? ORIGEM_SISTEMA,
+        organizationId: organizacaoDoUsuario(db, userId),
+        acao: ACAO_CONFIRMACAO.trocado,
+        entidade: 'users',
+        entidadeId: userId,
+        antes: { email: antes.email, email_confirmado_em: antes.email_confirmado_em },
+        depois: { email: normalizado, email_confirmado_em: null },
+        // O endereço novo ainda não provou posse: a trilha diz que a
+        // confirmação caiu junto, que é o motivo de os tokens morrerem.
+        detalhe: { tokensInvalidados: true },
+      },
+      agora,
     );
   });
 }

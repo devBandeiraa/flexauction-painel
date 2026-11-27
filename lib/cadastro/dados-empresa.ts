@@ -544,7 +544,24 @@ export function salvarDadosEmpresa(
   const contatosAntes = contatosDoCadastro(db, ctx, lead.id);
   const tiposEnviados = new Set(contatos.map((c) => c.tipo));
 
-  db.transacao(() => {
+  const depois: Record<string, unknown> = { ...valores };
+  // O número do CPF não vai para a trilha; o fato de ter sido informado ou
+  // retirado, sim. Auditoria não é lugar de reexibir dado pessoal sensível.
+  antes.representante_cpf = antes.representante_cpf ? 'informado' : null;
+  depois.representante_cpf = valores.representante_cpf ? 'informado' : null;
+
+  const base = {
+    ator: contexto.ator,
+    origem: contexto.origem,
+    organizationId: orgId,
+    acao: ACAO_EMPRESA.salvo,
+    entidade: 'leads',
+    entidadeId: lead.id,
+  };
+
+  // Escritas e trilha na mesma transação (seção 8): o valor anterior de cada
+  // campo só existe aqui, e falha entre gravar e auditar o perderia de vez.
+  const ids = db.transacao(() => {
     repo.atualizar('leads', lead.id, { ...valores, atualizado_em: iso });
 
     // A organização é o registro do tenant e nasce com a razão social do passo
@@ -591,71 +608,59 @@ export function salvarDadosEmpresa(
         });
       }
     }
+
+    const gravados = registrarAlteracao(
+      db,
+      { ...base, antes, depois, campos: CAMPOS_EMPRESA },
+      agora,
+    );
+
+    for (const contato of contatos) {
+      const existente = contatosAntes[contato.tipo];
+      const mudou =
+        !existente ||
+        existente.nome !== contato.nome ||
+        (existente.email ?? null) !== contato.email ||
+        (existente.telefone ?? null) !== contato.telefone;
+      if (!mudou) continue;
+      registrarEvento(
+        db,
+        {
+          ...base,
+          acao: ACAO_EMPRESA.contatoSalvo,
+          entidade: 'lead_contatos',
+          entidadeId: existente?.id ?? null,
+          campo: contato.tipo,
+          valorAnterior: existente ? { nome: existente.nome, email: existente.email } : null,
+          valorNovo: { nome: contato.nome, email: contato.email },
+        },
+        agora,
+      );
+    }
+    for (const tipo of TIPOS_CONTATO_CADASTRO) {
+      const existente = contatosAntes[tipo];
+      if (!existente || tiposEnviados.has(tipo)) continue;
+      registrarEvento(
+        db,
+        {
+          ...base,
+          acao: ACAO_EMPRESA.contatoRemovido,
+          entidade: 'lead_contatos',
+          entidadeId: existente.id,
+          campo: tipo,
+          valorAnterior: { nome: existente.nome, email: existente.email },
+          valorNovo: null,
+        },
+        agora,
+      );
+    }
+
+    return gravados;
   });
-
-  const depois: Record<string, unknown> = { ...valores };
-  // O número do CPF não vai para a trilha; o fato de ter sido informado ou
-  // retirado, sim. Auditoria não é lugar de reexibir dado pessoal sensível.
-  antes.representante_cpf = antes.representante_cpf ? 'informado' : null;
-  depois.representante_cpf = valores.representante_cpf ? 'informado' : null;
-
-  const base = {
-    ator: contexto.ator,
-    origem: contexto.origem,
-    organizationId: orgId,
-    acao: ACAO_EMPRESA.salvo,
-    entidade: 'leads',
-    entidadeId: lead.id,
-  };
-  const ids = registrarAlteracao(
-    db,
-    { ...base, antes, depois, campos: CAMPOS_EMPRESA },
-    agora,
-  );
 
   const camposAlterados = CAMPOS_EMPRESA.filter(
     (campo) => String(antes[campo] ?? '') !== String(depois[campo] ?? ''),
   );
-
-  for (const contato of contatos) {
-    const existente = contatosAntes[contato.tipo];
-    const mudou =
-      !existente ||
-      existente.nome !== contato.nome ||
-      (existente.email ?? null) !== contato.email ||
-      (existente.telefone ?? null) !== contato.telefone;
-    if (!mudou) continue;
-    registrarEvento(
-      db,
-      {
-        ...base,
-        acao: ACAO_EMPRESA.contatoSalvo,
-        entidade: 'lead_contatos',
-        entidadeId: existente?.id ?? null,
-        campo: contato.tipo,
-        valorAnterior: existente ? { nome: existente.nome, email: existente.email } : null,
-        valorNovo: { nome: contato.nome, email: contato.email },
-      },
-      agora,
-    );
-  }
-  for (const tipo of TIPOS_CONTATO_CADASTRO) {
-    const existente = contatosAntes[tipo];
-    if (!existente || tiposEnviados.has(tipo)) continue;
-    registrarEvento(
-      db,
-      {
-        ...base,
-        acao: ACAO_EMPRESA.contatoRemovido,
-        entidade: 'lead_contatos',
-        entidadeId: existente.id,
-        campo: tipo,
-        valorAnterior: { nome: existente.nome, email: existente.email },
-        valorNovo: null,
-      },
-      agora,
-    );
-  }
 
   void ids;
   return { ok: true, leadId: lead.id, camposAlterados };

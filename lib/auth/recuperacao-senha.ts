@@ -137,40 +137,44 @@ export async function solicitarRedefinicao(
     return { aceito: true, enviado: false, motivo: 'limite_por_hora' };
   }
 
-  // Pedir um token novo invalida os anteriores: um link válido por vez.
-  db.run(
-    `UPDATE password_reset_tokens SET invalidado_em = ?
-      WHERE user_id = ? AND usado_em IS NULL AND invalidado_em IS NULL`,
-    [agora.toISOString(), usuario.id],
-  );
-
   const token = gerarTokenReset();
   const id = novoId('prt');
   const expiraEm = new Date(agora.getTime() + config.resetSenhaValidadeMinutos * 60_000);
 
-  db.run(
-    `INSERT INTO password_reset_tokens
-       (id, token_hash, user_id, ip_solicitante, criado_em, expira_em)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [id, hashToken(token), usuario.id, entrada.ip ?? null, agora.toISOString(), expiraEm.toISOString()],
-  );
+  // Seção 8: invalidação dos tokens anteriores, token novo e a trilha que os
+  // descreve entram juntos — token válido sem evento não teria quem o pediu.
+  db.transacao(() => {
+    // Pedir um token novo invalida os anteriores: um link válido por vez.
+    db.run(
+      `UPDATE password_reset_tokens SET invalidado_em = ?
+        WHERE user_id = ? AND usado_em IS NULL AND invalidado_em IS NULL`,
+      [agora.toISOString(), usuario.id],
+    );
 
-  // A auditoria vem **antes** do envio. O token já existe no banco neste
-  // ponto; se o processo morrer durante o `await` do provedor de e-mail — numa
-  // plataforma que recicla a função depois de responder, por exemplo —, ficaria
-  // um token válido sem nenhum registro de quem o pediu. O evento não depende
-  // do resultado do envio; a falha de envio, quando houver, vira evento próprio.
-  registrarAutenticacao(
-    db,
-    {
-      ...comum,
-      acao: ACAO.senhaResetSolicitado,
-      userId: usuario.id,
-      nome: usuario.nome,
-      detalhe: { resultado: 'enviado', tokenId: id, expiraEm: expiraEm.toISOString() },
-    },
-    agora,
-  );
+    db.run(
+      `INSERT INTO password_reset_tokens
+         (id, token_hash, user_id, ip_solicitante, criado_em, expira_em)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [id, hashToken(token), usuario.id, entrada.ip ?? null, agora.toISOString(), expiraEm.toISOString()],
+    );
+
+    // A auditoria vem **antes** do envio. O token já existe no banco neste
+    // ponto; se o processo morrer durante o `await` do provedor de e-mail — numa
+    // plataforma que recicla a função depois de responder, por exemplo —, ficaria
+    // um token válido sem nenhum registro de quem o pediu. O evento não depende
+    // do resultado do envio; a falha de envio, quando houver, vira evento próprio.
+    registrarAutenticacao(
+      db,
+      {
+        ...comum,
+        acao: ACAO.senhaResetSolicitado,
+        userId: usuario.id,
+        nome: usuario.nome,
+        detalhe: { resultado: 'enviado', tokenId: id, expiraEm: expiraEm.toISOString() },
+      },
+      agora,
+    );
+  });
 
   const url = `${config.appUrl}${caminhoDaArea(entrada.escopo)}/redefinir-senha?token=${encodeURIComponent(token)}`;
   await enviarEmail({
@@ -299,37 +303,37 @@ export async function redefinirSenha(
       [agora.toISOString(), leitura.userId],
     );
     sessoesRevogadas = revogarSessoesDoUsuario(db, leitura.userId, 'troca_de_senha', agora);
-  });
 
-  registrarAutenticacao(
-    db,
-    {
-      acao: ACAO.senhaResetConcluido,
-      area,
-      userId: leitura.userId,
-      email: leitura.email,
-      nome: leitura.nome,
-      ip: entrada.ip ?? null,
-      userAgent: entrada.userAgent ?? null,
-      detalhe: { tokenId: leitura.registro.id, sessoesRevogadas },
-    },
-    agora,
-  );
-  // Evento próprio para o campo: a trilha diz que a senha mudou, sem o valor.
-  registrarAutenticacao(
-    db,
-    {
-      acao: ACAO.senhaAlterada,
-      area,
-      userId: leitura.userId,
-      email: leitura.email,
-      nome: leitura.nome,
-      ip: entrada.ip ?? null,
-      userAgent: entrada.userAgent ?? null,
-      detalhe: { origem: 'recuperacao_de_senha' },
-    },
-    agora,
-  );
+    registrarAutenticacao(
+      db,
+      {
+        acao: ACAO.senhaResetConcluido,
+        area,
+        userId: leitura.userId,
+        email: leitura.email,
+        nome: leitura.nome,
+        ip: entrada.ip ?? null,
+        userAgent: entrada.userAgent ?? null,
+        detalhe: { tokenId: leitura.registro.id, sessoesRevogadas },
+      },
+      agora,
+    );
+    // Evento próprio para o campo: a trilha diz que a senha mudou, sem o valor.
+    registrarAutenticacao(
+      db,
+      {
+        acao: ACAO.senhaAlterada,
+        area,
+        userId: leitura.userId,
+        email: leitura.email,
+        nome: leitura.nome,
+        ip: entrada.ip ?? null,
+        userAgent: entrada.userAgent ?? null,
+        detalhe: { origem: 'recuperacao_de_senha' },
+      },
+      agora,
+    );
+  });
 
   await enviarEmail({
     para: { email: leitura.email, nome: leitura.nome },

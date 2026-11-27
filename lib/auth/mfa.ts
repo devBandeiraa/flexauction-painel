@@ -270,20 +270,19 @@ export function confirmarInscricaoMfa(
         [novoId('rec'), userId, hashCodigo(c), quando],
       );
     }
+    registrarAutenticacao(
+      db,
+      {
+        acao: ACAO.mfaInscrito,
+        area: areaDoEscopo(u.escopo),
+        userId,
+        email: u.email,
+        nome: u.nome,
+        detalhe: { algoritmo: ALGORITMO_TOTP, codigosRecuperacao: codigos.length },
+      },
+      agora,
+    );
   });
-
-  registrarAutenticacao(
-    db,
-    {
-      acao: ACAO.mfaInscrito,
-      area: areaDoEscopo(u.escopo),
-      userId,
-      email: u.email,
-      nome: u.nome,
-      detalhe: { algoritmo: ALGORITMO_TOTP, codigosRecuperacao: codigos.length },
-    },
-    agora,
-  );
 
   return { ok: true, codigosRecuperacao: codigos };
 }
@@ -337,16 +336,20 @@ export function verificarMfa(
     if (registro.ultimo_passo !== null && conferencia.passo <= registro.ultimo_passo) {
       return registrarFalha('codigo_reutilizado');
     }
-    db.run('UPDATE mfa_secrets SET ultimo_passo = ?, atualizado_em = ? WHERE id = ?', [
-      conferencia.passo,
-      agora.toISOString(),
-      registro.id,
-    ]);
-    registrarAutenticacao(
-      db,
-      { acao: ACAO.mfaVerificado, area, userId, email: u.email, nome: u.nome, detalhe: { via: 'totp' } },
-      agora,
-    );
+    // Seção 8: o passo consumido e a trilha da verificação são atômicos — passo
+    // gravado sem evento deixaria a verificação sem autor e data.
+    db.transacao(() => {
+      db.run('UPDATE mfa_secrets SET ultimo_passo = ?, atualizado_em = ? WHERE id = ?', [
+        conferencia.passo,
+        agora.toISOString(),
+        registro.id,
+      ]);
+      registrarAutenticacao(
+        db,
+        { acao: ACAO.mfaVerificado, area, userId, email: u.email, nome: u.nome, detalhe: { via: 'totp' } },
+        agora,
+      );
+    });
     return {
       ok: true,
       via: 'totp',
@@ -363,20 +366,25 @@ export function verificarMfa(
   const achado = disponiveis.find((c) => comparacaoConstante(c.codigo_hash, alvo));
   if (!achado) return registrarFalha('codigo_invalido');
 
-  db.run('UPDATE mfa_recovery_codes SET usado_em = ? WHERE id = ?', [agora.toISOString(), achado.id]);
-  const restantes = estadoMfa(db, userId).codigosRecuperacaoRestantes;
-  registrarAutenticacao(
-    db,
-    {
-      acao: ACAO.mfaVerificado,
-      area,
-      userId,
-      email: u.email,
-      nome: u.nome,
-      detalhe: { via: 'recuperacao', restantes },
-    },
-    agora,
-  );
+  // Seção 8: o consumo do código e a trilha que o descreve são atômicos — código
+  // gasto sem evento deixaria o uso do fator de recuperação sem rastro.
+  const restantes = db.transacao(() => {
+    db.run('UPDATE mfa_recovery_codes SET usado_em = ? WHERE id = ?', [agora.toISOString(), achado.id]);
+    const sobrando = estadoMfa(db, userId).codigosRecuperacaoRestantes;
+    registrarAutenticacao(
+      db,
+      {
+        acao: ACAO.mfaVerificado,
+        area,
+        userId,
+        email: u.email,
+        nome: u.nome,
+        detalhe: { via: 'recuperacao', restantes: sobrando },
+      },
+      agora,
+    );
+    return sobrando;
+  });
   return { ok: true, via: 'recuperacao', codigosRecuperacaoRestantes: restantes };
 }
 
@@ -399,19 +407,19 @@ export function regerarCodigosRecuperacao(db: Banco, userId: string, agora = new
         [novoId('rec'), userId, hashCodigo(c), quando],
       );
     }
+    registrarAutenticacao(
+      db,
+      {
+        acao: ACAO.mfaCodigosRegerados,
+        area: areaDoEscopo(u.escopo),
+        userId,
+        email: u.email,
+        nome: u.nome,
+        detalhe: { quantidade: codigos.length },
+      },
+      agora,
+    );
   });
-  registrarAutenticacao(
-    db,
-    {
-      acao: ACAO.mfaCodigosRegerados,
-      area: areaDoEscopo(u.escopo),
-      userId,
-      email: u.email,
-      nome: u.nome,
-      detalhe: { quantidade: codigos.length },
-    },
-    agora,
-  );
   return codigos;
 }
 
@@ -427,17 +435,17 @@ export function desativarMfa(db: Banco, userId: string, agora = new Date()): voi
   db.transacao(() => {
     db.run('DELETE FROM mfa_recovery_codes WHERE user_id = ?', [userId]);
     db.run('DELETE FROM mfa_secrets WHERE user_id = ?', [userId]);
+    registrarAutenticacao(
+      db,
+      {
+        acao: ACAO.mfaDesativado,
+        area: areaDoEscopo(u.escopo),
+        userId,
+        email: u.email,
+        nome: u.nome,
+        detalhe: { motivo: 'desativado_pelo_usuario' },
+      },
+      agora,
+    );
   });
-  registrarAutenticacao(
-    db,
-    {
-      acao: ACAO.mfaDesativado,
-      area: areaDoEscopo(u.escopo),
-      userId,
-      email: u.email,
-      nome: u.nome,
-      detalhe: { motivo: 'desativado_pelo_usuario' },
-    },
-    agora,
-  );
 }
