@@ -372,9 +372,11 @@ describe('conversão — o contrato nasce da proposta aceita, sem redigitação'
     const lead = c.db.one<{ status: string }>('SELECT status FROM leads WHERE id = ?', ['led_1']);
     assert.equal(lead?.status, 'NEGOCIACAO');
 
-    // Nem acesso, nem assinatura, nem cobrança. O que ainda não existe é
-    // conferido pela ausência da tabela; o que existe, por nenhuma linha
-    // (D-227).
+    // Nem acesso, nem assinatura, nem cobrança. **Hoje nenhuma destas seis
+    // tabelas existe**, então este laço é sentinela das fases 5 e 6 (D-227) e
+    // não prova nada agora: o que sustenta o inegociável neste instante são as
+    // duas comparações de status acima e a contagem abaixo. Quando a tabela
+    // nascer, o laço passa a cobrar nenhuma linha, sem ninguém lembrar dele.
     const tabelas = c.db
       .query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
       .map((l) => l.name);
@@ -414,8 +416,9 @@ describe('conversão — o contrato nasce da proposta aceita, sem redigitação'
     // Recusa não deixa contrato pela metade: a transação não gravou nada.
     assert.equal(c.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM contratos')?.n, 0);
 
-    const outro = ctxComPapel(c.db, 'COMERCIAL');
-    assert.ok(outro);
+    // `ctxComPapel` aqui serve só para criar a linha `usr_comercial` em
+    // `users` com escopo FLEX: é um id de responsável que existe e é da Flex.
+    ctxComPapel(c.db, 'COMERCIAL');
     const r = converterPropostaEmContrato(
       c.db,
       c.ctxFlex,
@@ -643,6 +646,133 @@ describe('conversão — o que não converte', () => {
   });
 });
 
+describe('conversão — o que não converte (continuação)', () => {
+  test('responsável de outra empresa, inativo ou excluído é recusado', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId } = await propostaAceita(c);
+
+    // `usr_b` é usuário **cliente da Beta**. Gravá-lo como responsável do
+    // contrato da Alfa faria a ficha nomear alguém da outra empresa, e toda
+    // rotina futura que avise o responsável mandaria dado contratual da Alfa
+    // para a Beta (achado 1 da revisão da 3.14).
+    c.db.run(
+      `INSERT INTO users (id, escopo, nome, email, senha_hash, ativo, excluido_em, criado_em, atualizado_em)
+       VALUES ('usr_desligado', 'FLEX', 'Saiu da Flex', 'saiu@flex.test', 'h', 0, ?, ?, ?)`,
+      [AGORA, AGORA, AGORA],
+    );
+
+    for (const alvo of ['usr_b', 'usr_a', 'usr_desligado']) {
+      const r = converterPropostaEmContrato(
+        c.db,
+        c.ctxFlex,
+        { organizacao: 'org_a', propostaId, responsavelUserId: alvo },
+        em(CONVERSAO),
+      );
+      assert.deepEqual(
+        r,
+        { ok: false, motivo: 'responsavel_invalido', campo: 'responsavelUserId' },
+        `${alvo} foi aceito como responsável de contrato`,
+      );
+    }
+    assert.equal(c.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM contratos')?.n, 0);
+    c.db.close();
+  });
+
+  test('responsável que a proposta já tinha é herdado mesmo depois de a pessoa sair', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId } = await propostaAceita(c);
+    // O vínculo é histórico: recusar a conversão porque quem conduzia saiu da
+    // Flex travaria uma operação legítima por um dado que ninguém digitou
+    // agora. `ON DELETE SET NULL` é quem cuida da saída.
+    c.db.run("UPDATE users SET ativo = 0 WHERE id = 'usr_f'");
+
+    const r = converterPropostaEmContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId },
+      em(CONVERSAO),
+    );
+    assert.equal(r.ok, true, JSON.stringify(r));
+    if (!r.ok) throw new Error('inalcançável');
+    assert.equal(contrato(c, r.contratoId)?.responsavel_user_id, 'usr_f');
+    c.db.close();
+  });
+
+  test('o banco também recusa o segundo contrato vivo da mesma proposta', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId } = await propostaAceita(c);
+    const primeiro = converterPropostaEmContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId },
+      em(CONVERSAO),
+    );
+    assert.equal(primeiro.ok, true, JSON.stringify(primeiro));
+
+    // D-232 passou a ter árbitro no banco (migração 015): a aplicação recusa
+    // com motivo, e uma escrita que passe por cima dela também não cria o
+    // gêmeo (achado 4 da revisão).
+    assert.throws(
+      () =>
+        c.db.run(
+          `INSERT INTO contratos
+             (id, organization_id, proposta_id, codigo, titulo, status, status_em, criado_em, atualizado_em)
+           VALUES ('ctr_gemeo', 'org_a', ?, 'CTR-2026-9999', 'Gêmeo', 'RASCUNHO', ?, ?, ?)`,
+          [propostaId, AGORA, AGORA, AGORA],
+        ),
+      /idx_contratos_proposta_viva|UNIQUE/,
+    );
+    assert.equal(c.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM contratos')?.n, 1);
+    c.db.close();
+  });
+
+  test('o número continua de onde o ano parou, inclusive sobre linha gravada por fora', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId } = await propostaAceita(c);
+    // Sem passar pela conversão: é o caminho de importação, e `proximoCodigo`
+    // tem de contá-lo. Sem este teste, a sequência só era exercida pela
+    // própria função que a produz (achado 5 da revisão).
+    c.db.run(
+      `INSERT INTO contratos
+         (id, organization_id, codigo, titulo, status, status_em, criado_em, atualizado_em)
+       VALUES ('ctr_antigo', 'org_a', 'CTR-2026-0007', 'Importado', 'RASCUNHO', ?, ?, ?)`,
+      [AGORA, AGORA, AGORA],
+    );
+
+    const r = converterPropostaEmContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId },
+      em(CONVERSAO),
+    );
+    assert.equal(r.ok && r.codigo, 'CTR-2026-0008');
+    c.db.close();
+  });
+
+  test('proposta aceita sem nenhuma versão atual devolve versao_inexistente', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const { propostaId, versaoId } = await propostaAceita(c);
+    // Dado corrompido: a proposta ficou ACEITA e a versão deixou de ser a
+    // atual. `versao_inexistente` é um dos motivos declarados, e nenhum teste
+    // o exercia (achado 5 da revisão).
+    c.db.run('UPDATE proposta_versoes SET atual = 0 WHERE id = ?', [versaoId]);
+
+    const r = converterPropostaEmContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', propostaId },
+      em(CONVERSAO),
+    );
+    assert.deepEqual(r, { ok: false, motivo: 'versao_inexistente' });
+    c.db.close();
+  });
+});
+
 describe('conversão — trilha', () => {
   test('a conversão deixa autor, data e o caminho de volta até a versão de proposta', async () => {
     const c = cenarioDuasEmpresas();
@@ -674,6 +804,30 @@ describe('conversão — trilha', () => {
     // A lista do que veio copiado: é o que uma auditoria precisa para refazer
     // o caminho até a versão congelada e conferir que nada foi digitado.
     assert.deepEqual(detalhe.herdado, [...COLUNAS_HERDADAS]);
+
+    // E os **valores** herdados, com par anterior/novo, uma linha por coluna:
+    // sem isto, dez condições comerciais entravam no banco sem nenhum valor na
+    // trilha (achado 7 da revisão).
+    const daVersao = eventosDaEntidade(c.db, 'contrato_versoes', r.versaoId);
+    const porCampo = new Map(daVersao.map((l) => [l.campo, l]));
+    const versao = versaoDoContrato(c, r.contratoId);
+    // Uma linha por coluna que **passou a valer algo**: `registrarAlteracao`
+    // não grava campo cujo antes e depois são iguais, e aqui o antes é sempre
+    // nulo — então coluna herdada nula (reajuste sem observação, neste
+    // cenário) não gera linha, e é certo que não gere.
+    const comValor = COLUNAS_HERDADAS.filter((coluna) => versao?.[coluna] !== null);
+    assert.equal(daVersao.length, comValor.length);
+    assert.ok(comValor.length >= 9);
+    for (const coluna of comValor) {
+      const linha = porCampo.get(coluna);
+      assert.ok(linha, `a trilha não registrou ${coluna}`);
+      assert.equal(linha?.valor_anterior, null);
+      assert.equal(linha?.acao, ACAO_CONTRATO.convertido);
+      assert.equal(linha?.ator_user_id, 'usr_f');
+    }
+    assert.equal(porCampo.get('prazo_meses')?.valor_novo, '24');
+    assert.equal(porCampo.get('pagamento_periodicidade')?.valor_novo, 'TRIMESTRAL');
+    assert.equal(porCampo.get('escopo')?.valor_novo, CONDICOES.escopo);
     c.db.close();
   });
 });
@@ -733,9 +887,23 @@ describe('conversão — alcance: empresa, permissão e papel', () => {
 
     assert.ok(contratoDaProposta(c.db, c.ctxFlex, propostaId, 'org_a'));
     assert.equal(contratoDaProposta(c.db, c.ctxFlex, propostaId, 'org_b'), null);
-    // E a sessão da empresa B, mesmo com o id da proposta da A na mão, não
-    // alcança o contrato dela.
-    assert.equal(contratoDaProposta(c.db, c.ctxClienteB, propostaId, 'org_b'), null);
+    // Nenhuma sessão de empresa lê daqui, nem a da própria empresa com a
+    // própria organização: `contrato.ler` é de área AMBAS, mas esta leitura é
+    // do Painel, e o que ela devolveria é um RASCUNHO que nunca foi
+    // apresentado (D-234). A guarda de escopo barra antes de a pergunta chegar
+    // ao tenant — por isso o erro é **este**, e não `AcessoCruzadoError`. A
+    // asserção antiga ("Beta pedindo org_b não acha nada") passava só por
+    // falta de massa na Beta, e não provava nada (achado 6 da revisão).
+    for (const [alvo, organizacao] of [
+      [c.ctxClienteA, 'org_a'],
+      [c.ctxClienteB, 'org_a'],
+      [c.ctxClienteB, 'org_b'],
+    ] as const) {
+      assert.throws(
+        () => contratoDaProposta(c.db, alvo, propostaId, organizacao),
+        EscopoIncorretoError,
+      );
+    }
     c.db.close();
   });
 

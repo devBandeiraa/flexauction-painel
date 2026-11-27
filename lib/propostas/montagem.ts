@@ -73,6 +73,7 @@ import type { Banco } from '../db/driver.ts';
 import { repositorio } from '../db/repositorio.ts';
 import { escopoDeDados, type Contexto } from '../tenant/contexto.ts';
 import { exigirTodas } from '../auth/rbac.ts';
+import { eUsuarioDaFlex } from '../auth/responsavel.ts';
 import { registrarEvento, registrarAlteracao, type Ator, type Origem } from '../auditoria.ts';
 import { novoId } from '../dominio/id.ts';
 import { eStatusLead } from '../dominio/lead-status.ts';
@@ -761,14 +762,17 @@ export function criarProposta(
     }
   }
 
-  // Responsável é usuário da Flex, e qual papel ele tem é assunto do RBAC, não
-  // desta coluna. O que se confere é que o id existe: `ON DELETE SET NULL`
-  // cuida da saída da pessoa, mas id inventado faria a chave estrangeira
-  // recusar com erro de banco em vez de motivo legível.
-  const responsavel = limpar(entrada.responsavelUserId) ?? contexto.ator.userId ?? null;
-  if (responsavel && !db.one<{ id: string }>('SELECT id FROM users WHERE id = ?', [responsavel])) {
+  // Responsável é **usuário da Flex, ativo e não excluído**, pela conferência
+  // única de `eUsuarioDaFlex`: qual papel ele tem segue sendo assunto do RBAC,
+  // mas a que lado da plataforma ele pertence não. Conferir só a existência do
+  // id deixava gravar um usuário cliente de **outra** empresa como responsável
+  // (achado 1 da revisão da 3.14, que apontou este ponto e o de
+  // `atualizarProposta` junto com o da conversão).
+  const pedido = limpar(entrada.responsavelUserId);
+  if (pedido && !eUsuarioDaFlex(db, pedido)) {
     return { ok: false, motivo: 'responsavel_invalido', campo: 'responsavelUserId' };
   }
+  const responsavel = pedido ?? contexto.ator.userId ?? null;
 
   const propostaId = novoId('prp');
   const versaoId = novoId('pvs');
@@ -901,10 +905,12 @@ export function atualizarProposta(
       entrada.responsavelUserId === undefined
         ? proposta.responsavel_user_id
         : limpar(entrada.responsavelUserId);
+    // Mesma conferência de `criarProposta`, e só sobre a mudança: manter o
+    // responsável que já estava lá não se recusa por ele ter saído da Flex.
     if (
       responsavel &&
       responsavel !== proposta.responsavel_user_id &&
-      !db.one<{ id: string }>('SELECT id FROM users WHERE id = ?', [responsavel])
+      !eUsuarioDaFlex(db, responsavel)
     ) {
       return {
         ok: false,

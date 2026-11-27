@@ -38,7 +38,8 @@ import type { Banco } from '../db/driver.ts';
 import { repositorio } from '../db/repositorio.ts';
 import { escopoDeDados, type Contexto } from '../tenant/contexto.ts';
 import { exigirEscopo, exigirTodas } from '../auth/rbac.ts';
-import { registrarEvento } from '../auditoria.ts';
+import { eUsuarioDaFlex } from '../auth/responsavel.ts';
+import { registrarAlteracao, registrarEvento } from '../auditoria.ts';
 import { novoId } from '../dominio/id.ts';
 import {
   propostaDaEquipe,
@@ -58,7 +59,19 @@ export const ACAO_CONTRATO = {
  * herdadas são o que a empresa vai pagar, então `preco.ler` não é opcional
  * aqui mais do que lá. `contrato.editar` é a permissão do ato em si.
  */
-const PERMISSOES_CONVERTER = ['contrato.editar', 'proposta.ler', 'preco.ler'] as const;
+const PERMISSOES_CONVERTER = [
+  'contrato.editar',
+  // `contrato.ler` porque a conversão **lê** contrato: ela chama
+  // `contratoDaProposta` dentro da transação, e sem a permissão na guarda a
+  // recusa sairia como exceção crua no meio da escrita, depois das leituras,
+  // quebrando a promessa `{ ok: false, motivo }` do módulo. Nenhum papel
+  // semeado hoje tem `contrato.editar` sem `contrato.ler`, e é justamente por
+  // isso que a amarra fica no código e não na esperança de o catálogo
+  // continuar assim (D-209, achado 3 da revisão da 3.14).
+  'contrato.ler',
+  'proposta.ler',
+  'preco.ler',
+] as const;
 
 /** Prefixo do número do contrato. Ver `proximoCodigo`. */
 const PREFIXO_CODIGO = 'CTR';
@@ -167,32 +180,54 @@ function eColisaoDeCodigo(erro: unknown): boolean {
 /**
  * O contrato que já nasceu desta proposta, se houver.
  *
- * Exportada porque a tela precisa da mesma resposta para decidir entre
- * oferecer o botão de converter e levar ao contrato que existe — e duas
+ * Exportada porque a tela do Painel precisa da mesma resposta para decidir
+ * entre oferecer o botão de converter e levar ao contrato que existe — e duas
  * consultas com a mesma pergunta divergiriam. Contrato excluído logicamente
  * **não** conta: ele é rascunho descartado (D-230 só permite excluir
  * rascunho), e descartar existe justamente para poder converter de novo.
+ *
+ * **Escopo `FLEX`, e não só `contrato.ler`** (achado 2 da revisão da 3.14).
+ * `contrato.ler` é permissão de área `AMBAS`, e quatro papéis de cliente a
+ * têm: sem a guarda de escopo, uma sessão da Central recebia aqui o contrato
+ * em `RASCUNHO` da própria empresa — um instrumento que nunca foi
+ * apresentado, cuja redação ainda vai mudar. Isolamento entre empresas estava
+ * íntegro; o que faltava era não mostrar ao cliente o que ainda não existe
+ * para ele. A leitura de contrato da Central é a tarefa 4.10, e ela nasce com
+ * o recorte dela (D-234).
  */
 export function contratoDaProposta(
   db: Banco,
   ctx: Contexto,
   propostaId: string,
   organizacao: string | null,
-): { id: string; codigo: string; status: string } | null {
+): { id: string; codigo: string; status: string; total: number } | null {
+  exigirEscopo(ctx, 'FLEX');
   exigirTodas(ctx, ['contrato.ler']);
   const orgId = escopoDeDados(ctx, organizacao);
-  const linhas = repositorio(db, ctx).lista<{ id: string; codigo: string; status: string }>(
-    'contratos',
-    {
+  const repo = repositorio(db, ctx);
+  const linhas = repo.lista<{ id: string; codigo: string; status: string }>('contratos', {
+    organizacao: orgId,
+    colunas: ['id', 'codigo', 'status'],
+    onde: 'proposta_id = ?',
+    parametros: [propostaId],
+    // **Descendente**, e com a contagem ao lado: `015` passou a impedir dois
+    // contratos vivos da mesma proposta, mas enquanto a ordem era ascendente
+    // com `limite: 1` um gêmeo gravado por fora ficava invisível para a tela
+    // em vez de aparecer (achado 4 da revisão). Esconder a divergência é pior
+    // do que mostrá-la.
+    ordem: { coluna: 'criado_em', direcao: 'desc' },
+    limite: 1,
+  });
+  const primeira = linhas[0];
+  if (!primeira) return null;
+  return {
+    ...primeira,
+    total: repo.contar('contratos', {
       organizacao: orgId,
-      colunas: ['id', 'codigo', 'status'],
       onde: 'proposta_id = ?',
       parametros: [propostaId],
-      ordem: { coluna: 'criado_em' },
-      limite: 1,
-    },
-  );
-  return linhas[0] ?? null;
+    }),
+  };
 }
 
 /**
@@ -259,20 +294,23 @@ export function converterPropostaEmContrato(
           return { ok: false, motivo: 'contrato_existente', contratoId: existente.id };
         }
 
-        // Mesma conferência de `criarProposta`: id inventado faria a chave
-        // estrangeira recusar com erro de banco em vez de motivo legível.
-        // Qual papel a pessoa tem é assunto do RBAC, não desta coluna.
-        const responsavel =
-          limpar(entrada.responsavelUserId) ??
-          proposta.responsavel_user_id ??
-          contexto.ator.userId ??
-          null;
-        if (
-          responsavel &&
-          !db.one<{ id: string }>('SELECT id FROM users WHERE id = ?', [responsavel])
-        ) {
+        // O responsável é **usuário da Flex, ativo e não excluído** — a regra
+        // que `009_crm.sql` escreveu e que `interacoes.ts` cumpre. Conferir só
+        // a existência do id deixava gravar na ficha da Alfa um usuário
+        // cliente da Beta como responsável, e qualquer rotina futura que
+        // notifique o responsável mandaria dado contratual da Alfa para a
+        // outra empresa (achado 1 da revisão da 3.14). Qual **papel** a pessoa
+        // tem continua sendo assunto do RBAC; a que empresa ela pertence, não.
+        // A conferência recai sobre o que a **entrada** mandou. Herdar o
+        // responsável que a proposta já tinha não se recusa por a pessoa ter
+        // saído da Flex depois: o vínculo é histórico, `ON DELETE SET NULL`
+        // cuida da saída, e recusar ali travaria uma conversão legítima por
+        // causa de um dado que ninguém digitou agora.
+        const pedido = limpar(entrada.responsavelUserId);
+        if (pedido && !eUsuarioDaFlex(db, pedido)) {
           return { ok: false, motivo: 'responsavel_invalido', campo: 'responsavelUserId' };
         }
+        const responsavel = pedido ?? proposta.responsavel_user_id ?? contexto.ator.userId ?? null;
 
         const repo = repositorio(db, ctx);
         const codigo = proximoCodigo(db, agora.getUTCFullYear());
@@ -355,6 +393,28 @@ export function converterPropostaEmContrato(
               // até a versão congelada.
               herdado: [...COLUNAS_HERDADAS],
             },
+          },
+          agora,
+        );
+
+        // E os **valores** herdados, com par anterior/novo, que é o que a
+        // seção 8 cobra de toda alteração relevante. O evento acima diz *o que
+        // aconteceu* e de onde veio; estas linhas dizem *o que passou a
+        // valer* — dez condições comerciais entrando no banco sem nenhum valor
+        // na trilha era o único ponto cego do fluxo (achado 7 da revisão).
+        // `antes` é nulo em todas: a versão acabou de nascer.
+        registrarAlteracao(
+          db,
+          {
+            ator: contexto.ator,
+            origem: contexto.origem,
+            organizationId: organizacao,
+            acao: ACAO_CONTRATO.convertido,
+            entidade: 'contrato_versoes',
+            entidadeId: versaoId,
+            antes: Object.fromEntries(COLUNAS_HERDADAS.map((coluna) => [coluna, null])),
+            depois: herdadas,
+            campos: [...COLUNAS_HERDADAS],
           },
           agora,
         );
