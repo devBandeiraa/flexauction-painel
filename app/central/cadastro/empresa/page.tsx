@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { MolduraCadastro } from '@/components/cadastro/MolduraCadastro';
+import { IdentidadeNoCadastro } from '@/components/central/IdentidadeNoCadastro';
 import { FormularioEmpresa } from '@/components/cadastro/FormularioEmpresa';
 import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
 import { Aviso } from '@/components/ui/Aviso';
@@ -117,7 +118,7 @@ export default function PassoEmpresaPage() {
 
   if (!lead) {
     return (
-      <MolduraCadastro>
+      <MolduraCadastro identidade={<IdentidadeNoCadastro />}>
         <div className="space-y-6">
           <CabecalhoTarefa
             titulo="Nenhum cadastro em aberto"
@@ -151,7 +152,7 @@ export default function PassoEmpresaPage() {
   const temRascunho = Object.keys(digitado).length > 0;
 
   return (
-    <MolduraCadastro passos={passos}>
+    <MolduraCadastro passos={passos} identidade={<IdentidadeNoCadastro />}>
       <div className="space-y-7">
         {/* O apoio acompanha o estado: prometer "salve e volte quando quiser"
             logo acima do aviso de que o cadastro já foi enviado seria a tela

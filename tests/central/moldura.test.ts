@@ -1,0 +1,137 @@
+/**
+ * Moldura da Central: identidade do cabeçalho e navegação (tarefa 4.1).
+ *
+ * O que este arquivo afirma:
+ *
+ *  1. **a identidade é da empresa da sessão**, e a de Beta não aparece na
+ *     sessão de Alfa nem com as duas empresas no mesmo banco;
+ *  2. **a leitura tem guarda própria**: sessão da equipe Flex é recusada por
+ *     escopo, porque a Flex vê a ficha do cliente no Painel, com `cliente.ler`
+ *     e com trilha, e não pela moldura da Central;
+ *  3. **a navegação não oferece o que o perfil não abre**: o item do cadastro
+ *     exige `cadastro.ler`, a mesma chave que a biblioteca do cadastro confere
+ *     (D-278), e por isso nenhum item leva a uma tela de "sem permissão";
+ *  4. **"Início" é página atual só na raiz** — a marcação por prefixo
+ *     acenderia o item em toda tela da área.
+ */
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { cenarioDuasEmpresas, ctxComPapel } from '../ajuda/cenario.ts';
+import { identidadeDaCentral } from '../../lib/central/identidade.ts';
+import { EscopoIncorretoError } from '../../lib/auth/rbac.ts';
+import { SemOrganizacaoError } from '../../lib/tenant/contexto.ts';
+import { definirEscritor } from '../../lib/log.ts';
+
+// `navegacao.ts` é código de tela e importa pelo alias `@/`, que o Node não
+// resolve sozinho. `next-falso.ts` registra o gancho de resolução, e por isso a
+// navegação entra por `await import`: depois do gancho, não junto dele.
+import '../ajuda/next-falso.ts';
+const { navegacaoDaCentral } = await import('../../components/central/navegacao.ts');
+
+definirEscritor(() => {});
+
+describe('identidade do cabeçalho da Central', () => {
+  test('cada empresa recebe o próprio nome, e nunca o da outra', () => {
+    const cenario = cenarioDuasEmpresas();
+
+    const alfa = identidadeDaCentral(cenario.db, cenario.ctxClienteA);
+    const beta = identidadeDaCentral(cenario.db, cenario.ctxClienteB);
+
+    assert.equal(alfa.empresa, 'Alfa Leilões Ltda');
+    assert.equal(alfa.usuario.nome, 'Ana (Alfa)');
+    assert.equal(beta.empresa, 'Beta Leilões Ltda');
+    assert.notEqual(alfa.empresa, beta.empresa);
+  });
+
+  test('o nome fantasia vence a razão social quando existe', () => {
+    const cenario = cenarioDuasEmpresas();
+    cenario.db.run('UPDATE organizations SET nome_fantasia = ? WHERE id = ?', [
+      'Alfa Leilões',
+      cenario.orgA,
+    ]);
+
+    assert.equal(identidadeDaCentral(cenario.db, cenario.ctxClienteA).empresa, 'Alfa Leilões');
+  });
+
+  test('o perfil sai pelo nome do papel, não pela chave', () => {
+    const cenario = cenarioDuasEmpresas();
+    const papel = cenario.db.one<{ nome: string }>('SELECT nome FROM roles WHERE chave = ?', [
+      cenario.ctxClienteA.papel,
+    ]);
+
+    assert.equal(identidadeDaCentral(cenario.db, cenario.ctxClienteA).usuario.papel, papel?.nome);
+    assert.notEqual(papel?.nome, cenario.ctxClienteA.papel);
+  });
+
+  test('sessão da equipe Flex é recusada por escopo', () => {
+    const cenario = cenarioDuasEmpresas();
+
+    assert.throws(
+      () => identidadeDaCentral(cenario.db, cenario.ctxFlex),
+      (erro: unknown) => erro instanceof EscopoIncorretoError,
+    );
+  });
+
+  test('sessão de cliente sem organização não devolve dado de empresa nenhuma', () => {
+    const cenario = cenarioDuasEmpresas();
+    // Vínculo sem organização: o contexto fica sem `organizationId`, e a
+    // leitura precisa parar — não escolher uma empresa qualquer.
+    cenario.db.run('UPDATE memberships SET organization_id = NULL WHERE user_id = ?', ['usr_a']);
+    const semOrg = { ...cenario.ctxClienteA, organizationId: null };
+
+    assert.throws(
+      () => identidadeDaCentral(cenario.db, semOrg),
+      (erro: unknown) => erro instanceof SemOrganizacaoError,
+    );
+  });
+});
+
+describe('a navegação da Central não oferece o que o perfil não abre', () => {
+  const PAPEIS = [
+    'CLIENTE_ADMIN',
+    'CLIENTE_FINANCEIRO',
+    'CLIENTE_TECNICO',
+    'CLIENTE_CONSULTA',
+    'CLIENTE_REPRESENTANTE_LEGAL',
+  ] as const;
+
+  test('todo perfil de cliente vê início e cadastro', () => {
+    const cenario = cenarioDuasEmpresas();
+
+    for (const papel of PAPEIS) {
+      const ctx = ctxComPapel(cenario.db, papel);
+      assert.deepEqual(
+        navegacaoDaCentral(ctx, '/central').map((item) => item.href),
+        ['/central', '/central/cadastro'],
+        `navegação inesperada para ${papel}`,
+      );
+    }
+  });
+
+  test('sem `cadastro.ler` o item do cadastro desaparece', () => {
+    const cenario = cenarioDuasEmpresas();
+    const ctx = ctxComPapel(cenario.db, 'CLIENTE_CONSULTA', 'org_a', { sufixo: 'sem_cadastro' });
+    const semCadastro = {
+      ...ctx,
+      permissoes: new Set([...ctx.permissoes].filter((chave) => chave !== 'cadastro.ler')),
+    };
+
+    assert.deepEqual(
+      navegacaoDaCentral(semCadastro, '/central').map((item) => item.href),
+      ['/central'],
+    );
+  });
+
+  test('"Início" é página atual só na raiz', () => {
+    const cenario = cenarioDuasEmpresas();
+    const ctx = cenario.ctxClienteA;
+
+    const naRaiz = navegacaoDaCentral(ctx, '/central');
+    assert.equal(naRaiz[0]?.atual, true);
+    assert.equal(naRaiz[1]?.atual, false);
+
+    const noCadastro = navegacaoDaCentral(ctx, '/central/cadastro/empresa');
+    assert.equal(noCadastro[0]?.atual, false);
+    assert.equal(noCadastro[1]?.atual, true);
+  });
+});

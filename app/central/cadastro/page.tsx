@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { MolduraCadastro } from '@/components/cadastro/MolduraCadastro';
+import { IdentidadeNoCadastro } from '@/components/central/IdentidadeNoCadastro';
 import { Acompanhamento } from '@/components/cadastro/Acompanhamento';
 import { PedidosComplementacao } from '@/components/cadastro/PedidosComplementacao';
 import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
@@ -67,7 +68,7 @@ export default function CadastroCentralPage() {
 
     if (!visao) {
       return (
-        <MolduraCadastro>
+        <MolduraCadastro identidade={<IdentidadeNoCadastro />}>
           <div className="space-y-6">
             <CabecalhoTarefa
               titulo="Nenhum cadastro em aberto"
@@ -90,7 +91,7 @@ export default function CadastroCentralPage() {
     const pedidos = complementacoesDaCentral(db, ctx);
 
     return (
-      <MolduraCadastro>
+      <MolduraCadastro identidade={<IdentidadeNoCadastro />}>
         <Acompanhamento
           visao={visao}
           rotas={{

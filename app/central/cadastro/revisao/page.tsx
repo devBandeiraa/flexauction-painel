@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { MolduraCadastro } from '@/components/cadastro/MolduraCadastro';
+import { IdentidadeNoCadastro } from '@/components/central/IdentidadeNoCadastro';
 import { RevisaoCadastro } from '@/components/cadastro/RevisaoCadastro';
 import { FormularioEnvio } from '@/components/cadastro/FormularioEnvio';
 import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
@@ -55,7 +56,7 @@ export default function PassoRevisaoPage() {
     if (visaoDoAcompanhamento(db, ctx)) redirect(ROTA_ACOMPANHAMENTO);
 
     return (
-      <MolduraCadastro>
+      <MolduraCadastro identidade={<IdentidadeNoCadastro />}>
         <div className="space-y-6">
           <CabecalhoTarefa
             titulo="Nenhum cadastro em aberto"
@@ -80,7 +81,7 @@ export default function PassoRevisaoPage() {
   });
 
   return (
-    <MolduraCadastro passos={passos}>
+    <MolduraCadastro passos={passos} identidade={<IdentidadeNoCadastro />}>
       <div className="space-y-7">
         <CabecalhoTarefa
           titulo={visao.cadastroEnviado ? 'O que você enviou' : 'Revisão e envio'}

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { MolduraCadastro } from '@/components/cadastro/MolduraCadastro';
+import { IdentidadeNoCadastro } from '@/components/central/IdentidadeNoCadastro';
 import { ListaDocumentos } from '@/components/cadastro/ListaDocumentos';
 import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
 import { Aviso } from '@/components/ui/Aviso';
@@ -75,7 +76,7 @@ export default function PassoDocumentosPage({
 
   if (!lead) {
     return (
-      <MolduraCadastro>
+      <MolduraCadastro identidade={<IdentidadeNoCadastro />}>
         <div className="space-y-6">
           <CabecalhoTarefa
             titulo="Nenhum cadastro em aberto"
@@ -106,7 +107,7 @@ export default function PassoDocumentosPage({
   const aviso = avisoDaUrl(searchParams?.aviso);
 
   return (
-    <MolduraCadastro passos={passos}>
+    <MolduraCadastro passos={passos} identidade={<IdentidadeNoCadastro />}>
       <div className="space-y-7">
         <CabecalhoTarefa
           titulo="Documentos"

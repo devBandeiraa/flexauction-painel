@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { MolduraCadastro } from '@/components/cadastro/MolduraCadastro';
+import { IdentidadeNoCadastro } from '@/components/central/IdentidadeNoCadastro';
 import { FormularioQuestionario } from '@/components/cadastro/FormularioQuestionario';
 import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
 import { Aviso } from '@/components/ui/Aviso';
@@ -52,7 +53,7 @@ export default function PassoQuestionarioPage({
 
   if (!lead) {
     return (
-      <MolduraCadastro>
+      <MolduraCadastro identidade={<IdentidadeNoCadastro />}>
         <div className="space-y-6">
           <CabecalhoTarefa
             titulo="Nenhum cadastro em aberto"
@@ -76,7 +77,7 @@ export default function PassoQuestionarioPage({
     // sumiu entre as duas leituras. Mandar para a porta do cadastro é mais
     // honesto que desenhar formulário sem destino.
     return (
-      <MolduraCadastro>
+      <MolduraCadastro identidade={<IdentidadeNoCadastro />}>
         <div className="space-y-6">
           <CabecalhoTarefa
             titulo="Não foi possível abrir o questionário"
@@ -101,7 +102,7 @@ export default function PassoQuestionarioPage({
   const proximo = proximoPassoComTela('questionario');
 
   return (
-    <MolduraCadastro passos={passos}>
+    <MolduraCadastro passos={passos} identidade={<IdentidadeNoCadastro />}>
       <div className="space-y-7">
         <CabecalhoTarefa
           titulo="Questionário de dimensionamento"
