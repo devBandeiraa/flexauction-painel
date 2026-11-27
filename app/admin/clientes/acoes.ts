@@ -5,6 +5,10 @@ import {
   processarMudancaDeEstado,
   type EstadoMutacaoCliente,
 } from '@/lib/clientes/fluxo-cliente';
+import {
+  processarDecisaoCadastral,
+  type EstadoDecisaoCadastral,
+} from '@/lib/clientes/fluxo-solicitacao';
 
 /**
  * A leitura auditada do CPF (tarefa 3.9b).
@@ -45,4 +49,19 @@ export async function mudarEstadoDoCliente(
   dados: FormData,
 ): Promise<EstadoMutacaoCliente> {
   return processarMudancaDeEstado(dados);
+}
+
+/**
+ * Decide o pedido de alteração de dado sensível (tarefa 4.4, seção 5.2).
+ *
+ * Só repassa para o fluxo, como as outras ações da ficha. Sem
+ * `revalidatePath`: a ficha é `force-dynamic` e o componente pede
+ * `router.refresh()` quando a decisão passa, então o cadastro aplicado, a
+ * lista de pendentes e o histórico voltam juntos.
+ */
+export async function decidirPedidoCadastral(
+  _anterior: EstadoDecisaoCadastral,
+  dados: FormData,
+): Promise<EstadoDecisaoCadastral> {
+  return processarDecisaoCadastral(dados);
 }

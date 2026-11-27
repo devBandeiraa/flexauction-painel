@@ -11,8 +11,14 @@ import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
 import {
   ESTADO_DADOS_EMPRESA_INICIAL,
   type EstadoDadosEmpresa,
+  type EstadoPedidoAlteracao,
 } from '@/lib/central/estados';
 import type { MeuCadastro } from '@/lib/central/meu-cadastro';
+import type { Solicitacao } from '@/lib/cadastro/solicitacoes-cadastrais';
+import {
+  PedidosDeAlteracao,
+  type OpcaoCampoSensivel,
+} from '@/components/central/PedidosDeAlteracao';
 
 export type DadosDaEmpresaProps = {
   dados: MeuCadastro;
@@ -21,6 +27,18 @@ export type DadosDaEmpresaProps = {
   ufs: readonly string[];
   /** Endereço do cadastro, para quando a edição ainda é lá. */
   rotaDoCadastro: string;
+  /** Pedidos de alteração de dado sensível desta empresa (tarefa 4.4). */
+  pedidos: readonly Solicitacao[];
+  camposSensiveis: readonly OpcaoCampoSensivel[];
+  podePedirAlteracao: boolean;
+  acaoPedido: (
+    anterior: EstadoPedidoAlteracao,
+    dados: FormData,
+  ) => Promise<EstadoPedidoAlteracao>;
+  acaoCancelamento: (
+    anterior: EstadoPedidoAlteracao,
+    dados: FormData,
+  ) => Promise<EstadoPedidoAlteracao>;
 };
 
 /** Bloco da ficha: título, apoio quando ajuda, e o conteúdo. */
@@ -110,6 +128,11 @@ export function DadosDaEmpresa({
   tokenCsrf,
   ufs,
   rotaDoCadastro,
+  pedidos,
+  camposSensiveis,
+  podePedirAlteracao,
+  acaoPedido,
+  acaoCancelamento,
 }: DadosDaEmpresaProps) {
   const [estado, enviar] = useFormState(acao, ESTADO_DADOS_EMPRESA_INICIAL);
   const formulario = React.useRef<HTMLFormElement>(null);
@@ -184,7 +207,14 @@ export function DadosDaEmpresa({
       {/* Parte 1 — o que a Flex confere. Sempre leitura. */}
       <Secao
         titulo="Identificação da empresa"
-        apoio="Razão social, CNPJ e representante legal constam do contrato. A alteração desses dados passa por conferência da nossa equipe: para pedi-la, fale com quem atende a sua empresa."
+        apoio={
+          // A segunda frase promete uma ação, e só aparece para quem a tem:
+          // dizer "você pede aqui mesmo" a quem lê, logo abaixo, que o perfil
+          // dele não pede é prometer e desdizer na mesma seção.
+          podePedirAlteracao && motivoDaLeitura !== 'NO_CADASTRO'
+            ? 'Razão social, CNPJ e representante legal constam do contrato. A alteração desses dados passa por conferência da nossa equipe — você pede aqui mesmo, logo abaixo.'
+            : 'Razão social, CNPJ e representante legal constam do contrato. A alteração desses dados passa por conferência da nossa equipe.'
+        }
         acessorio={
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
             <Lock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -199,6 +229,24 @@ export function DadosDaEmpresa({
           <Linha rotulo="Cargo do representante" valor={dados.sobAprovacao.representanteCargo} />
           <Linha rotulo="Poderes do representante" valor={dados.sobAprovacao.representantePoderes} />
         </ListaDeLeitura>
+
+        <PedidosDeAlteracao
+          pedidos={pedidos}
+          campos={camposSensiveis}
+          // Com cadastro em rascunho, estes dados são campos do próprio
+          // cadastro: pedir aprovação de um valor que a empresa muda sozinha
+          // na tela ao lado é o mesmo "dois lugares para editar" que o
+          // formulário abaixo recusa. O serviço confere de novo.
+          podePedir={podePedirAlteracao && motivoDaLeitura !== 'NO_CADASTRO'}
+          motivoSemPedido={
+            motivoDaLeitura === 'NO_CADASTRO'
+              ? 'Seu cadastro ainda está em preenchimento, e lá você altera estes dados sozinho. Depois do envio, a alteração deles passa a ser pedido.'
+              : undefined
+          }
+          acaoPedido={acaoPedido}
+          acaoCancelamento={acaoCancelamento}
+          tokenCsrf={tokenCsrf}
+        />
       </Secao>
 
       {/* Parte 2 — o que a empresa muda sozinha. */}

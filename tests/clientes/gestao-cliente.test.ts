@@ -81,6 +81,16 @@ function comLeadGanho(c: Cenario, organizacao = 'org_a', leadId = 'led_1'): void
       AGORA,
     ],
   );
+  // A ficha chega ao envio com a razão social do cadastro: enquanto o cadastro
+  // é rascunho, `salvarDadosEmpresa` grava os dois lados (comentário de
+  // `dados-empresa.ts`). O cenário reproduz isso porque a promoção passou a
+  // preservar o valor da ficha (tarefa 4.4): sem a sincronização, este apoio
+  // montaria uma divergência que a operação real não produz.
+  c.db.run('UPDATE organizations SET razao_social = ?, nome_fantasia = ? WHERE id = ?', [
+    'Alfa Leilões e Gestão Patrimonial Ltda',
+    'Alfa Leilões',
+    organizacao,
+  ]);
   c.db.run(
     `INSERT INTO lead_contatos (id, organization_id, lead_id, tipo, nome, email, telefone, cargo, criado_em, atualizado_em) VALUES
        (?, ?, ?, 'FINANCEIRO', 'Carla Ribeiro', 'carla@alfa.test', '1133334445', 'Gerente financeira', ?, ?),
@@ -385,11 +395,12 @@ describe('promoverLeadACliente — regras', () => {
     // Número exato, não "> 10": com um piso folgado, metade dos campos podia
     // deixar de ser copiada sem o teste reclamar (achado 11 da revisão).
     //
-    // São 19 e não 20: 18 campos copiados + `cliente_desde` + `lead_origem_id`
-    // dariam 20, mas o CNPJ do cadastro é igual ao que a organização já tinha,
-    // e `registrarAlteracao` descarta campo que não mudou — trilha cheia de
+    // São 17 e não 20: 18 campos copiados + `cliente_desde` + `lead_origem_id`
+    // dariam 20, mas CNPJ, razão social e nome fantasia do cadastro já são os
+    // da organização — o cadastro em rascunho mantém os três em dia —, e
+    // `registrarAlteracao` descarta campo que não mudou: trilha cheia de
     // "de X para X" esconde a mudança que interessa.
-    assert.equal(eventos(c.db, ACAO_CLIENTE.fichaAtualizada), 19);
+    assert.equal(eventos(c.db, ACAO_CLIENTE.fichaAtualizada), 17);
     const camposNaTrilha = c.db
       .query<{ campo: string }>('SELECT campo FROM audit_log WHERE acao = ?', [
         ACAO_CLIENTE.fichaAtualizada,

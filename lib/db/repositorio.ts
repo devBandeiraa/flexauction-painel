@@ -63,6 +63,8 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   contratos: 'organization_id',
   contrato_versoes: 'organization_id',
   aceites: 'organization_id',
+  // Pedido de alteração de dado sensível (017_solicitacoes_cadastrais.sql).
+  solicitacoes_cadastrais: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {

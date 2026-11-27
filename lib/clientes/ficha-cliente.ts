@@ -81,6 +81,7 @@ import { ACAO_QUESTIONARIO } from '../cadastro/questionario.ts';
 import { ACAO_ENVIO } from '../cadastro/envio.ts';
 import { ACAO_COMPLEMENTACAO } from '../cadastro/complementacao.ts';
 import { ACAO_SITUACAO } from '../cadastro/situacao-cnpj.ts';
+import { ACAO_SOLICITACAO } from '../cadastro/solicitacoes-cadastrais.ts';
 import { ACAO_CRM } from '../crm/gestao-lead.ts';
 import { ACAO_FUNIL } from '../crm/funil.ts';
 import { ACAO_INTERACAO } from '../crm/interacoes.ts';
@@ -385,6 +386,12 @@ const ROTULO_ACAO: Record<string, string> = {
   [ACAO_COMPLEMENTACAO.resolvida]: 'Complementação resolvida',
   [ACAO_COMPLEMENTACAO.cancelada]: 'Complementação cancelada',
   [ACAO_COMPLEMENTACAO.statusLead]: 'Etapa do cadastro ajustada pela complementação',
+
+  [ACAO_SOLICITACAO.pedida]: 'Alteração de dado sensível solicitada',
+  [ACAO_SOLICITACAO.cancelada]: 'Pedido de alteração cancelado pela empresa',
+  [ACAO_SOLICITACAO.aprovada]: 'Pedido de alteração aprovado',
+  [ACAO_SOLICITACAO.recusada]: 'Pedido de alteração recusado',
+  [ACAO_SOLICITACAO.aplicada]: 'Dado sensível alterado após aprovação',
 
   [ACAO_AUTENTICACAO.loginSucesso]: 'Entrada na plataforma',
   [ACAO_AUTENTICACAO.senhaAlterada]: 'Senha alterada',

@@ -40,6 +40,7 @@ import { eEnderecoPlausivel } from '../integracoes/email/porta.ts';
 import { registrarAlteracao, registrarEvento, type Origem, type Ator } from '../auditoria.ts';
 import { eStatusLead, type StatusLead } from '../dominio/lead-status.ts';
 import { exigirLeituraDeCadastro, podeEditarCadastro } from './guardas.ts';
+import { LIMITE_EMPRESA } from './limites.ts';
 
 export { UFS };
 
@@ -118,21 +119,10 @@ export type ContatoEmpresa = {
   telefone: string | null;
 };
 
-export const LIMITE_EMPRESA = {
-  razaoSocial: 200,
-  nomeFantasia: 200,
-  inscricao: 30,
-  logradouro: 160,
-  numero: 20,
-  complemento: 80,
-  bairro: 80,
-  cidade: 80,
-  site: 200,
-  email: 254,
-  nome: 120,
-  cargo: 80,
-  poderes: 600,
-} as const;
+// Os limites moram em `limites.ts`, que não tem import nenhum: o campo da tela
+// precisa do mesmo número, e componente de cliente não pode alcançar este
+// módulo, que lê o banco. Reexportados para quem já os importava daqui.
+export { LIMITE_EMPRESA };
 
 function limpar(valor: unknown): string {
   return typeof valor === 'string' ? valor.trim().replace(/\s+/g, ' ') : '';

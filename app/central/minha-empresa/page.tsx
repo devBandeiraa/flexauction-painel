@@ -12,8 +12,17 @@ import { podeLerCadastro } from '@/lib/cadastro/guardas';
 import { identidadeDaCentral } from '@/lib/central/identidade';
 import { meuCadastro, UFS } from '@/lib/central/meu-cadastro';
 import { banco } from '@/lib/db/driver';
+import { CAMPOS_SENSIVEIS } from '@/lib/cadastro/dados-sensiveis';
+import {
+  podeSolicitarAlteracao,
+  solicitacoesDaEmpresa,
+} from '@/lib/cadastro/solicitacoes-cadastrais';
 import { sairDaCentral } from '../acoes';
-import { salvarDadosDaEmpresa } from './acoes';
+import {
+  cancelarPedidoCadastral,
+  pedirAlteracaoCadastral,
+  salvarDadosDaEmpresa,
+} from './acoes';
 
 export const metadata: Metadata = {
   title: 'Minha empresa',
@@ -81,6 +90,16 @@ export default function MinhaEmpresaPage() {
       tokenCsrf={tokenCsrf}
       ufs={UFS}
       rotaDoCadastro={ROTA_CADASTRO}
+      pedidos={solicitacoesDaEmpresa(db, ctx)}
+      camposSensiveis={CAMPOS_SENSIVEIS.map((campo) => ({
+        valor: campo.coluna,
+        rotulo: campo.rotulo,
+        ajuda: campo.ajuda,
+        limite: campo.limite,
+      }))}
+      podePedirAlteracao={podeSolicitarAlteracao(ctx)}
+      acaoPedido={pedirAlteracaoCadastral}
+      acaoCancelamento={cancelarPedidoCadastral}
     />,
   );
 }

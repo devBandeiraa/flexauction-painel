@@ -339,19 +339,24 @@ export function promoverLeadACliente(
     if (!atual) return { ok: false, motivo: 'cliente_inexistente' } as const;
     if (atual.cliente_desde) return { ok: false, motivo: 'ja_promovido' } as const;
 
-    // O que o cadastro informou vence o vazio da ficha, e **não** vence valor
-    // que a equipe já escreveu: a janela entre criar a organização e promover
-    // existe, a tarefa 3.9 vai deixar editar a ficha nela, e sobrescrever com
-    // o nulo do lead seria apagar trabalho de alguém — achado 4 da revisão.
+    // O que o cadastro informou preenche o **vazio** da ficha, e não vence
+    // valor que já está nela — é o que este comentário sempre prometeu, e o
+    // que o código só passou a fazer na tarefa 4.4. Antes, `lead ?? atual`
+    // dava a última palavra ao cadastro, e promover **desfazia** em silêncio
+    // uma alteração de dado sensível já aprovada (seção 5.2) ou uma correção
+    // feita pela empresa na Central, com as duas telas continuando a afirmar
+    // que o valor novo valia. O cadastro em rascunho mantém a ficha em dia
+    // (`salvarDadosEmpresa`), então inverter a ordem não perde correção
+    // nenhuma: o que diverge aqui divergiu de propósito, depois do envio.
     const antes: Record<string, unknown> = {};
     const ficha: Record<string, string | null> = {};
     for (const campo of CAMPOS_COPIADOS) {
       antes[campo] = atual[campo] ?? null;
-      ficha[campo] = lead[campo] ?? atual[campo] ?? null;
+      ficha[campo] = atual[campo] ?? lead[campo] ?? null;
     }
     // Razão social é NOT NULL na organização: cadastro sem ela não existe (o
     // CHECK de 006 garante), mas o fallback deixa a invariante explícita.
-    ficha.razao_social = lead.razao_social ?? atual.razao_social ?? cliente.razao_social;
+    ficha.razao_social = atual.razao_social ?? lead.razao_social ?? cliente.razao_social;
 
     const alteradas = db.run(
       `UPDATE organizations

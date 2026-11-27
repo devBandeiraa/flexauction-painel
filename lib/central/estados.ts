@@ -30,3 +30,37 @@ export type EstadoDadosEmpresa = {
 };
 
 export const ESTADO_DADOS_EMPRESA_INICIAL: EstadoDadosEmpresa = {};
+
+/** Campos do formulário de pedido de alteração de dado sensível (tarefa 4.4). */
+export const CAMPO_PEDIDO = {
+  /** Coluna sensível escolhida. O servidor confere contra a lista. */
+  campo: 'campoSensivel',
+  valor: 'valorPedido',
+  justificativa: 'justificativa',
+  /** Usado só no cancelamento: qual pedido pendente sai. */
+  pedido: 'pedidoId',
+} as const;
+
+/**
+ * Resposta do pedido de alteração e do cancelamento dele.
+ *
+ * `pedido` e `cancelado` são separados de propósito: as duas ações moram na
+ * mesma tela, e um "pronto" genérico depois de cancelar faria a pessoa achar
+ * que mandou outro pedido.
+ */
+export type EstadoPedidoAlteracao = {
+  /** Rótulo do dado pedido, quando o pedido entrou. */
+  pedido?: string;
+  /** Rótulo do dado cujo pedido foi cancelado. */
+  cancelado?: string;
+  /** Mensagem geral da recusa. */
+  erro?: string;
+  /** Mensagem por campo do formulário. */
+  campos?: Record<string, string>;
+  /** O que foi digitado, devolvido para a pessoa não redigitar. */
+  valores?: Record<string, string>;
+  /** Muda a cada resposta: é o que faz o leitor de tela reanunciar o aviso. */
+  tentativa?: number;
+};
+
+export const ESTADO_PEDIDO_ALTERACAO_INICIAL: EstadoPedidoAlteracao = {};

@@ -68,3 +68,43 @@ export type EstadoMutacaoCliente = {
 };
 
 export const ESTADO_MUTACAO_CLIENTE_INICIAL: EstadoMutacaoCliente = {};
+
+/**
+ * Campos do formulário de decisão sobre pedido de alteração cadastral
+ * (tarefa 4.4). A organização vem no formulário pelo mesmo motivo da mudança
+ * de estado: a equipe da Flex administra a carteira inteira, `cliente.editar`
+ * é permissão de área PAINEL, e o repositório recorta por organização em toda
+ * consulta.
+ */
+export const CAMPO_DECISAO_CADASTRAL = {
+  organizacao: 'organizacaoId',
+  pedido: 'pedidoId',
+  /** `aprovar` ou `recusar`. Dois botões, um campo. */
+  decisao: 'decisao',
+  /** Obrigatório na recusa: o cliente lê este texto na Central. */
+  motivo: 'motivoDecisao',
+} as const;
+
+export type EstadoDecisaoCadastral = {
+  /** Rótulo do dado decidido, quando a decisão foi gravada. */
+  decidido?: string;
+  /** `true` quando a decisão gravada foi a aprovação. */
+  aprovado?: boolean;
+  /**
+   * `false` quando a aprovação não mudou nada porque a ficha já estava com o
+   * valor pedido. Sem isso a tela diria "atualizado, com registro na
+   * auditoria" para uma aprovação que não gerou linha de trilha nenhuma.
+   */
+  alterou?: boolean;
+  /**
+   * Qual pedido esta resposta decide. A ficha desenha um cartão por pendente e
+   * todos compartilham um `useFormState`: sem o id, o erro de um cartão pinta
+   * o campo de todos, e o aviso de sucesso não diz de qual pedido veio.
+   */
+  pedido?: string;
+  erro?: string;
+  campos?: Record<string, string>;
+  tentativa?: number;
+};
+
+export const ESTADO_DECISAO_CADASTRAL_INICIAL: EstadoDecisaoCadastral = {};

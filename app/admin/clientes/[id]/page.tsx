@@ -24,8 +24,10 @@ import { pode } from '@/lib/auth/rbac';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { fichaDoCliente } from '@/lib/clientes/ficha-cliente';
 import { filtroDaCarteira, urlDaCarteira } from '@/lib/clientes/carteira';
+import { SolicitacoesCadastrais } from '@/components/painel/SolicitacoesCadastrais';
+import { solicitacoesDaEmpresa } from '@/lib/cadastro/solicitacoes-cadastrais';
 import { sairDoPainel } from '../../acoes';
-import { mudarEstadoDoCliente, revelarCpfDoCliente } from '../acoes';
+import { decidirPedidoCadastral, mudarEstadoDoCliente, revelarCpfDoCliente } from '../acoes';
 
 export const metadata: Metadata = {
   title: 'Cliente · Painel',
@@ -115,6 +117,14 @@ export default function FichaClientePage({
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-6">
           <div className="order-2 min-w-0 space-y-4 lg:order-1">
             <PainelCadastro ficha={ficha} />
+            {/* Logo depois do cadastro, que é o que estes pedidos alteram. */}
+            <SolicitacoesCadastrais
+              organizacaoId={ficha.id}
+              pedidos={solicitacoesDaEmpresa(db, ctx, ficha.id)}
+              tokenCsrf={tokenCsrf}
+              acao={decidirPedidoCadastral}
+              pode={pode(ctx, 'cliente.editar')}
+            />
             <PainelEndereco ficha={ficha} />
             <PainelRepresentante
               ficha={ficha}

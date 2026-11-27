@@ -51,7 +51,10 @@ export type PrefixoId =
   // (original, aditivo ou renovação) e o aceite registrado sobre uma versão.
   | 'ctr'
   | 'cvs'
-  | 'ace';
+  | 'ace'
+  // Pedido de alteração de dado sensível (017_solicitacoes_cadastrais.sql,
+  // tarefa 4.4).
+  | 'slc';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

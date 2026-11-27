@@ -5,6 +5,11 @@ import {
   processarDadosDaEmpresa,
   type EstadoDadosEmpresa,
 } from '@/lib/central/fluxo-meu-cadastro';
+import {
+  processarCancelamentoDePedido,
+  processarPedidoDeAlteracao,
+  type EstadoPedidoAlteracao,
+} from '@/lib/central/fluxo-solicitacao';
 
 const ROTA = '/central/minha-empresa';
 
@@ -25,5 +30,30 @@ export async function salvarDadosDaEmpresa(
 ): Promise<EstadoDadosEmpresa> {
   const estado = await processarDadosDaEmpresa(dados);
   if (estado.salvo) revalidatePath(ROTA);
+  return estado;
+}
+
+/**
+ * Pede alteração de dado sensível (seção 5.2, tarefa 4.4).
+ *
+ * Mesmo motivo do `revalidatePath` acima: a tela diz que o pedido "aparece
+ * abaixo como em análise", e a lista do render anterior não o tem.
+ */
+export async function pedirAlteracaoCadastral(
+  _anterior: EstadoPedidoAlteracao,
+  dados: FormData,
+): Promise<EstadoPedidoAlteracao> {
+  const estado = await processarPedidoDeAlteracao(dados);
+  if (estado.pedido) revalidatePath(ROTA);
+  return estado;
+}
+
+/** Retira o pedido pendente. Revalida: a linha sai da lista de pendentes. */
+export async function cancelarPedidoCadastral(
+  _anterior: EstadoPedidoAlteracao,
+  dados: FormData,
+): Promise<EstadoPedidoAlteracao> {
+  const estado = await processarCancelamentoDePedido(dados);
+  if (estado.cancelado) revalidatePath(ROTA);
   return estado;
 }
