@@ -585,7 +585,12 @@ function portasDoPainel(ctx: Contexto, alvo: Massa): Array<[string, () => unknow
         atualizarStatusTarefa(
           db,
           ctx,
-          { organizacao: alvo.orgId, interacaoId: alvo.interacaoId, status: 'CONCLUIDA' },
+          {
+            organizacao: alvo.orgId,
+            leadId: alvo.leadId,
+            interacaoId: alvo.interacaoId,
+            status: 'CONCLUIDA',
+          },
           em(DEPOIS),
         ),
     ],
@@ -597,6 +602,7 @@ function portasDoPainel(ctx: Contexto, alvo: Massa): Array<[string, () => unknow
           ctx,
           {
             organizacao: alvo.orgId,
+            leadId: alvo.leadId,
             interacaoId: alvo.interacaoId,
             motivo: 'Registro em duplicidade.',
           },
@@ -1033,7 +1039,7 @@ const PORTAS: Porta[] = [
       atualizarStatusTarefa(
         cenario.db,
         cenario.ctxFlex,
-        { organizacao: org, interacaoId: a.interacaoId, status: 'CONCLUIDA' },
+        { organizacao: org, leadId: a.leadId, interacaoId: a.interacaoId, status: 'CONCLUIDA' },
         em(DEPOIS),
       ),
     vazio: { ok: false, motivo: 'interacao_inexistente' },
@@ -1045,7 +1051,12 @@ const PORTAS: Porta[] = [
       excluirInteracao(
         cenario.db,
         cenario.ctxFlex,
-        { organizacao: org, interacaoId: a.interacaoId, motivo: 'Registro em duplicidade.' },
+        {
+          organizacao: org,
+          leadId: a.leadId,
+          interacaoId: a.interacaoId,
+          motivo: 'Registro em duplicidade.',
+        },
         em(DEPOIS),
       ),
     vazio: { ok: false, motivo: 'interacao_inexistente' },

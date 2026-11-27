@@ -426,7 +426,7 @@ describe('corrida no CRM — a leitura decide a escrita dentro da transação', 
       atualizarStatusTarefa(
         c.db,
         c.ctxFlex,
-        { interacaoId: tarefa, organizacao: 'org_a', status: 'CONCLUIDA' },
+        { leadId: lead, interacaoId: tarefa, organizacao: 'org_a', status: 'CONCLUIDA' },
         CTX_TRILHA,
       );
     });
@@ -434,7 +434,7 @@ describe('corrida no CRM — a leitura decide a escrita dentro da transação', 
     const r = atualizarStatusTarefa(
       db,
       c.ctxFlex,
-      { interacaoId: tarefa, organizacao: 'org_a', status: 'CANCELADA' },
+      { leadId: lead, interacaoId: tarefa, organizacao: 'org_a', status: 'CANCELADA' },
       CTX_TRILHA,
     );
 

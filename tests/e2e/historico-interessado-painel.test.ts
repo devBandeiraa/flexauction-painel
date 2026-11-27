@@ -357,6 +357,64 @@ describe('isolamento das ações do histórico', () => {
     assert.equal(excluir.salvo, undefined);
     assert.equal(unica().excluido_em, null);
   });
+
+  test('interação do cadastro fechado não é alcançada pela ficha do cadastro novo', async () => {
+    // O par que a organização permite (`idx_leads_org_aberto`, migração 006):
+    // o cadastro arquivado guarda o histórico e a empresa voltou e abriu
+    // outro. A organização é a mesma nos dois, então só o recorte por cadastro
+    // separa um do outro — D-269, e o furo que a 3.28 fechou.
+    const { orgId, leadId: leadArquivado } = empresaComLead('alfa');
+    const db = banco();
+    db.run(`UPDATE leads SET status = 'ARQUIVADO' WHERE id = ?`, [leadArquivado]);
+    const leadNovo = 'lead_alfa_novo';
+    db.run(
+      `INSERT INTO leads
+         (id, organization_id, protocolo, status, status_em, enviado_em,
+          razao_social, cnpj, criado_em, atualizado_em)
+       VALUES (?, ?, 'FX-ALFA-2', 'EM_ANALISE', ?, ?, 'alfa Leilões Ltda', ?, ?, ?)`,
+      [leadNovo, orgId, AGORA, AGORA, cnpjDeTeste(), AGORA, AGORA],
+    );
+    const op = operador('ana');
+
+    // A tarefa fica no cadastro arquivado...
+    await acionar(acoes.registrarInteracaoDoInteressado, op, {
+      [CAMPO_INTERACAO.lead]: leadArquivado,
+      [CAMPO_INTERACAO.tipo]: 'TAREFA',
+      [CAMPO_INTERACAO.assunto]: 'Tarefa do cadastro arquivado',
+    });
+    const doArquivado = unica();
+
+    // ...e a ficha do cadastro novo tenta concluí-la e excluí-la.
+    const concluir = await acionar(acoes.mudarStatusDaTarefa, op, {
+      [CAMPO_INTERACAO.lead]: leadNovo,
+      [CAMPO_INTERACAO.interacao]: doArquivado.id,
+      [CAMPO_INTERACAO.status]: 'CONCLUIDA',
+    });
+    assert.equal(concluir.salvo, undefined);
+    assert.match(String(concluir.erro), /\S/);
+    assert.equal(unica().tarefa_status, 'ABERTA');
+
+    const excluir = await acionar(acoes.excluirInteracaoDoInteressado, op, {
+      [CAMPO_INTERACAO.lead]: leadNovo,
+      [CAMPO_INTERACAO.interacao]: doArquivado.id,
+      [CAMPO_INTERACAO.motivo]: 'tentativa',
+    });
+    assert.equal(excluir.salvo, undefined);
+    assert.equal(unica().excluido_em, null);
+
+    // Nenhuma das duas recusas deixou trilha: não houve escrita.
+    assert.equal(trilha('lead.tarefa.status.alterado').length, 0);
+    assert.equal(trilha('lead.interacao.excluida').length, 0);
+
+    // Pela ficha certa, as duas ações funcionam.
+    const certa = await acionar(acoes.mudarStatusDaTarefa, op, {
+      [CAMPO_INTERACAO.lead]: leadArquivado,
+      [CAMPO_INTERACAO.interacao]: doArquivado.id,
+      [CAMPO_INTERACAO.status]: 'CONCLUIDA',
+    });
+    assert.equal(certa.salvo, true);
+    assert.equal(unica().tarefa_status, 'CONCLUIDA');
+  });
 });
 
 // ---------------------------------------------------------------------------

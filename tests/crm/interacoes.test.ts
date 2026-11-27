@@ -40,13 +40,27 @@ const AGORA = T0.toISOString();
 const ATOR = { tipo: 'USUARIO' as const, userId: 'usr_f', nome: 'Caio (Flex)' };
 const CTX_TRILHA = { ator: ATOR, origem: ORIGEM_SISTEMA, agora: T0 };
 
-function inserirLead(db: Banco, id: string, org: string): string {
+// `idx_leads_org_aberto` (migração 006) deixa um só cadastro **aberto** por
+// organização; o fechado (ganho, perdido, arquivado) convive com o novo, e é
+// nesse par que o recorte por cadastro importa (D-262, D-263, D-269).
+function inserirLead(db: Banco, id: string, org: string, status = 'ENVIADO'): string {
   db.run(
     `INSERT INTO leads
        (id, organization_id, protocolo, status, status_em, enviado_em, razao_social,
         cnpj, criado_em, atualizado_em)
-     VALUES (?, ?, ?, 'ENVIADO', ?, ?, ?, ?, ?, ?)`,
-    [id, org, `FX-${id}`, AGORA, AGORA, `Empresa ${id}`, `1000000000${id.length}0`, AGORA, AGORA],
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      org,
+      `FX-${id}`,
+      status,
+      AGORA,
+      AGORA,
+      `Empresa ${id}`,
+      `1000000000${id.length}0`,
+      AGORA,
+      AGORA,
+    ],
   );
   return id;
 }
@@ -226,7 +240,7 @@ describe('interações — isolamento entre empresas', () => {
       atualizarStatusTarefa(
         db,
         ctxFlex,
-        { interacaoId: id, organizacao: orgB, status: 'CONCLUIDA' },
+        { leadId: leadA, interacaoId: id, organizacao: orgB, status: 'CONCLUIDA' },
         CTX_TRILHA,
       ),
       { ok: false, motivo: 'interacao_inexistente' },
@@ -235,13 +249,93 @@ describe('interações — isolamento entre empresas', () => {
       excluirInteracao(
         db,
         ctxFlex,
-        { interacaoId: id, organizacao: orgB, motivo: 'tentativa' },
+        { leadId: leadA, interacaoId: id, organizacao: orgB, motivo: 'tentativa' },
         CTX_TRILHA,
       ),
       { ok: false, motivo: 'interacao_inexistente' },
     );
     assert.equal(linhaDoBanco(db, id).tarefa_status, 'ABERTA');
     assert.equal(linhaDoBanco(db, id).excluido_em, null);
+  });
+
+  test('dentro da mesma empresa, a ficha de um cadastro não alcança o histórico de outro', () => {
+    // D-269. A organização sozinha não basta: dois cadastros da mesma empresa
+    // compartilham o tenant, e antes do recorte por cadastro um id de interação
+    // colhido na ficha do primeiro concluía e excluía registro do segundo.
+    const { db, ctxFlex, orgA } = cenarioDuasEmpresas();
+    // O par que a regra permite: o cadastro fechado guarda o histórico, e a
+    // empresa voltou e abriu outro. A ficha do novo não mexe no do fechado.
+    const leadDono = inserirLead(db, 'led_dono', orgA, 'ARQUIVADO');
+    const leadVizinho = inserirLead(db, 'led_vizinho', orgA);
+    const tarefa = registrar(db, ctxFlex, {
+      leadId: leadDono,
+      organizacao: orgA,
+      tipo: 'TAREFA',
+      assunto: 'Ligar para o dono',
+    });
+    // A nota do vizinho fecha o oráculo por tipo: um recorte aplicado pela
+    // metade responderia `nao_e_tarefa` e revelaria tipo e existência.
+    const notaDoVizinho = registrar(db, ctxFlex, {
+      leadId: leadVizinho,
+      organizacao: orgA,
+      tipo: 'NOTA',
+      assunto: 'Nota do vizinho',
+    });
+
+    assert.deepEqual(
+      atualizarStatusTarefa(
+        db,
+        ctxFlex,
+        { leadId: leadDono, interacaoId: notaDoVizinho, organizacao: orgA, status: 'CONCLUIDA' },
+        CTX_TRILHA,
+      ),
+      { ok: false, motivo: 'interacao_inexistente' },
+    );
+
+    for (const leadErrado of [leadVizinho, 'led_que_nao_existe']) {
+      assert.deepEqual(
+        atualizarStatusTarefa(
+          db,
+          ctxFlex,
+          { leadId: leadErrado, interacaoId: tarefa, organizacao: orgA, status: 'CONCLUIDA' },
+          CTX_TRILHA,
+        ),
+        { ok: false, motivo: 'interacao_inexistente' },
+      );
+      assert.deepEqual(
+        excluirInteracao(
+          db,
+          ctxFlex,
+          { leadId: leadErrado, interacaoId: tarefa, organizacao: orgA, motivo: 'tentativa' },
+          CTX_TRILHA,
+        ),
+        { ok: false, motivo: 'interacao_inexistente' },
+      );
+    }
+
+    // Nada mudou na linha, e a recusa não deixou trilha: não houve escrita.
+    assert.equal(linhaDoBanco(db, tarefa).tarefa_status, 'ABERTA');
+    assert.equal(linhaDoBanco(db, tarefa).excluido_em, null);
+    assert.equal(trilha(db, ACAO_INTERACAO.tarefaAlterada).length, 0);
+    assert.equal(trilha(db, ACAO_INTERACAO.excluida).length, 0);
+
+    // E o dono continua dono: pela ficha certa, as duas ações funcionam.
+    assert.ok(
+      atualizarStatusTarefa(
+        db,
+        ctxFlex,
+        { leadId: leadDono, interacaoId: tarefa, organizacao: orgA, status: 'CONCLUIDA' },
+        CTX_TRILHA,
+      ).ok,
+    );
+    assert.ok(
+      excluirInteracao(
+        db,
+        ctxFlex,
+        { leadId: leadDono, interacaoId: tarefa, organizacao: orgA, motivo: 'duplicada' },
+        CTX_TRILHA,
+      ).ok,
+    );
   });
 });
 
@@ -279,14 +373,14 @@ describe('interações — permissão por papel', () => {
     const concluida = atualizarStatusTarefa(
       db,
       ctxComercial,
-      { interacaoId: id, organizacao: orgA, status: 'CONCLUIDA' },
+      { leadId: lead, interacaoId: id, organizacao: orgA, status: 'CONCLUIDA' },
       CTX_TRILHA,
     );
     assert.ok(concluida.ok);
     const excluida = excluirInteracao(
       db,
       ctxComercial,
-      { interacaoId: id, organizacao: orgA, motivo: 'duplicada' },
+      { leadId: lead, interacaoId: id, organizacao: orgA, motivo: 'duplicada' },
       CTX_TRILHA,
     );
     assert.ok(excluida.ok);
@@ -653,7 +747,7 @@ describe('interações — trilha de auditoria', () => {
     const r = atualizarStatusTarefa(
       db,
       ctxFlex,
-      { interacaoId: id, organizacao: orgA, status: 'CONCLUIDA' },
+      { leadId: lead, interacaoId: id, organizacao: orgA, status: 'CONCLUIDA' },
       CTX_TRILHA,
     );
     assert.deepEqual(r, { ok: true, interacaoId: id, alterou: true });
@@ -680,13 +774,13 @@ describe('interações — trilha de auditoria', () => {
     atualizarStatusTarefa(
       db,
       ctxFlex,
-      { interacaoId: id, organizacao: orgA, status: 'CONCLUIDA' },
+      { leadId: lead, interacaoId: id, organizacao: orgA, status: 'CONCLUIDA' },
       CTX_TRILHA,
     );
     const repetido = atualizarStatusTarefa(
       db,
       ctxFlex,
-      { interacaoId: id, organizacao: orgA, status: 'CONCLUIDA' },
+      { leadId: lead, interacaoId: id, organizacao: orgA, status: 'CONCLUIDA' },
       CTX_TRILHA,
     );
     assert.deepEqual(repetido, { ok: true, interacaoId: id, alterou: false });
@@ -706,7 +800,7 @@ describe('interações — trilha de auditoria', () => {
     const r = excluirInteracao(
       db,
       ctxFlex,
-      { interacaoId: id, organizacao: orgA, motivo: 'registrada no cadastro errado' },
+      { leadId: lead, interacaoId: id, organizacao: orgA, motivo: 'registrada no cadastro errado' },
       CTX_TRILHA,
     );
     assert.deepEqual(r, { ok: true, interacaoId: id, alterou: true });
@@ -740,9 +834,14 @@ describe('interações — ciclo da tarefa', () => {
   }
 
   test('concluir grava a data; cancelar não; reabrir limpa a data', () => {
-    const { db, ctxFlex, orgA, id } = comTarefa();
+    const { db, ctxFlex, orgA, lead, id } = comTarefa();
     const mudar = (status: 'ABERTA' | 'CONCLUIDA' | 'CANCELADA') =>
-      atualizarStatusTarefa(db, ctxFlex, { interacaoId: id, organizacao: orgA, status }, CTX_TRILHA);
+      atualizarStatusTarefa(
+        db,
+        ctxFlex,
+        { leadId: lead, interacaoId: id, organizacao: orgA, status },
+        CTX_TRILHA,
+      );
 
     assert.ok(mudar('CONCLUIDA').ok);
     assert.equal(linhaDoBanco(db, id).concluida_em, AGORA);
@@ -759,12 +858,12 @@ describe('interações — ciclo da tarefa', () => {
   });
 
   test('status fora do catálogo é recusado', () => {
-    const { db, ctxFlex, orgA, id } = comTarefa();
+    const { db, ctxFlex, orgA, lead, id } = comTarefa();
     assert.deepEqual(
       atualizarStatusTarefa(
         db,
         ctxFlex,
-        { interacaoId: id, organizacao: orgA, status: 'QUASE' as never },
+        { leadId: lead, interacaoId: id, organizacao: orgA, status: 'QUASE' as never },
         CTX_TRILHA,
       ),
       { ok: false, motivo: 'status_invalido', campo: 'status' },
@@ -784,7 +883,7 @@ describe('interações — ciclo da tarefa', () => {
       atualizarStatusTarefa(
         db,
         ctxFlex,
-        { interacaoId: nota, organizacao: orgA, status: 'CONCLUIDA' },
+        { leadId: lead, interacaoId: nota, organizacao: orgA, status: 'CONCLUIDA' },
         CTX_TRILHA,
       ),
       { ok: false, motivo: 'nao_e_tarefa' },
@@ -793,14 +892,19 @@ describe('interações — ciclo da tarefa', () => {
   });
 
   test('tarefa excluída não aceita mais mudança de status', () => {
-    const { db, ctxFlex, orgA, id } = comTarefa();
-    excluirInteracao(db, ctxFlex, { interacaoId: id, organizacao: orgA, motivo: 'erro' }, CTX_TRILHA);
+    const { db, ctxFlex, orgA, lead, id } = comTarefa();
+    excluirInteracao(
+      db,
+      ctxFlex,
+      { leadId: lead, interacaoId: id, organizacao: orgA, motivo: 'erro' },
+      CTX_TRILHA,
+    );
 
     assert.deepEqual(
       atualizarStatusTarefa(
         db,
         ctxFlex,
-        { interacaoId: id, organizacao: orgA, status: 'CONCLUIDA' },
+        { leadId: lead, interacaoId: id, organizacao: orgA, status: 'CONCLUIDA' },
         CTX_TRILHA,
       ),
       { ok: false, motivo: 'interacao_inexistente' },
@@ -825,7 +929,12 @@ describe('interações — exclusão lógica', () => {
 
     for (const motivo of ['', '   ', 'z'.repeat(LIMITE_MOTIVO + 1)]) {
       assert.deepEqual(
-        excluirInteracao(db, ctxFlex, { interacaoId: id, organizacao: orgA, motivo }, CTX_TRILHA),
+        excluirInteracao(
+          db,
+          ctxFlex,
+          { leadId: lead, interacaoId: id, organizacao: orgA, motivo },
+          CTX_TRILHA,
+        ),
         { ok: false, motivo: 'campo_longo', campo: 'motivo' },
       );
     }
@@ -845,7 +954,7 @@ describe('interações — exclusão lógica', () => {
     excluirInteracao(
       db,
       ctxFlex,
-      { interacaoId: id, organizacao: orgA, motivo: 'duplicada' },
+      { leadId: lead, interacaoId: id, organizacao: orgA, motivo: 'duplicada' },
       CTX_TRILHA,
     );
     assert.equal(historicoDoLead(db, ctxFlex, lead, orgA).length, 0);
@@ -862,7 +971,7 @@ describe('interações — exclusão lógica', () => {
       tipo: 'NOTA',
       assunto: 'x',
     });
-    const entrada = { interacaoId: id, organizacao: orgA, motivo: 'erro' };
+    const entrada = { leadId: lead, interacaoId: id, organizacao: orgA, motivo: 'erro' };
 
     assert.ok(excluirInteracao(db, ctxFlex, entrada, CTX_TRILHA).ok);
     assert.deepEqual(excluirInteracao(db, ctxFlex, entrada, CTX_TRILHA), {
@@ -1053,7 +1162,7 @@ describe('interações — resumo da ficha', () => {
     atualizarStatusTarefa(
       db,
       ctxFlex,
-      { interacaoId: tarefaProxima, organizacao: orgA, status: 'CONCLUIDA' },
+      { leadId: lead, interacaoId: tarefaProxima, organizacao: orgA, status: 'CONCLUIDA' },
       CTX_TRILHA,
     );
     const depois = resumoDeInteracoes(db, ctxFlex, lead, orgA, T0);

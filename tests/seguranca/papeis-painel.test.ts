@@ -833,7 +833,7 @@ const PORTAS: Porta[] = [
       atualizarStatusTarefa(
         cenario.db,
         ctx,
-        { organizacao: ORG, interacaoId: massa.interacaoId, status: 'CONCLUIDA' },
+        { organizacao: ORG, leadId: LEAD, interacaoId: massa.interacaoId, status: 'CONCLUIDA' },
         em(DEPOIS),
       ),
   },
@@ -844,7 +844,12 @@ const PORTAS: Porta[] = [
       excluirInteracao(
         cenario.db,
         ctx,
-        { organizacao: ORG, interacaoId: massa.interacaoId, motivo: 'Registro em duplicidade.' },
+        {
+          organizacao: ORG,
+          leadId: LEAD,
+          interacaoId: massa.interacaoId,
+          motivo: 'Registro em duplicidade.',
+        },
         em(DEPOIS),
       ),
   },

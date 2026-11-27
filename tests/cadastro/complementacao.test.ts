@@ -492,6 +492,52 @@ describe('resposta do interessado', () => {
     assert.match(evento?.detalhe ?? '', /contrato consolidado de 2026/);
   });
 
+  test('pendência do cadastro fechado não é respondida pela Central do cadastro novo', async () => {
+    // D-269. `idx_leads_org_aberto` (migração 006) permite o cadastro fechado
+    // ao lado de um novo na mesma organização, e nada cancela a pendência que
+    // ficou aberta no fechado. A Central só oferece as do cadastro mais
+    // recente; sem o recorte por cadastro, um POST montado à mão respondia a
+    // do cadastro arquivado, e a trilha descrevia o cadastro errado.
+    const { db, ctxFlex, cadastro } = montar();
+    const aberto = await pedirDocumento(db, ctxFlex, cadastro);
+    assert.equal(aberto.ok, true);
+    if (!aberto.ok) return;
+
+    db.run("UPDATE leads SET status = 'ARQUIVADO' WHERE id = ?", [cadastro.leadId]);
+    const depois = new Date('2026-11-27T12:00:00.000Z').toISOString();
+    db.run(
+      `INSERT INTO leads
+         (id, organization_id, protocolo, status, status_em, enviado_em,
+          razao_social, cnpj, criado_em, atualizado_em)
+       VALUES ('led_novo', ?, 'FX-2026-NOVO23KQ', 'EM_ANALISE', ?, ?, ?, ?, ?, ?)`,
+      [cadastro.orgId, depois, depois, 'alfa Leilões Ltda', '11222333000181', depois, depois],
+    );
+
+    // A Central já não mostra a pendência: ela é do cadastro arquivado.
+    assert.deepEqual(complementacoesDaCentral(db, cadastro.ctx, T1), []);
+
+    const r = responderComplementacao(
+      db,
+      cadastro.ctx,
+      { pendenciaId: aberto.pendenciaId, mensagem: 'Resposta pela porta errada.' },
+      { ator: cadastro.ator, origem: ORIGEM_CENTRAL, agora: T1 },
+    );
+    assert.equal(r.ok, false);
+    // Mesma recusa de id inexistente: a resposta não revela que a linha existe.
+    if (!r.ok) assert.equal(r.motivo, 'pendencia_inexistente');
+
+    const linha = db.one<{ status: string; respondida_em: string | null }>(
+      'SELECT status, respondida_em FROM lead_pendencias WHERE id = ?',
+      [aberto.pendenciaId],
+    );
+    assert.equal(linha?.status, 'ABERTA');
+    assert.equal(linha?.respondida_em, null);
+    assert.equal(
+      db.query('SELECT id FROM audit_log WHERE acao = ?', [ACAO_COMPLEMENTACAO.respondida]).length,
+      0,
+    );
+  });
+
   test('resposta longa é recusada e nada muda', async () => {
     const { db, ctxFlex, cadastro } = montar();
     const aberto = await pedirDocumento(db, ctxFlex, cadastro);

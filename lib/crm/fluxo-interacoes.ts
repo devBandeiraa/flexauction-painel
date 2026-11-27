@@ -15,10 +15,13 @@
  *
  * Nas duas ações que mexem numa interação existente (status da tarefa e
  * exclusão), o corpo traz **os dois** ids: o da interação, que é o alvo, e o
- * do lead, que é de onde a organização sai. O par é conferido — a interação só
- * é alcançada pela organização daquele lead, então mandar o lead A com a
- * interação do lead B da mesma empresa ainda bate na linha certa, e de outra
- * empresa não acha nada. O teste planta as duas tentativas.
+ * do lead, que é de onde a organização sai — e que o porteiro resolve no banco
+ * antes de a regra ser chamada. Os dois são repassados, porque o recorte da
+ * regra é o par (D-269): mandar o lead A com a interação do lead B da mesma
+ * empresa não acha nada, e de outra empresa também não. Os dois pares falsos
+ * são plantados por teste — o de empresas diferentes em
+ * `tests/e2e/historico-interessado-painel.test.ts`, o de cadastros da mesma
+ * empresa ao lado dele, pela própria Server Action.
  */
 import { abrirBordaDoPainel, MENSAGEM_LEAD_FORA_DE_ALCANCE } from './borda-painel.ts';
 import {
@@ -202,6 +205,7 @@ export function processarStatusDeTarefa(
     borda.db,
     borda.ctx,
     {
+      leadId: borda.leadId,
       interacaoId: texto(dados, CAMPO_INTERACAO.interacao),
       organizacao: borda.organizacao,
       status,
@@ -238,6 +242,7 @@ export function processarExclusaoDeInteracao(
     borda.db,
     borda.ctx,
     {
+      leadId: borda.leadId,
       interacaoId: texto(dados, CAMPO_INTERACAO.interacao),
       organizacao: borda.organizacao,
       motivo,

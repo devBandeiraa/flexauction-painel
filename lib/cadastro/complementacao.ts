@@ -774,10 +774,20 @@ export function responderComplementacao(
     return { ok: false, motivo: 'resposta_longa' };
   }
 
-  // Sem `organizacao`: quem responde é o cliente, e o repositório prende a
-  // consulta à organização da sessão. Pendência de outra empresa simplesmente
-  // não é encontrada — e isso é o teste de isolamento desta superfície.
-  const linha = repo.um<LinhaPendencia>('lead_pendencias', entrada.pendenciaId);
+  // O cadastro entra no recorte, e não só a organização (D-269). Sem ele, o id
+  // de uma pendência que ficou aberta num cadastro fechado da mesma empresa
+  // era respondido por requisição montada à mão, embora a Central só ofereça
+  // as pendências do cadastro mais recente — e a trilha passava a descrever o
+  // cadastro errado. O escopo de organização continua vindo do repositório:
+  // pendência de outra empresa não é encontrada, com a resposta de id
+  // inexistente, sem revelar que o registro existe.
+  const cadastro = cadastroMaisRecente(db, ctx);
+  if (!cadastro) return { ok: false, motivo: 'pendencia_inexistente' };
+
+  const linha = repo.um<LinhaPendencia>('lead_pendencias', entrada.pendenciaId, {
+    onde: 'lead_id = ?',
+    parametros: [cadastro.id],
+  });
   if (!linha) return { ok: false, motivo: 'pendencia_inexistente' };
 
   const status = statusDaLinha(linha);

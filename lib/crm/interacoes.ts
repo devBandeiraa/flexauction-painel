@@ -12,9 +12,12 @@
  * Quatro regras que este módulo não negocia
  * ---------------------------------------------------------------------------
  *
- * **a organização vem conferida, nunca confiada.** O id do lead chega da
- * requisição; a organização dona é conferida pelo repositório, que já exige o
- * escopo resolvido por `escopoDeDados`. Sessão de cliente não alcança nada
+ * **a organização vem conferida, nunca confiada, e o cadastro também.** O id
+ * do lead chega da requisição; a organização dona é conferida pelo
+ * repositório, que já exige o escopo resolvido por `escopoDeDados`. E toda
+ * função que recebe id de interação recorta também pelo lead da tela: dentro
+ * de uma empresa, o histórico de um cadastro não é alcançável pela ficha de
+ * outro (D-269, na direção de D-262/D-263). Sessão de cliente não alcança nada
  * daqui: isto é superfície de Painel, e a permissão é `lead.editar`, que o
  * catálogo de `001_base.sql` descreve como "classificar, mover de etapa e
  * **registrar interação**" — nenhuma permissão nova foi inventada.
@@ -319,6 +322,8 @@ function responsavelDeTarefa(db: Banco, userId: string): { id: string; nome: str
 // ---------------------------------------------------------------------------
 
 export type EntradaStatusTarefa = {
+  /** O cadastro cuja tela mostra a tarefa. Entra no recorte da leitura. */
+  leadId: string;
   interacaoId: string;
   organizacao: string | null;
   status: StatusTarefa;
@@ -362,6 +367,11 @@ export function atualizarStatusTarefa(
   return db.transacao<ResultadoInteracao>(() => {
     const linha = repositorio(db, ctx).um<InteracaoBruta>('lead_interacoes', entrada.interacaoId, {
       organizacao,
+      // O cadastro entra no recorte, e não é conferido depois da leitura: id
+      // de interação de outro cadastro da mesma empresa sai da leitura como
+      // qualquer id desconhecido, sem revelar que existe (D-269).
+      onde: 'lead_id = ?',
+      parametros: [entrada.leadId],
       colunas: ['id', 'lead_id', 'tipo', 'assunto', 'tarefa_status', 'concluida_em'],
     });
     if (!linha) return { ok: false, motivo: 'interacao_inexistente' };
@@ -404,6 +414,8 @@ export function atualizarStatusTarefa(
 // ---------------------------------------------------------------------------
 
 export type EntradaExclusao = {
+  /** O cadastro cuja tela mostra o registro. Entra no recorte da leitura. */
+  leadId: string;
   interacaoId: string;
   organizacao: string | null;
   /** Por que o registro sai do histórico. Exigido: ver D-108. */
@@ -439,6 +451,11 @@ export function excluirInteracao(
   return db.transacao<ResultadoInteracao>(() => {
     const linha = repositorio(db, ctx).um<InteracaoBruta>('lead_interacoes', entrada.interacaoId, {
       organizacao,
+      // O cadastro entra no recorte, e não é conferido depois da leitura: id
+      // de interação de outro cadastro da mesma empresa sai da leitura como
+      // qualquer id desconhecido, sem revelar que existe (D-269).
+      onde: 'lead_id = ?',
+      parametros: [entrada.leadId],
       colunas: ['id', 'lead_id', 'tipo', 'assunto', 'tarefa_status', 'concluida_em'],
     });
     if (!linha) return { ok: false, motivo: 'interacao_inexistente' };
