@@ -645,7 +645,10 @@ function Grupo({
                     : 'Há um pedido em aberto com o interessado'
                 }
               >
-                <span className="break-words">{pendencia.descricao}</span>
+                <span className="break-words">
+                  {pendencia.descricao ??
+                    'O texto do pedido não aparece aqui: ele cita o conteúdo de um documento restrito ao seu perfil.'}
+                </span>
                 {pendencia.prazoEm ? ` Prazo: ${dataBR(pendencia.prazoEm)}.` : null}
               </Aviso>
             </li>

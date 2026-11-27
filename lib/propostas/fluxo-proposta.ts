@@ -294,8 +294,13 @@ const CAMPOS_DA_CRIACAO: Record<string, string> = {
  *
  * A permissão da borda é `propor`, que mapeia para `proposta.editar`;
  * `lead.ler` continua exigido por ela, e é certo que continue — quem monta
- * proposta está decidindo sobre um cadastro que precisa poder ler. `preco.ler`
- * é conferida aqui, depois, porque a borda confere uma permissão por vez.
+ * proposta está decidindo sobre um cadastro que precisa poder ler. `proposta.ler`
+ * e `preco.ler` são conferidas aqui, depois, porque a borda confere uma
+ * permissão por vez — e cada uma tem a sua frase, pela razão escrita em
+ * `abrirProposta`. Sem a conferência de `proposta.ler`, o perfil que não a tem
+ * receberia 500 em vez da frase, porque `criarProposta` a exige desde a
+ * tarefa 3.15 (D-248): é o mesmo defeito que a revisão da 3.14c achou na tela
+ * do contrato.
  *
  * Devolve `propostaId` para a tela abrir o construtor: a pessoa pediu uma
  * proposta, e fazê-la procurar na lista a proposta que ela acabou de criar
@@ -308,6 +313,9 @@ export async function processarCriacaoDeProposta(
   const borda = abrirBordaDoPainel(dados, texto(dados, CAMPO_NOVA_PROPOSTA.lead), 'propor', tentativa);
   if (!borda.ok) return borda.estado;
 
+  if (!pode(borda.ctx, 'proposta.ler')) {
+    return { erro: MENSAGEM_SEM_LEITURA_DE_PROPOSTA, tentativa };
+  }
   if (!pode(borda.ctx, 'preco.ler')) return { erro: MENSAGEM_SEM_PRECO, tentativa };
 
   const resultado = criarProposta(

@@ -80,6 +80,13 @@ export const ACAO_ANALISE = {
 export const PERMISSAO_ANALISE = 'documento.analisar';
 /** Permissão exigida para o efeito colateral no lead (abrir/encerrar pendência). */
 export const PERMISSAO_PENDENCIA = 'lead.editar';
+/**
+ * As duas chaves de leitura de documento, declaradas aqui e não importadas de
+ * `visao-analise.ts`: aquele módulo importa `PERMISSAO_ANALISE` deste, e trocar
+ * a direção fecharia o ciclo entre os dois.
+ */
+const PERMISSAO_LEITURA_DOCUMENTO = 'documento.ler';
+const PERMISSAO_SENSIVEL_DOCUMENTO = 'documento.sensivel.ler';
 
 export type ContextoAnalise = {
   ator: Ator;
@@ -114,7 +121,8 @@ export type MotivoRecusaAnalise =
   | 'motivo_curto'
   | 'motivo_longo'
   | 'nota_longa'
-  | 'arquivo_nao_liberavel';
+  | 'arquivo_nao_liberavel'
+  | 'sem_permissao_sensivel';
 
 /**
  * Por que o efeito no lead não aconteceu. `null` quando aconteceu.
@@ -166,6 +174,9 @@ export const MENSAGEM_RECUSA_ANALISE: Record<MotivoRecusaAnalise, string> = {
   arquivo_nao_liberavel:
     'Este arquivo não passou pela varredura antivírus ou foi barrado por ela, então não pode ' +
     'ser aprovado. Recuse ou peça reenvio.',
+  sem_permissao_sensivel:
+    'Este documento é de um tipo restrito, e seu perfil não abre documento restrito. ' +
+    'Decidir sobre ele seria decidir sobre um arquivo que você não pode ler.',
 };
 
 function limpar(valor: string | null | undefined): string | null {
@@ -196,6 +207,10 @@ export async function analisarDocumento(
   contexto: ContextoAnalise,
 ): Promise<ResultadoAnalise> {
   exigirPermissao(ctx, PERMISSAO_ANALISE);
+  // `documento.analisar` é poder de decidir; `documento.ler` é poder de ver o
+  // que se decide. Exigir as duas fecha o caminho de quem postasse um
+  // `versaoId` à mão sem nunca ter podido abrir a lista (tarefa 3.15).
+  exigirPermissao(ctx, PERMISSAO_LEITURA_DOCUMENTO);
   const organizacao = escopoDeDados(ctx, entrada.organizacao);
   const agora = contexto.agora ?? new Date();
   const iso = agora.toISOString();
@@ -251,10 +266,20 @@ export async function analisarDocumento(
   });
   if (!dossie) return { ok: false, motivo: 'documento_excluido' };
 
-  const tipo = db.one<{ chave: string; nome: string }>(
-    'SELECT chave, nome FROM tipos_documento WHERE id = ?',
+  const tipo = db.one<{ chave: string; nome: string; sensivel: number }>(
+    'SELECT chave, nome, sensivel FROM tipos_documento WHERE id = ?',
     [dossie.tipo_documento_id],
   );
+
+  // Tipo sensível só é decidido por quem pode abri-lo (seção 6.6). A tela já
+  // não oferece o controle — o dossiê restrito sai sem versão —, mas a
+  // decisão grava `motivo` e `nota_interna` sobre o conteúdo do arquivo e
+  // dispara e-mail ao representante: a recusa tem de morar na função. Tipo
+  // ausente do catálogo é tratado como sensível, o mesmo lado seguro do erro
+  // que `acesso.ts` escolhe.
+  if ((tipo?.sensivel ?? 1) === 1 && !pode(ctx, PERMISSAO_SENSIVEL_DOCUMENTO)) {
+    return { ok: false, motivo: 'sem_permissao_sensivel' };
+  }
 
   const antes = {
     decisao: versao.decisao,

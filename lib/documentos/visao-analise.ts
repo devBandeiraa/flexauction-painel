@@ -43,7 +43,7 @@
  */
 import type { Banco } from '../db/driver.ts';
 import { type Contexto } from '../tenant/contexto.ts';
-import { exigirPermissao, pode } from '../auth/rbac.ts';
+import { exigirEscopo, exigirPermissao, pode } from '../auth/rbac.ts';
 import { dataHoraBR, tamanhoLegivel } from '../dominio/formato.ts';
 import {
   arquivoLiberavel,
@@ -119,7 +119,11 @@ export type VersaoNaAnalise = {
 /** Pedido de complementação vivo que aponta para este tipo de documento. */
 export type PendenciaNaAnalise = {
   id: string;
-  descricao: string;
+  /**
+   * Nulo quando o tipo é restrito a esta sessão: o texto do pedido cita o
+   * conteúdo do documento sensível, e vale a mesma regra do nome do arquivo.
+   */
+  descricao: string | null;
   rotulo: string;
   prazoEm: string | null;
   respondidaEm: string | null;
@@ -273,6 +277,14 @@ export function visaoDaAnalise(
   leadId: string,
   organizacao: string,
 ): VisaoAnalise {
+  // Esta é a tela de análise do **Painel**: ela mostra a decisão de cada
+  // versão, quem decidiu e os pedidos de complementação em aberto — trabalho
+  // interno da Flex sobre o cadastro de um terceiro. `documento.ler` é de área
+  // `AMBAS`, então a permissão sozinha não separa as duas portas: sem esta
+  // linha, uma sessão de Central com `documento.ler` alcançaria a leitura do
+  // backoffice sobre a própria empresa. O escopo é declarado aqui, e não
+  // herdado da página que desenha (a mesma regra de D-242).
+  exigirEscopo(ctx, 'FLEX');
   // Conferida aqui, e não só na página: `emitirLinkDeDocumento` também confere
   // por dentro, e a assimetria deixaria o segundo chamador desta leitura
   // herdando uma guarda que mora longe dela.
@@ -341,11 +353,17 @@ export function visaoDaAnalise(
       // schema de hoje guarda (a coluna `documento_id` é a tarefa 3.22). Por
       // isso o pedido aparece no grupo, e não dentro de um dossiê — num tipo
       // com dois dossiês, pendurá-lo em um deles seria escolher ao acaso.
+      //
+      // `descricao` é o texto que o analista escreveu ao pedir a
+      // complementação, e num tipo sensível ele cita o conteúdo do arquivo
+      // ("falta a página das assinaturas", "a sócia não consta"). Então ele sai
+      // nulo quando o tipo é restrito, pela mesma regra que zera o nome do
+      // arquivo duas linhas acima: o pedido continua visível, o texto dele não.
       pendencias: vivas
         .filter((p) => p.referencia === tipo.chave)
         .map((p) => ({
           id: p.id,
-          descricao: p.descricao,
+          descricao: restrito ? null : p.descricao,
           rotulo: p.rotulo,
           prazoEm: p.prazoEm,
           respondidaEm: p.respondidaEm,

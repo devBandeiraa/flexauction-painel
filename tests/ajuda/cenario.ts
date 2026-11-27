@@ -79,6 +79,13 @@ export function ctxComPapel(
   db: Banco,
   chavePapel: string,
   organizationId = 'org_a',
+  /**
+   * Distingue dois contextos do **mesmo** papel no mesmo banco. Sem ele a
+   * segunda chamada bate na chave única de `users.email`. Quem precisa de dois
+   * é o teste que compara o papel semeado com o mesmo papel tendo uma permissão
+   * revogada (`tests/seguranca/papeis-painel.test.ts`).
+   */
+  opcoes?: { sufixo?: string },
 ): Contexto {
   const agora = T0.toISOString();
   const papel = db.one<{ id: string; escopo: 'FLEX' | 'CLIENTE' }>(
@@ -87,7 +94,7 @@ export function ctxComPapel(
   );
   if (!papel) throw new Error(`Papel inexistente no banco: ${chavePapel}`);
 
-  const sufixo = chavePapel.toLowerCase();
+  const sufixo = `${chavePapel.toLowerCase()}${opcoes?.sufixo ? `_${opcoes.sufixo}` : ''}`;
   const userId = `usr_${sufixo}`;
   const orgDoVinculo = papel.escopo === 'FLEX' ? null : organizationId;
 

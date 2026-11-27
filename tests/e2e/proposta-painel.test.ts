@@ -914,6 +914,32 @@ describe('permissões', () => {
     assert.equal(estado.erro, MENSAGEM_SEM_LEITURA_DE_PROPOSTA);
   });
 
+  test('criar proposta sem proposta.ler devolve a frase, e não um erro de servidor', async () => {
+    // A tarefa 3.15 pôs `proposta.ler` em `PERMISSOES_EDITAR` (D-248): escrever
+    // começa lendo a versão. O caminho da **criação** não passa por
+    // `abrirProposta` — nasce na ficha do interessado, pela borda, que confere
+    // `proposta.editar` — então sem conferência própria o perfil sem
+    // `proposta.ler` sairia da Server Action com a exceção crua, e a pessoa
+    // leria um erro de servidor em vez da frase que diz o que lhe falta.
+    const alvo = await proposta();
+    const db = banco();
+    db.run(
+      `DELETE FROM role_permissions
+        WHERE role_id = 'rol_comercial' AND permission_id = 'per_proposta_ler'`,
+    );
+    const semLeitura = operador('sem_leitura_criar', 'rol_comercial');
+
+    const criacao = await criar({ op: semLeitura, leadId: alvo.leadId, titulo: 'Outra tentativa' });
+    assert.equal(criacao.erro, MENSAGEM_SEM_LEITURA_DE_PROPOSTA);
+
+    // E nada nasceu: a recusa é anterior à escrita.
+    const quantas = db.one<{ total: number }>(
+      'SELECT COUNT(*) AS total FROM propostas WHERE lead_id = ?',
+      [alvo.leadId],
+    );
+    assert.equal(quantas?.total, 1, 'a proposta recusada foi gravada');
+  });
+
   test('quem lê proposta sem poder editar é recusado com a frase da edição', async () => {
     const alvo = await proposta();
     const db = banco();

@@ -1033,6 +1033,27 @@ const ENTIDADES_DO_CADASTRO = new Set([
 const ENTIDADES_DE_DOCUMENTO = new Set(['documentos', 'documento_versoes']);
 
 /**
+ * Entidades da trilha que são dado **comercial**: valor, desconto, condição de
+ * pagamento, reajuste, fidelidade, prazo e escopo.
+ *
+ * Linha com uma destas só traz valor para quem tem `preco.ler`, e é a mesma
+ * lição de `ENTIDADES_DE_DOCUMENTO` aplicada ao que as tarefas 3.11 a 3.14
+ * passaram a gravar: `registrarAlteracao` escreve uma linha por campo, com o
+ * valor cru, e `valor_unitario_centavos: 50000 → 30000` ou
+ * `pagamento_condicoes: "10% à vista"` é exatamente o preço que a seção 6.6
+ * nega a suporte e técnico. A lista de quem escreve na trilha cresceu depois do
+ * recorte original, e o recorte não cresceu com ela — a tarefa 3.15 fechou isso.
+ */
+const ENTIDADES_COMERCIAIS = new Set([
+  'propostas',
+  'proposta_versoes',
+  'proposta_itens',
+  'contratos',
+  'contrato_versoes',
+  'aceites',
+]);
+
+/**
  * Histórico de atividades e alterações da empresa (seção 6.3, último item).
  *
  * É a trilha de `audit_log` recortada por `organization_id` — nunca por
@@ -1043,8 +1064,9 @@ const ENTIDADES_DE_DOCUMENTO = new Set(['documentos', 'documento_versoes']);
  * ---------------------------------------------------------------------------
  * O par de valores é recortado por permissão, a linha não
  * ---------------------------------------------------------------------------
- * `cliente.ler` é dos cinco papéis da Flex; `lead.ler`, `documento.ler` e
- * `documento.sensivel.ler` não são. E a trilha guarda texto de verdade no par
+ * `cliente.ler` é dos cinco papéis da Flex; `lead.ler`, `documento.ler`,
+ * `documento.sensivel.ler` e `preco.ler` não são. E a trilha guarda texto de
+ * verdade e valor em reais no par
  * antes/depois: `analise.ts` grava `motivo` e `nota_interna` da decisão sobre
  * um documento, e `complementacao.ts` grava a `descricao` do pedido.
  *
@@ -1070,6 +1092,7 @@ function atividadesDaFicha(
   const verCadastro = podeVerCadastro(ctx);
   const verDocumento = pode(ctx, 'documento.ler');
   const verSensivel = pode(ctx, 'documento.sensivel.ler');
+  const verPreco = pode(ctx, 'preco.ler');
 
   // Um a mais que o pedido: é como se sabe que há mais sem contar a tabela
   // inteira. Mesmo truque do histórico de interações (D-113).
@@ -1101,8 +1124,10 @@ function atividadesDaFicha(
   return {
     atividades: linhas.slice(0, teto).map((l) => {
       const deDocumento = ENTIDADES_DE_DOCUMENTO.has(l.entidade);
+      const deComercial = ENTIDADES_COMERCIAIS.has(l.entidade) && !eCampoSemValor(l.campo);
       const mostrarValores =
         (!ENTIDADES_DO_CADASTRO.has(l.entidade) || verCadastro) &&
+        (!deComercial || verPreco) &&
         (!deDocumento || verDocumento) &&
         // `motivo` e `nota_interna` de documento são o texto que a equipe
         // escreveu sobre o conteúdo do arquivo: mesma sensibilidade do nome do
@@ -1139,4 +1164,22 @@ function atividadesDaFicha(
  */
 function ehCampoSensivelDeDocumento(campo: string | null): boolean {
   return campo === 'motivo' || campo === 'nota_interna' || campo === 'titulo';
+}
+
+/**
+ * Campos de proposta e contrato que **não** carregam valor nem condição.
+ *
+ * O recorte comercial é por entidade, porque errar para o lado seguro vale mais
+ * que uma lista de campos de dinheiro que esquece um. Mas "proposta enviada" e
+ * "título alterado" não são preço, e esconder o par de valores ali faria a tela
+ * avisar de uma omissão que não houve. Lista curta e explícita, como a de
+ * documento: campo que não estiver aqui é tratado como valor.
+ */
+function eCampoSemValor(campo: string | null): boolean {
+  return (
+    campo === 'status' ||
+    campo === 'titulo' ||
+    campo === 'responsavel_user_id' ||
+    campo === 'atual'
+  );
 }

@@ -200,7 +200,16 @@ export function contratoDaEquipe(
   return repositorio(db, ctx).um<ContratoBruto>('contratos', contratoId, { organizacao: orgId });
 }
 
-/** A versão atual do contrato. `atual = 1` é único por contrato, por índice. */
+/**
+ * A versão atual do contrato. `atual = 1` é único por contrato, por índice.
+ *
+ * `preco.ler` junto com `contrato.ler`: a linha devolvida traz as condições
+ * herdadas inteiras — prazo, fidelidade, dia de vencimento, condições de
+ * pagamento, índice de reajuste e escopo. São as mesmas colunas que
+ * `definirCondicoes` só grava com `preco.ler` e que a ficha do cliente recorta
+ * por `preco.ler` na trilha: a guarda da função não pode ser mais fraca que o
+ * dado que ela entrega (D-248).
+ */
 export function versaoAtualDoContrato(
   db: Banco,
   ctx: Contexto,
@@ -208,7 +217,7 @@ export function versaoAtualDoContrato(
   organizacao: string | null,
 ): VersaoContratoBruta | null {
   exigirEscopo(ctx, 'FLEX');
-  exigirTodas(ctx, ['contrato.ler']);
+  exigirTodas(ctx, ['contrato.ler', 'preco.ler']);
   const orgId = escopoDeDados(ctx, organizacao);
   const linhas = repositorio(db, ctx).lista<VersaoContratoBruta>('contrato_versoes', {
     organizacao: orgId,

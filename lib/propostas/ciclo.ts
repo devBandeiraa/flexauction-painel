@@ -75,11 +75,12 @@ export const ACAO_CICLO = {
 } as const;
 
 /**
- * As mesmas duas permissões da montagem (D-209): decidir o ciclo de uma
+ * As mesmas três permissões da montagem (D-209): decidir o ciclo de uma
  * proposta é mexer no valor que a empresa vai pagar, então `preco.ler` não é
- * opcional aqui mais do que lá.
+ * opcional aqui mais do que lá — e `proposta.ler`, acrescentada na tarefa 3.15,
+ * porque movimentar o ciclo começa lendo a versão que vai se mover.
  */
-const PERMISSOES_EDITAR = ['proposta.editar', 'preco.ler'] as const;
+const PERMISSOES_EDITAR = ['proposta.editar', 'proposta.ler', 'preco.ler'] as const;
 
 /** Teto de versões por proposta. Acima disto é laço, não negociação. */
 export const VERSOES_MAXIMAS_POR_PROPOSTA = 50;

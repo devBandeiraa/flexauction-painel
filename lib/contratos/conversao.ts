@@ -202,7 +202,10 @@ export function contratoDaProposta(
   organizacao: string | null,
 ): { id: string; codigo: string; status: string; total: number } | null {
   exigirEscopo(ctx, 'FLEX');
-  exigirTodas(ctx, ['contrato.ler']);
+  // `preco.ler` entra porque o retorno carrega `total`: a guarda da função não
+  // pode ser mais fraca que o dado que ela entrega, e hoje quem a protegia era
+  // a página que a chama (tarefa 3.15, mesma regra de D-209 e D-242).
+  exigirTodas(ctx, ['contrato.ler', 'preco.ler']);
   const orgId = escopoDeDados(ctx, organizacao);
   const repo = repositorio(db, ctx);
   const linhas = repo.lista<{ id: string; codigo: string; status: string }>('contratos', {

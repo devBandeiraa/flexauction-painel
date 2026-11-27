@@ -116,7 +116,14 @@ export const ACAO_PROPOSTA = {
 } as const;
 
 const PERMISSOES_LER = ['proposta.ler', 'preco.ler'] as const;
-const PERMISSOES_EDITAR = ['proposta.editar', 'preco.ler'] as const;
+/**
+ * Escrever inclui ler: toda mutação daqui lê a versão atual antes de gravar, e
+ * grava na trilha o valor anterior. `proposta.ler` entrou na tarefa 3.15 — sem
+ * ela, um papel com `proposta.editar` e sem `proposta.ler` montava a proposta
+ * que não podia abrir. Nenhum papel semeado é assim; a guarda é para quando a
+ * seção 6.6 deixar a Flex remontar a matriz.
+ */
+const PERMISSOES_EDITAR = ['proposta.editar', 'proposta.ler', 'preco.ler'] as const;
 
 /** Teto da posição manual de um item. Acima disto é número colado por engano. */
 const ORDEM_MAXIMA = 10_000;

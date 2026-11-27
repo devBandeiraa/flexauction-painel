@@ -113,7 +113,12 @@ export default function FichaInteressadoPage({
     // Propor cria uma **proposta**, então a permissão é a de proposta e não a
     // de lead (tarefa 3.11b). `verPrecos` exige as duas chaves porque toda
     // linha da lista de propostas carrega valor (D-209).
-    propor: pode(ctx, 'proposta.editar'),
+    //
+    // As três chaves aqui, e não só `proposta.editar`: criar a proposta abre o
+    // construtor, que exige as três. Oferecer o botão com menos ensinaria o
+    // caminho para uma tela que recusa (tarefa 3.15).
+    propor:
+      pode(ctx, 'proposta.editar') && pode(ctx, 'proposta.ler') && pode(ctx, 'preco.ler'),
     verPrecos: pode(ctx, 'proposta.ler') && pode(ctx, 'preco.ler'),
   };
   // A lista de quem pode receber interessado só é consultada e enviada quando
