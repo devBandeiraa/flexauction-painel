@@ -272,7 +272,7 @@ const { sessao, token } = criarSessao(
 );
 db.run('UPDATE sessions SET mfa_verificado_em = ? WHERE id = ?', [agora.toISOString(), sessao.id]);
 
-const nav = await abrirNavegador(9351);
+const nav = await abrirNavegador(9353);
 const aba = await novaAba(nav);
 await aba.cookie(NOME_COOKIE.FLEX, token, '/admin');
 
