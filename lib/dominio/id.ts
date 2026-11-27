@@ -46,7 +46,12 @@ export type PrefixoId =
   // de negociação) e o item de preço.
   | 'prp'
   | 'pvs'
-  | 'pit';
+  | 'pit'
+  // Contratos (014_contratos.sql, tarefa 3.14): o contrato, a versão
+  // (original, aditivo ou renovação) e o aceite registrado sobre uma versão.
+  | 'ctr'
+  | 'cvs'
+  | 'ace';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;
