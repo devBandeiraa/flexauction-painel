@@ -2,7 +2,8 @@ import * as React from 'react';
 import Link from 'next/link';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Building2, Search } from 'lucide-react';
 import { Botao } from '@/components/ui/Botao';
-import { Etiqueta, type TomEtiqueta } from '@/components/ui/Etiqueta';
+import { Etiqueta } from '@/components/ui/Etiqueta';
+import { tomDoEstadoCliente } from '@/components/ui/tom-cliente';
 import { cn } from '@/lib/utils';
 import { dataBR, dataHoraBR } from '@/lib/dominio/formato';
 import { STATUS_CLIENTE, rotuloInternoCliente, type StatusCliente } from '@/lib/dominio/cliente-status';
@@ -22,23 +23,6 @@ export type ListaClientesProps = {
   filtro: FiltroCarteira;
   caminho: string;
 };
-
-/**
- * Tom da etiqueta por estado do cliente.
- *
- * Verde é só para `ATIVO`, porque é o único estado em que o produto está no ar
- * e ninguém precisa fazer nada. Suspenso e encerrado são os dois que barram o
- * acesso ao sistema de leilões (seção 7) e ganham os dois tons de alarme —
- * suspenso é alerta porque volta, encerrado é erro porque não volta. Prospect e
- * em implantação são trabalho em curso, não problema.
- */
-function tomDoEstado(estado: StatusCliente): TomEtiqueta {
-  if (estado === 'ATIVO') return 'sucesso';
-  if (estado === 'SUSPENSO') return 'alerta';
-  if (estado === 'ENCERRADO') return 'erro';
-  if (estado === 'EM_IMPLANTACAO') return 'informacao';
-  return 'neutro';
-}
 
 /** Cabeçalho que ordena. Link, não botão: muda a URL, e a URL é o estado. */
 function CabecalhoOrdenavel({
@@ -448,7 +432,7 @@ export function ListaClientes({ pagina, filtro, caminho }: ListaClientesProps) {
                   <Empresa linha={linha} filtro={filtro} caminho={caminho} />
                 </td>
                 <td className="px-3 py-2.5">
-                  <Etiqueta tom={tomDoEstado(linha.status)}>{linha.rotuloStatus}</Etiqueta>
+                  <Etiqueta tom={tomDoEstadoCliente(linha.status)}>{linha.rotuloStatus}</Etiqueta>
                 </td>
                 <td className="max-w-[12rem] px-3 py-2.5 text-ink-soft">
                   <Praca linha={linha} />
@@ -481,7 +465,7 @@ export function ListaClientes({ pagina, filtro, caminho }: ListaClientesProps) {
           <li key={linha.id} className="space-y-2 px-3 py-3 sm:px-4">
             <div className="flex items-start justify-between gap-3">
               <Empresa linha={linha} filtro={filtro} caminho={caminho} />
-              <Etiqueta tom={tomDoEstado(linha.status)} className="mt-0.5 shrink-0">
+              <Etiqueta tom={tomDoEstadoCliente(linha.status)} className="mt-0.5 shrink-0">
                 {linha.rotuloStatus}
               </Etiqueta>
             </div>

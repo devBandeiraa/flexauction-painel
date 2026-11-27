@@ -2,6 +2,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Lock, ShieldOff } from 'lucide-react';
 import { Etiqueta, type TomEtiqueta } from '@/components/ui/Etiqueta';
+import { tomDoEstadoCliente } from '@/components/ui/tom-cliente';
 import { Aviso } from '@/components/ui/Aviso';
 import { dataBR, dataHoraBR } from '@/lib/dominio/formato';
 import { formatarCep, formatarTelefone } from '@/lib/dominio/documentos-br';
@@ -25,15 +26,6 @@ import { ListaRevelavel } from './ListaRevelavel';
  * mesma página, e elas somam.
  */
 const POR_VEZ = 8;
-
-/** Mesmo mapa de tom da carteira: uma linha não muda de cor ao ser aberta. */
-function tomDoEstado(estado: StatusCliente): TomEtiqueta {
-  if (estado === 'ATIVO') return 'sucesso';
-  if (estado === 'SUSPENSO') return 'alerta';
-  if (estado === 'ENCERRADO') return 'erro';
-  if (estado === 'EM_IMPLANTACAO') return 'informacao';
-  return 'neutro';
-}
 
 const TOM_DOCUMENTO: Record<StatusDocumento, TomEtiqueta> = {
   AUSENTE: 'neutro',
@@ -152,7 +144,7 @@ export function CabecalhoFichaCliente({
 
       <div className="flex flex-wrap items-center gap-2">
         <Etiqueta
-          tom={tomDoEstado(ficha.status)}
+          tom={tomDoEstadoCliente(ficha.status)}
           descricao={`O cliente lê: ${ficha.rotuloStatusPublico}`}
         >
           {ficha.rotuloStatus}
@@ -203,7 +195,7 @@ export function PainelEstado({ ficha }: { ficha: Ficha }) {
     <Painel titulo="Estado do cliente">
       <div className="space-y-3 px-4 py-3.5">
         <div className="flex flex-wrap items-center gap-2">
-          <Etiqueta tom={tomDoEstado(ficha.status)}>{ficha.rotuloStatus}</Etiqueta>
+          <Etiqueta tom={tomDoEstadoCliente(ficha.status)}>{ficha.rotuloStatus}</Etiqueta>
           {ficha.statusEm ? (
             <span className="text-xs tabular-nums text-muted" title={dataHoraBR(ficha.statusEm)}>
               desde {dataBR(ficha.statusEm)}

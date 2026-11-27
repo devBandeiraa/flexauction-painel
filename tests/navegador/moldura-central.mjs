@@ -175,6 +175,7 @@ const MEDIR = `(() => {
     temConteudo: Boolean(document.querySelector('main#conteudo')),
     temRodape: Boolean(document.querySelector('footer')),
     titulo: (document.querySelector('h1') || {}).textContent || '',
+    tituloDaAba: document.title,
   });
 })()`;
 
@@ -221,8 +222,16 @@ try {
       if (!medida.temConteudo || !medida.temRodape) {
         problemas.push(`${nome}: a moldura perdeu o conteúdo principal ou o rodapé`);
       }
-      if (!medida.titulo.includes('Central do Cliente')) {
-        problemas.push(`${nome}: o título da página não é o da Central`);
+      // Desde a tarefa 4.2 a manchete da raiz é a situação da conta, e a
+      // identificação da área mora no título da aba e no cabeçalho. O que esta
+      // verificação cobra da moldura é que a área continue nomeada e que a
+      // página tenha uma manchete — qual é ela, quem cobra é
+      // `resumo-central.mjs`, que conhece o estado da conta de cada massa.
+      if (!medida.tituloDaAba.includes('Central do Cliente')) {
+        problemas.push(`${nome}: o título da aba não é o da Central`);
+      }
+      if (medida.titulo.trim() === '') {
+        problemas.push(`${nome}: a página ficou sem manchete`);
       }
     }
 
