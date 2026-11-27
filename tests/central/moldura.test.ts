@@ -95,14 +95,14 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
     'CLIENTE_REPRESENTANTE_LEGAL',
   ] as const;
 
-  test('todo perfil de cliente vê início e cadastro', () => {
+  test('todo perfil de cliente vê início, cadastro e minha empresa', () => {
     const cenario = cenarioDuasEmpresas();
 
     for (const papel of PAPEIS) {
       const ctx = ctxComPapel(cenario.db, papel);
       assert.deepEqual(
         navegacaoDaCentral(ctx, '/central').map((item) => item.href),
-        ['/central', '/central/cadastro'],
+        ['/central', '/central/cadastro', '/central/minha-empresa'],
         `navegação inesperada para ${papel}`,
       );
     }

@@ -179,7 +179,8 @@ const MEDIR = `(() => {
   });
 })()`;
 
-const ESPERADO = { curta: ['/central', '/central/cadastro'], longa: ['/central', '/central/cadastro'] };
+const ITENS_DA_CENTRAL = ['/central', '/central/cadastro', '/central/minha-empresa'];
+const ESPERADO = { curta: ITENS_DA_CENTRAL, longa: ITENS_DA_CENTRAL };
 
 try {
   for (const empresa of EMPRESAS) {
