@@ -118,6 +118,9 @@ export async function solicitarRedefinicao(
   }
 
   const umaHoraAtras = new Date(agora.getTime() - 60 * 60_000).toISOString();
+  // A contagem **não** decide aqui: ela é relida dentro da transação, abaixo
+  // (D-212, D-264). Esta leitura só evita gerar token e abrir transação quando
+  // o limite já estourou — o veredito é o da transação.
   const recentes = db.one<{ total: number }>(
     'SELECT COUNT(*) AS total FROM password_reset_tokens WHERE user_id = ? AND criado_em >= ?',
     [usuario.id, umaHoraAtras],
@@ -143,7 +146,17 @@ export async function solicitarRedefinicao(
 
   // Seção 8: invalidação dos tokens anteriores, token novo e a trilha que os
   // descreve entram juntos — token válido sem evento não teria quem o pediu.
-  db.transacao(() => {
+  const dentroDoLimite = db.transacao(() => {
+    // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): a contagem da janela de uma
+    // hora decide se o token é criado. Lida fora, dois pedidos simultâneos no
+    // último lugar da janela criavam os dois tokens e o limite por hora era
+    // ultrapassado — o limite existe contra enxurrada de e-mail e de tentativa.
+    const agoraRecentes = db.one<{ total: number }>(
+      'SELECT COUNT(*) AS total FROM password_reset_tokens WHERE user_id = ? AND criado_em >= ?',
+      [usuario.id, umaHoraAtras],
+    );
+    if ((agoraRecentes?.total ?? 0) >= config.resetSenhaMaxPorHora) return false;
+
     // Pedir um token novo invalida os anteriores: um link válido por vez.
     db.run(
       `UPDATE password_reset_tokens SET invalidado_em = ?
@@ -174,7 +187,23 @@ export async function solicitarRedefinicao(
       },
       agora,
     );
+    return true;
   });
+
+  if (!dentroDoLimite) {
+    registrarAutenticacao(
+      db,
+      {
+        ...comum,
+        acao: ACAO.senhaResetSolicitado,
+        userId: usuario.id,
+        nome: usuario.nome,
+        detalhe: { resultado: 'limite_por_hora', limite: config.resetSenhaMaxPorHora },
+      },
+      agora,
+    );
+    return { aceito: true, enviado: false, motivo: 'limite_por_hora' };
+  }
 
   const url = `${config.appUrl}${caminhoDaArea(entrada.escopo)}/redefinir-senha?token=${encodeURIComponent(token)}`;
   await enviarEmail({
@@ -286,16 +315,41 @@ export async function redefinirSenha(
 
   const area = areaDoEscopo(leitura.escopo);
   let sessoesRevogadas = 0;
+  // O hash fica **fora** da transação, pelo motivo documentado em
+  // `lib/auth/login.ts`: `scrypt` com N=2¹⁶ é caro e puro, e calculá-lo dentro
+  // seguraria o único lock de escrita do SQLite pelo tempo todo do hash.
+  const hashNovo = gerarHashSenha(entrada.novaSenha);
 
-  db.transacao(() => {
+  const trocada = db.transacao<true | MotivoTokenInvalido>(() => {
+    // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): `validarTokenReset` leu
+    // `usado_em IS NULL` fora, e é esse estado que decide a troca de senha.
+    // Dois pedidos simultâneos com o mesmo link gastavam o token duas vezes:
+    // duas senhas gravadas (a última vencia, sem o usuário saber qual) e dois
+    // eventos `senhaResetConcluido` para um token de uso único. O consumo vem
+    // **primeiro** e condicionado: quem não consome não troca senha nenhuma.
+    // O estado da conta também decide esta escrita: `validarTokenReset` leu
+    // `ativo` e `bloqueado_em` fora e recusa `usuario_inativo`, e sem a
+    // releitura a equipe que bloqueia uma conta comprometida na janela entre a
+    // leitura e o `BEGIN` ainda teria a senha trocada e as sessões legítimas
+    // revogadas por quem tem o link. Vem antes do consumo: conta recusada não
+    // gasta o token.
+    const conta = db.one<{ ativo: number; bloqueado_em: string | null }>(
+      'SELECT ativo, bloqueado_em FROM users WHERE id = ? AND excluido_em IS NULL',
+      [leitura.userId],
+    );
+    if (!conta || conta.ativo !== 1 || conta.bloqueado_em !== null) return 'usuario_inativo';
+
+    const consumido = db.run(
+      `UPDATE password_reset_tokens SET usado_em = ?
+        WHERE id = ? AND usado_em IS NULL AND invalidado_em IS NULL`,
+      [agora.toISOString(), leitura.registro.id],
+    ).alteradas;
+    if (consumido !== 1) return 'usado';
+
     db.run('UPDATE users SET senha_hash = ?, atualizado_em = ? WHERE id = ?', [
-      gerarHashSenha(entrada.novaSenha),
+      hashNovo,
       agora.toISOString(),
       leitura.userId,
-    ]);
-    db.run('UPDATE password_reset_tokens SET usado_em = ? WHERE id = ?', [
-      agora.toISOString(),
-      leitura.registro.id,
     ]);
     db.run(
       `UPDATE password_reset_tokens SET invalidado_em = ?
@@ -333,7 +387,15 @@ export async function redefinirSenha(
       },
       agora,
     );
+    return true;
   });
+
+  // Perdeu a corrida (token gasto por outro pedido, ou conta que a equipe
+  // acabou de desativar): nada foi escrito nesta chamada.
+  if (trocada !== true) {
+    log.warn('senha.reset.token_invalido', { motivo: trocada });
+    return { ok: false, motivo: trocada };
+  }
 
   await enviarEmail({
     para: { email: leitura.email, nome: leitura.nome },

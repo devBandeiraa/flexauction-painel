@@ -351,7 +351,35 @@ export function autenticar(
 
   // Seção 8: rehash, sessão, último acesso, tentativa e a trilha que descreve o
   // login entram juntos — sessão aberta sem evento de login não teria autor.
-  const { sessao, token } = db.transacao(() => {
+  const aberta = db.transacao<
+    { ok: true; sessao: Sessao; token: string } | { ok: false; motivo: MotivoFalhaLogin }
+  >(() => {
+    // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): `ativo`, `bloqueado_em` e o
+    // vínculo foram lidos lá em cima e decidem **esta** escrita, que é abrir
+    // sessão. Lidos fora, quem a equipe desativasse, bloqueasse, excluísse ou
+    // desvinculasse no exato instante do login entrava mesmo assim — e com
+    // sessão de uma organização que já não era sua, o que é furo de isolamento
+    // (seção 8), não só de permissão. A releitura é a trava.
+    const confere = db.one<{ ativo: number; bloqueado_em: string | null }>(
+      'SELECT ativo, bloqueado_em FROM users WHERE id = ? AND excluido_em IS NULL',
+      [usuario.id],
+    );
+    if (!confere) return { ok: false, motivo: 'credencial_invalida' };
+    if (confere.ativo !== 1) return { ok: false, motivo: 'usuario_inativo' };
+    if (confere.bloqueado_em) return { ok: false, motivo: 'usuario_bloqueado' };
+
+    const vinculoVivo = db.one<{ id: string }>(
+      `SELECT m.id FROM memberships m
+         LEFT JOIN organizations o ON o.id = m.organization_id
+        WHERE m.user_id = ? AND m.revogado_em IS NULL
+          AND m.organization_id IS ?
+          AND o.excluido_em IS NULL`,
+      // `IS ?` e não `= ?`: no escopo FLEX a coluna é nula, e `= NULL` não casa
+      // com nada — o vínculo da equipe nunca seria encontrado.
+      [usuario.id, vinculo.organization_id],
+    );
+    if (!vinculoVivo) return { ok: false, motivo: 'sem_vinculo' };
+
     if (hashNovo) {
       db.run('UPDATE users SET senha_hash = ?, atualizado_em = ? WHERE id = ?', [
         hashNovo,
@@ -396,8 +424,13 @@ export function autenticar(
       agora,
     );
 
-    return criada;
+    return { ok: true as const, ...criada };
   });
+
+  // Quem perdeu a corrida para a equipe não tem sessão: a transação não gravou
+  // nada, e a recusa segue o caminho normal de falha, com tentativa e trilha.
+  if (!aberta.ok) return falhar(aberta.motivo, usuario.id);
+  const { sessao, token } = aberta;
 
   return {
     ok: true,

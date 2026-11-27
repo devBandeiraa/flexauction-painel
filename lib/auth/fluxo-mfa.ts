@@ -120,7 +120,10 @@ export function confirmarInscricao(area: Area, dados: FormData): EstadoMfa {
       erro:
         resultado.motivo === 'codigo_invalido'
           ? CODIGO_RECUSADO
-          : 'Inscrição não encontrada. Recomece a inscrição do segundo fator.',
+          : resultado.motivo === 'ja_confirmado'
+            ? 'O segundo fator já está confirmado nesta conta. Se você não guardou os ' +
+              'códigos de recuperação, gere códigos novos nas configurações.'
+            : 'Inscrição não encontrada. Recomece a inscrição do segundo fator.',
       tentativa: Date.now(),
     };
   }

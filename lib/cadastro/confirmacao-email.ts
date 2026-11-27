@@ -119,6 +119,8 @@ export async function enviarConfirmacaoEmail(
   const organizationId = organizacaoDoUsuario(db, usuario.id);
 
   const umaHoraAtras = new Date(agora.getTime() - 60 * 60_000).toISOString();
+  // A contagem **não** decide aqui: ela é relida dentro da transação, abaixo
+  // (D-212, D-264). Esta leitura só evita gerar token quando já estourou.
   const recentes = db.one<{ total: number }>(
     'SELECT COUNT(*) AS total FROM email_confirmation_tokens WHERE user_id = ? AND criado_em >= ?',
     [usuario.id, umaHoraAtras],
@@ -147,7 +149,17 @@ export async function enviarConfirmacaoEmail(
   // As duas escritas e a trilha entram juntas (seção 8). Auditar fora da
   // transação deixava a brecha que o próprio comentário abaixo quer fechar:
   // token válido no banco e nenhum registro de quem o pediu.
-  db.transacao(() => {
+  const dentroDoLimite = db.transacao(() => {
+    // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): a contagem da janela de uma
+    // hora decide se o token é criado. Lida fora, dois pedidos simultâneos no
+    // último lugar da janela criavam os dois e passavam do limite — que existe
+    // contra enxurrada de e-mail no endereço de outra pessoa.
+    const agoraRecentes = db.one<{ total: number }>(
+      'SELECT COUNT(*) AS total FROM email_confirmation_tokens WHERE user_id = ? AND criado_em >= ?',
+      [usuario.id, umaHoraAtras],
+    );
+    if ((agoraRecentes?.total ?? 0) >= MAX_ENVIOS_POR_HORA) return false;
+
     db.run(
       `UPDATE email_confirmation_tokens SET invalidado_em = ?
         WHERE user_id = ? AND usado_em IS NULL AND invalidado_em IS NULL`,
@@ -185,7 +197,25 @@ export async function enviarConfirmacaoEmail(
       },
       agora,
     );
+    return true;
   });
+
+  if (!dentroDoLimite) {
+    registrarEvento(
+      db,
+      {
+        ator,
+        origem: entrada.origem,
+        organizationId,
+        acao: ACAO_CONFIRMACAO.limite,
+        entidade: 'users',
+        entidadeId: usuario.id,
+        detalhe: { limite: MAX_ENVIOS_POR_HORA, janela: '1h' },
+      },
+      agora,
+    );
+    return { aceito: true, enviado: false, motivo: 'limite_por_hora' };
+  }
 
   const url = `${config.appUrl}/cadastro/confirmar?token=${encodeURIComponent(token)}`;
   await enviarEmail({
@@ -301,13 +331,46 @@ export function confirmarEmail(
   }
   if (usuario.email !== linha.email) return recusar('email_mudou', linha.user_id);
 
-  const jaEstavaConfirmado = usuario.email_confirmado_em !== null;
   const iso = agora.toISOString();
 
   // A confirmação e a trilha que a descreve são atômicas (seção 8): e-mail
   // marcado como confirmado sem evento ficaria sem autor, data e par de valores.
-  db.transacao(() => {
-    db.run('UPDATE email_confirmation_tokens SET usado_em = ? WHERE id = ?', [iso, linha.id]);
+  //
+  // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): `usado_em IS NULL` e
+  // `email_confirmado_em` foram lidos fora, e decidem esta escrita. Dois
+  // cliques simultâneos no mesmo link gastavam o token duas vezes e gravavam
+  // dois eventos de confirmação — o segundo com `valor_anterior` nulo sobre um
+  // e-mail que já estava confirmado, isto é, uma trilha que descreve um estado
+  // que não existiu. O consumo vem primeiro e condicionado.
+  const confirmado = db.transacao<
+    { ok: false; motivo: MotivoTokenInvalido } | { ok: true; jaEstavaConfirmado: boolean }
+  >(() => {
+    // O estado da conta também decide esta escrita, e não só o token: a equipe
+    // que bloqueia uma conta na janela entre a leitura e o `BEGIN` veria o
+    // e-mail confirmado mesmo assim, enquanto fora da janela a mesma conta é
+    // recusada com `usuario_inativo`. A releitura vem **antes** do consumo:
+    // conta recusada não gasta o link.
+    const antes = db.one<{
+      email_confirmado_em: string | null;
+      ativo: number;
+      bloqueado_em: string | null;
+    }>(
+      'SELECT email_confirmado_em, ativo, bloqueado_em FROM users WHERE id = ? AND excluido_em IS NULL',
+      [linha.user_id],
+    );
+    if (!antes) return { ok: false, motivo: 'desconhecido' as const };
+    if (antes.ativo !== 1 || antes.bloqueado_em !== null) {
+      return { ok: false, motivo: 'usuario_inativo' as const };
+    }
+
+    const consumido = db.run(
+      `UPDATE email_confirmation_tokens SET usado_em = ?
+        WHERE id = ? AND usado_em IS NULL AND invalidado_em IS NULL`,
+      [iso, linha.id],
+    ).alteradas;
+    if (consumido !== 1) return { ok: false, motivo: 'usado' as const };
+
+    const jaEstavaConfirmado = antes.email_confirmado_em != null;
     if (!jaEstavaConfirmado) {
       db.run('UPDATE users SET email_confirmado_em = ?, atualizado_em = ? WHERE id = ?', [
         iso,
@@ -326,14 +389,24 @@ export function confirmarEmail(
         entidade: 'users',
         entidadeId: linha.user_id,
         campo: 'email_confirmado_em',
-        valorAnterior: usuario.email_confirmado_em,
-        valorNovo: iso,
+        valorAnterior: antes.email_confirmado_em,
+        valorNovo: jaEstavaConfirmado ? antes.email_confirmado_em : iso,
       },
       agora,
     );
+    return { ok: true, jaEstavaConfirmado };
   });
 
-  return { ok: true, userId: linha.user_id, email: usuario.email, jaEstavaConfirmado };
+  // Perdeu a corrida (token gasto, ou conta que a equipe acabou de desativar):
+  // nada foi escrito nesta chamada.
+  if (!confirmado.ok) return recusar(confirmado.motivo, linha.user_id);
+
+  return {
+    ok: true,
+    userId: linha.user_id,
+    email: usuario.email,
+    jaEstavaConfirmado: confirmado.jaEstavaConfirmado,
+  };
 }
 
 /** O e-mail do usuário está confirmado? É a pré-condição do envio do cadastro. */

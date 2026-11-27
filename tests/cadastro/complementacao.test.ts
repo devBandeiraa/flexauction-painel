@@ -1000,3 +1000,66 @@ describe('corrida na resposta do interessado', () => {
     assert.equal(linha?.respondida_em, null);
   });
 });
+
+/**
+ * Encerrar a pendência e mover o status do lead passaram a ser atômicos
+ * (varredura da tarefa 3.30, item que saiu do backlog).
+ *
+ * A contagem de pendências vivas decide se o lead volta a `EM_ANALISE`, e ela
+ * morava depois do `COMMIT` do encerramento. O que um processo só consegue
+ * medir não é a corrida entre processos — é a **atomicidade**: com a decisão e
+ * a escrita na mesma transação, falha ao mover o status desfaz o encerramento,
+ * em vez de deixar a pendência resolvida e o lead parado em
+ * `AGUARDANDO_DOCUMENTOS` sem nada pendente, que é o estado que mente ao
+ * interessado na Central.
+ */
+describe('atomicidade entre encerrar a pendência e mover o status do lead', () => {
+  test('falha ao mover o status desfaz o encerramento da pendência', async () => {
+    const { db, ctxFlex, cadastro } = montar();
+    const aberto = await pedirDocumento(db, ctxFlex, cadastro);
+    assert.equal(aberto.ok, true);
+    if (!aberto.ok) return;
+
+    // `db` com a escrita do status do lead quebrada, e só ela.
+    const dbQuebrado = new Proxy(db, {
+      get(alvo, chave, receptor) {
+        if (chave !== 'run') return Reflect.get(alvo, chave, receptor);
+        return (sql: string, ...resto: unknown[]) => {
+          if (/UPDATE leads\b[\s\S]*status/.test(sql)) {
+            throw new Error('falha simulada ao mover o status do lead');
+          }
+          return (alvo.run as (s: string, ...r: unknown[]) => unknown)(sql, ...resto);
+        };
+      },
+    }) as Banco;
+
+    assert.throws(
+      () =>
+        resolverComplementacao(
+          dbQuebrado,
+          ctxFlex,
+          { pendenciaId: aberto.pendenciaId, organizacao: cadastro.orgId },
+          { ator: atorFlex(ctxFlex), origem: ORIGEM_PAINEL, agora: T1 },
+        ),
+      /falha simulada/,
+    );
+
+    const linha = db.one<{ status: string; resolvida_em: string | null }>(
+      'SELECT status, resolvida_em FROM lead_pendencias WHERE id = ?',
+      [aberto.pendenciaId],
+    );
+    assert.equal(
+      linha?.status,
+      'ABERTA',
+      'a pendência ficou resolvida enquanto o lead continuou aguardando documentos',
+    );
+    assert.equal(linha?.resolvida_em, null);
+
+    // E a trilha não guardou o encerramento que não aconteceu.
+    const eventos = db.query<{ acao: string }>(
+      'SELECT acao FROM audit_log WHERE acao = ? AND entidade_id = ?',
+      [ACAO_COMPLEMENTACAO.resolvida, aberto.pendenciaId],
+    );
+    assert.equal(eventos.length, 0, 'trilha de resolução sem resolução no banco');
+  });
+});

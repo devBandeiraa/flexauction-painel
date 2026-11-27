@@ -370,13 +370,15 @@ function moverStatus(
   // `valor_anterior` da trilha, e precisa ser o mesmo que o UPDATE substitui
   // (D-212, D-264).
   //
-  // Esta transação é sempre de primeiro nível, e **não** um SAVEPOINT dentro
-  // da transação de quem chama: os três chamadores comitam a própria antes de
-  // chegar aqui. Então mover o status do lead não é atômico com a pendência
-  // que o motivou — falha entre as duas deixa o lead em
-  // `AGUARDANDO_DOCUMENTOS` sem pendência viva. Era assim antes desta correção
-  // e continua sendo; o que a transação garante é a atomicidade entre o
-  // `UPDATE` do status e a trilha que o descreve, que é o que D-256 exige.
+  // Chamada de dentro da transação de quem encerra a pendência (`encerrar`),
+  // esta é um SAVEPOINT, e encerrar a pendência e mover o status do lead são
+  // atômicos. Chamada pelos outros dois (`pedirComplementacao` e
+  // `reabrirComplementacao`, que comitam a própria antes), é transação de
+  // primeiro nível: ali mover o status não é atômico com a pendência que o
+  // motivou, e falha entre as duas deixa o lead em `AGUARDANDO_DOCUMENTOS` sem
+  // pendência viva. Era assim antes e continua sendo nesses dois; o que a
+  // transação garante sempre é a atomicidade entre o `UPDATE` do status e a
+  // trilha que o descreve, que é o que D-256 exige.
   return db.transacao<StatusLead>(() => {
     const atual = statusDoLead(db, ctx, leadId, organizacao);
     if (atual === destino) return atual;
@@ -872,7 +874,7 @@ function encerrar(
   // CANCELADA" sobre uma pendência que já estava RESOLVIDA.
   const decidido = db.transacao<
     | { ok: false; motivo: MotivoRecusaComplementacao }
-    | { ok: true; linha: LinhaPendencia; status: StatusPendencia }
+    | { ok: true; linha: LinhaPendencia; status: StatusPendencia; statusLead: StatusLead }
   >(() => {
     const linha = repo.um<LinhaPendencia>('lead_pendencias', entrada.pendenciaId, { organizacao });
     if (!linha) return { ok: false, motivo: 'pendencia_inexistente' };
@@ -918,28 +920,40 @@ function encerrar(
       agora,
     );
 
-    return { ok: true, linha, status };
+    const base: Trilha = {
+      ator: contexto.ator,
+      origem: contexto.origem,
+      organizationId: organizacao,
+      entidade: 'lead_pendencias',
+      entidadeId: linha.id,
+    };
+
+    // Última pendência viva encerrada devolve o lead à análise: deixá-lo em
+    // "aguardando documentos" sem nada pendente mente ao interessado.
+    //
+    // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): esta contagem decide se o
+    // status do lead muda. Lida depois do `COMMIT`, uma pendência aberta na
+    // janela entre a contagem e a chamada devolvia o lead a `EM_ANALISE` com
+    // pendência viva — a Central dizia "nada pendente" com um pedido na tela.
+    // Agora ela mora na transação que encerrou a pendência, e `moverStatus`
+    // roda como SAVEPOINT dentro dela: encerrar a pendência e mover o status
+    // do lead passaram a ser atômicos, que é mais do que havia antes.
+    const sobraram = pendenciasVivas(db, ctx, linha.lead_id, { organizacao });
+    const statusLead =
+      sobraram.length === 0
+        ? moverStatus(db, ctx, linha.lead_id, STATUS_SEM_PENDENCIA, organizacao, base, agora)
+        : statusDoLead(db, ctx, linha.lead_id, organizacao);
+
+    return { ok: true, linha, status, statusLead };
   });
   if (!decidido.ok) return decidido;
-  const { linha } = decidido;
 
-  const base: Trilha = {
-    ator: contexto.ator,
-    origem: contexto.origem,
-    organizationId: organizacao,
-    entidade: 'lead_pendencias',
-    entidadeId: linha.id,
+  return {
+    ok: true,
+    pendenciaId: decidido.linha.id,
+    status: destino,
+    statusLead: decidido.statusLead,
   };
-
-  // Última pendência viva encerrada devolve o lead à análise: deixá-lo em
-  // "aguardando documentos" sem nada pendente mente ao interessado.
-  const sobraram = pendenciasVivas(db, ctx, linha.lead_id, { organizacao });
-  const statusLead =
-    sobraram.length === 0
-      ? moverStatus(db, ctx, linha.lead_id, STATUS_SEM_PENDENCIA, organizacao, base, agora)
-      : statusDoLead(db, ctx, linha.lead_id, organizacao);
-
-  return { ok: true, pendenciaId: linha.id, status: destino, statusLead };
 }
 
 /** A equipe confere e dá o pedido por atendido. */

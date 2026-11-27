@@ -256,13 +256,18 @@ export function confirmarInscricaoMfa(
   const codigos = Array.from({ length: QUANTIDADE_CODIGOS_RECUPERACAO }, gerarCodigoRecuperacao);
   const quando = agora.toISOString();
 
-  db.transacao(() => {
-    db.run('UPDATE mfa_secrets SET confirmado_em = ?, atualizado_em = ?, ultimo_passo = ? WHERE id = ?', [
-      quando,
-      quando,
-      conferencia.passo,
-      registro.id,
-    ]);
+  // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): `confirmado_em` foi lido lá
+  // em cima para recusar `ja_confirmado`, e é ele que decide esta escrita. Duas
+  // confirmações simultâneas passavam as duas pela conferência, e a segunda
+  // apagava os códigos de recuperação que o usuário já tinha visto na primeira.
+  // O `WHERE confirmado_em IS NULL` é a trava: quem perde a corrida não escreve.
+  const confirmou = db.transacao(() => {
+    const alteradas = db.run(
+      `UPDATE mfa_secrets SET confirmado_em = ?, atualizado_em = ?, ultimo_passo = ?
+        WHERE id = ? AND confirmado_em IS NULL`,
+      [quando, quando, conferencia.passo, registro.id],
+    ).alteradas;
+    if (alteradas !== 1) return false;
     db.run('DELETE FROM mfa_recovery_codes WHERE user_id = ?', [userId]);
     for (const c of codigos) {
       db.run(
@@ -282,7 +287,9 @@ export function confirmarInscricaoMfa(
       },
       agora,
     );
+    return true;
   });
+  if (!confirmou) return { ok: false, motivo: 'ja_confirmado' };
 
   return { ok: true, codigosRecuperacao: codigos };
 }
@@ -338,18 +345,28 @@ export function verificarMfa(
     }
     // Seção 8: o passo consumido e a trilha da verificação são atômicos — passo
     // gravado sem evento deixaria a verificação sem autor e data.
-    db.transacao(() => {
-      db.run('UPDATE mfa_secrets SET ultimo_passo = ?, atualizado_em = ? WHERE id = ?', [
-        conferencia.passo,
-        agora.toISOString(),
-        registro.id,
-      ]);
+    //
+    // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): `ultimo_passo` foi lido
+    // fora para recusar `codigo_reutilizado`, e é ele que decide esta escrita.
+    // Duas verificações simultâneas com o **mesmo** código liam `ultimo_passo`
+    // antigo, passavam as duas pela conferência de reuso e gravavam as duas — o
+    // mesmo código de seis dígitos valia duas vezes, que é exatamente o replay
+    // que o segundo fator existe para impedir. A condição no `WHERE` é a trava.
+    const consumido = db.transacao(() => {
+      const alteradas = db.run(
+        `UPDATE mfa_secrets SET ultimo_passo = ?, atualizado_em = ?
+          WHERE id = ? AND (ultimo_passo IS NULL OR ultimo_passo < ?)`,
+        [conferencia.passo, agora.toISOString(), registro.id, conferencia.passo],
+      ).alteradas;
+      if (alteradas !== 1) return false;
       registrarAutenticacao(
         db,
         { acao: ACAO.mfaVerificado, area, userId, email: u.email, nome: u.nome, detalhe: { via: 'totp' } },
         agora,
       );
+      return true;
     });
+    if (!consumido) return registrarFalha('codigo_reutilizado');
     return {
       ok: true,
       via: 'totp',
@@ -368,8 +385,17 @@ export function verificarMfa(
 
   // Seção 8: o consumo do código e a trilha que o descreve são atômicos — código
   // gasto sem evento deixaria o uso do fator de recuperação sem rastro.
+  //
+  // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): `usado_em IS NULL` foi lido
+  // fora, e é ele que decide o consumo. Dois pedidos simultâneos com o mesmo
+  // código de recuperação achavam os dois a linha livre e entravam os dois — um
+  // código de uso único gasto duas vezes. O `WHERE usado_em IS NULL` é a trava.
   const restantes = db.transacao(() => {
-    db.run('UPDATE mfa_recovery_codes SET usado_em = ? WHERE id = ?', [agora.toISOString(), achado.id]);
+    const alteradas = db.run(
+      'UPDATE mfa_recovery_codes SET usado_em = ? WHERE id = ? AND usado_em IS NULL',
+      [agora.toISOString(), achado.id],
+    ).alteradas;
+    if (alteradas !== 1) return null;
     const sobrando = estadoMfa(db, userId).codigosRecuperacaoRestantes;
     registrarAutenticacao(
       db,
@@ -385,6 +411,7 @@ export function verificarMfa(
     );
     return sobrando;
   });
+  if (restantes === null) return registrarFalha('codigo_reutilizado');
   return { ok: true, via: 'recuperacao', codigosRecuperacaoRestantes: restantes };
 }
 
@@ -400,6 +427,14 @@ export function regerarCodigosRecuperacao(db: Banco, userId: string, agora = new
   const codigos = Array.from({ length: QUANTIDADE_CODIGOS_RECUPERACAO }, gerarCodigoRecuperacao);
   const quando = agora.toISOString();
   db.transacao(() => {
+    // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264): `confirmado_em` decide se
+    // há o que regerar. Lido fora, um `desativarMfa` concorrente deixava esta
+    // chamada gravar códigos novos para um fator que já não existe.
+    const vivo = db.one<{ confirmado_em: string | null }>(
+      'SELECT confirmado_em FROM mfa_secrets WHERE user_id = ?',
+      [userId],
+    );
+    if (!vivo?.confirmado_em) throw new Error('MFA não está ativo para este usuário.');
     db.run('DELETE FROM mfa_recovery_codes WHERE user_id = ?', [userId]);
     for (const c of codigos) {
       db.run(

@@ -8,6 +8,7 @@
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { bancoMigrado } from '../ajuda/banco.ts';
+import { comIntercalacao } from '../ajuda/corrida.ts';
 import type { Banco } from '../../lib/db/driver.ts';
 import {
   ACAO_CONFIRMACAO,
@@ -344,5 +345,66 @@ describe('uso do link', () => {
       assert.ok(mensagem.length > 10, motivo);
       assert.doesNotMatch(mensagem, /não existe|inexistente|não encontrad/i, motivo);
     }
+  });
+});
+
+/**
+ * Corrida na confirmação (D-212, D-264, varredura da tarefa 3.30).
+ *
+ * O token de confirmação é de uso único, e `usado_em IS NULL` era lido antes do
+ * `BEGIN`. Dois cliques simultâneos no mesmo link passavam os dois pela
+ * conferência: o token era gasto duas vezes e a trilha ganhava dois eventos de
+ * confirmação, o segundo com `valor_anterior` nulo sobre um e-mail que já
+ * estava confirmado — um par de valores que descreve um estado que não existiu.
+ */
+describe('corrida na confirmação do e-mail', () => {
+  test('o mesmo link não confirma duas vezes nem duplica a trilha', async () => {
+    const { db, userId } = cenario();
+    await enviarConfirmacaoEmail(db, { userId, origem: ORIGEM }, T0);
+    const token = tokenDoEmail();
+    const quando = new Date(T0.getTime() + 60_000);
+
+    const alvo = comIntercalacao(db, () => {
+      const primeira = confirmarEmail(db, token, ORIGEM, quando);
+      assert.equal(primeira.ok, true, 'a primeira confirmação deveria passar');
+    });
+
+    const segunda = confirmarEmail(alvo, token, ORIGEM, quando);
+    assert.equal(segunda.ok, false, 'token de uso único gasto duas vezes');
+    if (!segunda.ok) assert.equal(segunda.motivo, 'usado');
+
+    const confirmados = db.query<{ valor_anterior: string | null; valor_novo: string | null }>(
+      'SELECT valor_anterior, valor_novo FROM audit_log WHERE acao = ?',
+      [ACAO_CONFIRMACAO.confirmado],
+    );
+    assert.equal(confirmados.length, 1, 'a trilha gravou duas confirmações para um só token');
+    assert.equal(confirmados[0]?.valor_anterior, null);
+    assert.ok(emailConfirmado(db, userId));
+    db.close();
+  });
+
+  test('conta bloqueada na janela do clique não confirma o e-mail', async () => {
+    const { db, userId } = cenario();
+    await enviarConfirmacaoEmail(db, { userId, origem: ORIGEM }, T0);
+    const token = tokenDoEmail();
+    const quando = new Date(T0.getTime() + 60_000);
+
+    const alvo = comIntercalacao(db, () => {
+      // Fora da janela esta mesma conta é recusada com `usuario_inativo`
+      // (teste acima): dentro dela tem de ser recusada igual.
+      db.run('UPDATE users SET bloqueado_em = ? WHERE id = ?', [quando.toISOString(), userId]);
+    });
+
+    const r = confirmarEmail(alvo, token, ORIGEM, quando);
+    assert.equal(r.ok, false, 'conta bloqueada na janela teve o e-mail confirmado');
+    if (!r.ok) assert.equal(r.motivo, 'usuario_inativo');
+    assert.equal(emailConfirmado(db, userId), false);
+
+    // O link não foi gasto: quem está recusada é a conta.
+    const tok = db.one<{ usado_em: string | null }>(
+      'SELECT usado_em FROM email_confirmation_tokens',
+    );
+    assert.equal(tok?.usado_em, null, 'o token foi gasto por um clique que não confirmou nada');
+    db.close();
   });
 });

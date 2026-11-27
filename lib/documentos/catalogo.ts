@@ -582,75 +582,85 @@ export function editarTipoDocumento(
   const agora = contexto.agora ?? new Date();
   const iso = agora.toISOString();
 
-  const atual = db.one<LinhaTipo>('SELECT * FROM tipos_documento WHERE id = ?', [entrada.tipoId]);
-  if (!atual) return recusar('tipo_inexistente');
+  // `LEITURA_DENTRO_DA_TRANSACAO` (D-212, D-264). Tudo o que esta função lê
+  // decide a escrita: a linha de agora é a base do "campo ausente é campo
+  // intocado" e o `antes` da trilha, e as contagens de uso (`pendenciasVivas`,
+  // `dossiesAguardando`, `dossiesComTitulo`, `dossies`) são as travas que
+  // recusam a edição. Lidas antes do `BEGIN`, duas edições simultâneas se
+  // sobrescreviam — e a trilha da segunda comparava com o estado de dois
+  // passos atrás, descrevendo um `valor_anterior` que ninguém substituiu. Pior:
+  // pendência aberta ou documento enviado na janela entre a contagem e o
+  // `UPDATE` deixava desativar um tipo com exigência viva, ou tirar a
+  // sensibilidade de um tipo com arquivo guardado, sem a confirmação.
+  return db.transacao<ResultadoCatalogo>(() => {
+    const atual = db.one<LinhaTipo>('SELECT * FROM tipos_documento WHERE id = ?', [entrada.tipoId]);
+    if (!atual) return recusar('tipo_inexistente');
 
-  // A tela devolve a chave junto; divergência é tentativa de renomear o que é
-  // referência de pendência já aberta.
-  const chaveEnviada = entrada.chave === undefined ? null : normalizarChave(entrada.chave);
-  if (chaveEnviada && chaveEnviada !== atual.chave) {
-    return recusar('chave_imutavel', 'chave');
-  }
-
-  const valido = validar(entrada, atual);
-  if (eRecusa(valido)) return valido;
-
-  const uso = usoDoTipo(db, ctx, atual.id);
-
-  // Dossiê titulado existe porque o tipo aceitava vários. Desligar `multiplos`
-  // com um deles vivo faria o envio seguinte ignorar o dossiê titulado e criar
-  // um segundo no tipo que passou a aceitar um só.
-  if (atual.multiplos === 1 && valido.multiplos === 0 && uso.dossiesComTitulo > 0) {
-    return recusar('multiplos_em_uso', 'multiplos', String(uso.dossiesComTitulo));
-  }
-
-  if (atual.ativo === 1 && valido.ativo === 0) {
-    if (uso.pendenciasVivas > 0) {
-      return recusar('pendencia_viva', 'ativo', String(uso.pendenciasVivas));
+    // A tela devolve a chave junto; divergência é tentativa de renomear o que é
+    // referência de pendência já aberta.
+    const chaveEnviada = entrada.chave === undefined ? null : normalizarChave(entrada.chave);
+    if (chaveEnviada && chaveEnviada !== atual.chave) {
+      return recusar('chave_imutavel', 'chave');
     }
-    // Arquivo na fila de análise, recusado ou esperando reenvio sai das duas
-    // telas quando o tipo é desativado: o Painel perde o que decidir e o
-    // interessado perde onde enviar. Documento já aprovado, não — ali a
-    // exigência está cumprida e retirá-la do catálogo é decisão legítima.
-    if (uso.dossiesAguardando > 0) {
-      return recusar('dossie_vivo', 'ativo', String(uso.dossiesAguardando));
+
+    const valido = validar(entrada, atual);
+    if (eRecusa(valido)) return valido;
+
+    const uso = usoDoTipo(db, ctx, atual.id);
+
+    // Dossiê titulado existe porque o tipo aceitava vários. Desligar `multiplos`
+    // com um deles vivo faria o envio seguinte ignorar o dossiê titulado e criar
+    // um segundo no tipo que passou a aceitar um só.
+    if (atual.multiplos === 1 && valido.multiplos === 0 && uso.dossiesComTitulo > 0) {
+      return recusar('multiplos_em_uso', 'multiplos', String(uso.dossiesComTitulo));
     }
-  }
 
-  // Rebaixar a sensibilidade declassifica, de uma vez, todo arquivo já guardado
-  // daquele tipo em todas as empresas: `acesso.ts` lê a coluna ao vivo, então
-  // quem não podia abrir passa a poder. A alteração fica na trilha, mas não
-  // pode acontecer por descuido de formulário.
-  if (atual.sensivel === 1 && valido.sensivel === 0 && uso.dossies > 0) {
-    if (entrada.confirmarDeclassificacao !== true) {
-      return recusar('declassificacao_nao_confirmada', 'sensivel', String(uso.dossies));
+    if (atual.ativo === 1 && valido.ativo === 0) {
+      if (uso.pendenciasVivas > 0) {
+        return recusar('pendencia_viva', 'ativo', String(uso.pendenciasVivas));
+      }
+      // Arquivo na fila de análise, recusado ou esperando reenvio sai das duas
+      // telas quando o tipo é desativado: o Painel perde o que decidir e o
+      // interessado perde onde enviar. Documento já aprovado, não — ali a
+      // exigência está cumprida e retirá-la do catálogo é decisão legítima.
+      if (uso.dossiesAguardando > 0) {
+        return recusar('dossie_vivo', 'ativo', String(uso.dossiesAguardando));
+      }
     }
-  }
 
-  const antes = paraTrilha({
-    nome: atual.nome,
-    descricao: atual.descricao,
-    obrigatoriedade: atual.obrigatoriedade as Obrigatoriedade,
-    condicao: atual.condicao,
-    escopo: atual.escopo as EscopoDocumento,
-    formatos: formatosDoTipo(atual),
-    tamanhoMaximoBytes: atual.tamanho_maximo_bytes,
-    sensivel: atual.sensivel,
-    multiplos: atual.multiplos,
-    ordem: atual.ordem,
-    ativo: atual.ativo,
-  });
-  const depois = paraTrilha(valido);
+    // Rebaixar a sensibilidade declassifica, de uma vez, todo arquivo já guardado
+    // daquele tipo em todas as empresas: `acesso.ts` lê a coluna ao vivo, então
+    // quem não podia abrir passa a poder. A alteração fica na trilha, mas não
+    // pode acontecer por descuido de formulário.
+    if (atual.sensivel === 1 && valido.sensivel === 0 && uso.dossies > 0) {
+      if (entrada.confirmarDeclassificacao !== true) {
+        return recusar('declassificacao_nao_confirmada', 'sensivel', String(uso.dossies));
+      }
+    }
 
-  const alterou = Object.keys(depois).some(
-    (campo) =>
-      JSON.stringify(antes[campo as keyof typeof antes] ?? null) !==
-      JSON.stringify(depois[campo as keyof typeof depois] ?? null),
-  );
+    const antes = paraTrilha({
+      nome: atual.nome,
+      descricao: atual.descricao,
+      obrigatoriedade: atual.obrigatoriedade as Obrigatoriedade,
+      condicao: atual.condicao,
+      escopo: atual.escopo as EscopoDocumento,
+      formatos: formatosDoTipo(atual),
+      tamanhoMaximoBytes: atual.tamanho_maximo_bytes,
+      sensivel: atual.sensivel,
+      multiplos: atual.multiplos,
+      ordem: atual.ordem,
+      ativo: atual.ativo,
+    });
+    const depois = paraTrilha(valido);
 
-  if (!alterou) return { ok: true, tipoId: atual.id, chave: atual.chave, alterou: false };
+    const alterou = Object.keys(depois).some(
+      (campo) =>
+        JSON.stringify(antes[campo as keyof typeof antes] ?? null) !==
+        JSON.stringify(depois[campo as keyof typeof depois] ?? null),
+    );
 
-  db.transacao(() => {
+    if (!alterou) return { ok: true, tipoId: atual.id, chave: atual.chave, alterou: false };
+
     db.run(
       `UPDATE tipos_documento
           SET nome = ?, descricao = ?, obrigatoriedade = ?, condicao = ?, escopo = ?,
@@ -690,9 +700,9 @@ export function editarTipoDocumento(
       },
       agora,
     );
-  });
 
-  return { ok: true, tipoId: atual.id, chave: atual.chave, alterou: true };
+    return { ok: true, tipoId: atual.id, chave: atual.chave, alterou: true };
+  });
 }
 
 /** Mensagem para a tela. Diz o que corrigir, sem jargão de banco nem de MIME. */
