@@ -125,7 +125,7 @@ function exigirUmaLinha(alteradas: number, tabela: string, id: string): void {
  * operação legítima por causa de um dado que a pessoa não escreveu, e a ordem
  * entre as transições continua verdadeira.
  */
-function instanteDoAto(anterior: string, agora: Date): Date {
+export function instanteDoAto(anterior: string, agora: Date): Date {
   const iso = agora.toISOString();
   if (iso > anterior) return agora;
   const base = Date.parse(anterior);

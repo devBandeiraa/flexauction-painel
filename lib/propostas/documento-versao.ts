@@ -60,6 +60,43 @@ const SEPARADOR = '\u001f';
 /** O tipo do instantâneo. Combina com a extensão que a chave recebe. */
 export const TIPO_MIME_DOCUMENTO_PROPOSTA = 'text/html';
 
+/**
+ * A folha de estilo dos documentos gerados pela plataforma.
+ *
+ * Exportada, e não copiada, porque o documento do contrato (tarefa 3.14b) é o
+ * mesmo objeto impresso com outro conteúdo: dois blocos de CSS iguais em dois
+ * arquivos divergiriam no primeiro ajuste de margem, e a empresa receberia dois
+ * documentos do mesmo negócio com aparência diferente.
+ */
+export const ESTILO_DOCUMENTO = `  :root { color-scheme: light; }
+  body { margin: 0; padding: 2.5rem 2rem; background: #fff; color: #18212f;
+         font: 15px/1.6 ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif; }
+  main { max-width: 46rem; margin: 0 auto; }
+  h1 { font-size: 1.375rem; margin: 0 0 .25rem; }
+  h2 { font-size: .8125rem; text-transform: uppercase; letter-spacing: .06em;
+       color: #5b6676; margin: 2rem 0 .5rem; }
+  .cabecalho { border-bottom: 1px solid #e3e7ec; padding-bottom: 1rem; }
+  .meta { color: #5b6676; font-size: .875rem; margin: 0; }
+  dl { display: grid; gap: .5rem 2rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+       margin: 0; }
+  dt { color: #5b6676; font-size: .8125rem; margin: 0; }
+  dd { margin: 0; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: .9375rem; }
+  th, td { text-align: left; padding: .5rem .5rem; border-bottom: 1px solid #e3e7ec;
+           vertical-align: top; }
+  th { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: #5b6676; }
+  .numero { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .detalhe { display: block; color: #5b6676; font-size: .8125rem; }
+  .totais { margin-top: 1rem; display: grid; gap: .75rem;
+            grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+  .total { border: 1px solid #e3e7ec; border-radius: .5rem; padding: .75rem 1rem; }
+  .total span { display: block; color: #5b6676; font-size: .8125rem; }
+  .total strong { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+  .texto p { margin: 0 0 .75rem; white-space: normal; overflow-wrap: anywhere; }
+  footer { margin-top: 2.5rem; border-top: 1px solid #e3e7ec; padding-top: 1rem;
+           color: #5b6676; font-size: .8125rem; }
+  @media print { body { padding: 0; } }`;
+
 export type DadosDoDocumento = {
   codigo: string;
   titulo: string;
@@ -83,7 +120,7 @@ export type DocumentoGerado = {
 };
 
 /** Escape de HTML. Os cinco caracteres, sempre, em toda interpolação. */
-function texto(valor: string | number | null | undefined): string {
+export function texto(valor: string | number | null | undefined): string {
   if (valor === null || valor === undefined) return '';
   return String(valor)
     .replace(/&/g, '&amp;')
@@ -94,7 +131,7 @@ function texto(valor: string | number | null | undefined): string {
 }
 
 /** Texto livre de várias linhas: escapado, com as quebras preservadas. */
-function paragrafos(valor: string | null): string {
+export function paragrafos(valor: string | null): string {
   if (!valor) return '';
   return valor
     .split(/\n{2,}/)
@@ -168,7 +205,7 @@ export function impressaoDaMontagem(dados: {
     .digest('hex');
 }
 
-function linhaDeItem(item: ItemMontado): string {
+export function linhaDeItem(item: ItemMontado): string {
   return `      <tr>
         <td>${texto(ROTULO_CATEGORIA_ITEM[item.categoria])}</td>
         <td>
@@ -238,34 +275,7 @@ export function documentoDaVersao(dados: DadosDoDocumento, agora: Date): Documen
 <meta charset="utf-8" />
 <title>Proposta ${texto(dados.codigo)} — versão ${texto(versao.numero)}</title>
 <style>
-  :root { color-scheme: light; }
-  body { margin: 0; padding: 2.5rem 2rem; background: #fff; color: #18212f;
-         font: 15px/1.6 ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif; }
-  main { max-width: 46rem; margin: 0 auto; }
-  h1 { font-size: 1.375rem; margin: 0 0 .25rem; }
-  h2 { font-size: .8125rem; text-transform: uppercase; letter-spacing: .06em;
-       color: #5b6676; margin: 2rem 0 .5rem; }
-  .cabecalho { border-bottom: 1px solid #e3e7ec; padding-bottom: 1rem; }
-  .meta { color: #5b6676; font-size: .875rem; margin: 0; }
-  dl { display: grid; gap: .5rem 2rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-       margin: 0; }
-  dt { color: #5b6676; font-size: .8125rem; margin: 0; }
-  dd { margin: 0; font-weight: 600; }
-  table { width: 100%; border-collapse: collapse; font-size: .9375rem; }
-  th, td { text-align: left; padding: .5rem .5rem; border-bottom: 1px solid #e3e7ec;
-           vertical-align: top; }
-  th { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: #5b6676; }
-  .numero { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .detalhe { display: block; color: #5b6676; font-size: .8125rem; }
-  .totais { margin-top: 1rem; display: grid; gap: .75rem;
-            grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
-  .total { border: 1px solid #e3e7ec; border-radius: .5rem; padding: .75rem 1rem; }
-  .total span { display: block; color: #5b6676; font-size: .8125rem; }
-  .total strong { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
-  .texto p { margin: 0 0 .75rem; white-space: normal; overflow-wrap: anywhere; }
-  footer { margin-top: 2.5rem; border-top: 1px solid #e3e7ec; padding-top: 1rem;
-           color: #5b6676; font-size: .8125rem; }
-  @media print { body { padding: 0; } }
+${ESTILO_DOCUMENTO}
 </style>
 </head>
 <body>

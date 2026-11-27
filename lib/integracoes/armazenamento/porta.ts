@@ -175,6 +175,43 @@ export function chaveDaVersao(entrada: {
  * gera hexadecimal minúsculo: ids que diferissem apenas na caixa
  * compartilhariam prefixo.
  */
+/**
+ * Monta a chave do documento de uma versão de contrato (tarefa 3.14b).
+ *
+ * Mesma regra de `chaveDaVersaoDeProposta`, inclusive o hash no nome do
+ * arquivo e a razão dele — o objeto é gravado antes da transação que congela, e
+ * duas tentativas simultâneas da mesma versão chegariam à mesma chave; a que
+ * perdesse a corrida sobrescreveria o arquivo que a vencedora registrou, e o
+ * gatilho de imutabilidade impede corrigir. O que muda é o prefixo,
+ * `contratos/`, para que uma retenção futura trate os três conjuntos (dossiê,
+ * propostas, contratos) por caminho.
+ */
+export function chaveDaVersaoDeContrato(entrada: {
+  organizationId: string;
+  contratoId: string;
+  numero: number;
+  tipoMime: string;
+  /** sha256 do conteúdo. Entra no nome para que a chave não se repita. */
+  sha256: string;
+}): string {
+  const { organizationId, contratoId, numero, tipoMime, sha256 } = entrada;
+  if (!Number.isInteger(numero) || numero < 1) {
+    throw new ChaveInvalidaError(String(numero), 'número de versão inválido');
+  }
+  if (!/^[0-9a-f]{64}$/.test(sha256)) {
+    throw new ChaveInvalidaError(sha256, 'sha256 inválido');
+  }
+  const chave = [
+    'organizacoes',
+    organizationId.toLowerCase(),
+    'contratos',
+    contratoId.toLowerCase(),
+    `v${numero}-${sha256.slice(0, 16)}.${extensaoDoMime(tipoMime)}`,
+  ].join('/');
+  validarChave(chave);
+  return chave;
+}
+
 export function chaveDaVersaoDeProposta(entrada: {
   organizationId: string;
   propostaId: string;
