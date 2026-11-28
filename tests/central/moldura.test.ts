@@ -95,6 +95,14 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
     'CLIENTE_REPRESENTANTE_LEGAL',
   ] as const;
 
+  /**
+   * `contrato.ler` é de administrador, financeiro, consulta e representante
+   * legal — e **não** do técnico (`001_base.sql`). É a diferença que o item da
+   * tarefa 4.10 introduz nesta lista, e o aceite (`contrato.aceitar`, só do
+   * legal) não muda o menu: ler e aceitar são coisas diferentes.
+   */
+  const COM_CONTRATO = ['CLIENTE_ADMIN', 'CLIENTE_FINANCEIRO', 'CLIENTE_CONSULTA', 'CLIENTE_REPRESENTANTE_LEGAL'];
+
   test('todo perfil de cliente vê início, cadastro, minha empresa e documentos', () => {
     const cenario = cenarioDuasEmpresas();
 
@@ -113,6 +121,7 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
           // (`001_base.sql`). É a diferença que o item novo da tarefa 4.8
           // introduz nesta lista.
           ...(papel === 'CLIENTE_ADMIN' ? ['/central/usuarios'] : []),
+          ...(COM_CONTRATO.includes(papel) ? ['/central/contratos'] : []),
         ],
         `navegação inesperada para ${papel}`,
       );
@@ -127,11 +136,12 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
       permissoes: new Set([...ctx.permissoes].filter((chave) => chave !== 'cadastro.ler')),
     };
 
-    // A pasta de documentos tem permissão própria (`documento.ler`, tarefa
-    // 4.7): perder o cadastro não leva os arquivos junto.
+    // A pasta de documentos e os contratos têm permissão própria
+    // (`documento.ler`, tarefa 4.7; `contrato.ler`, tarefa 4.10): perder o
+    // cadastro não leva nenhum dos dois junto.
     assert.deepEqual(
       navegacaoDaCentral(semCadastro, '/central').map((item) => item.href),
-      ['/central', '/central/documentos'],
+      ['/central', '/central/documentos', '/central/contratos'],
     );
   });
 

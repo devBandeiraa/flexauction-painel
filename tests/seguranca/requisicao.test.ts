@@ -13,6 +13,7 @@ import { limiteDa } from '../../lib/seguranca/limite.ts';
 import {
   cookieDoCabecalho,
   ipDaRequisicao,
+  ipObservado,
   mensagemRecusa,
   protegerMutacao,
   tokenApresentado,
@@ -271,6 +272,39 @@ describe('endereço de origem', () => {
 
   test('sem nenhum sinal, o endereço é nulo (e o limite usa chave própria)', () => {
     assert.equal(ipDaRequisicao(new Headers(), null), null);
+  });
+});
+
+/**
+ * O endereço **probatório** é outro problema que o do controle, e a 4.10 mostrou
+ * a diferença: sem `CONFIAR_PROXY`, `ipDaRequisicao` descarta `x-forwarded-for`
+ * — que o próprio servidor Next escreve com o endereço do socket —, e o aceite
+ * de contrato ficava impossível, porque o esquema exige IP na evidência de
+ * origem `CENTRAL`.
+ */
+describe('endereço observado, para campo probatório', () => {
+  test('vale o x-forwarded-for mesmo sem CONFIAR_PROXY, e é o primeiro salto', () => {
+    assert.equal(ipObservado(new Headers({ 'x-forwarded-for': '198.51.100.22, 10.0.0.1' })), '198.51.100.22');
+    assert.equal(ipObservado(new Headers({ 'x-forwarded-for': '::1' })), '::1');
+    assert.equal(ipObservado(new Headers({ 'x-real-ip': '203.0.113.5' })), '203.0.113.5');
+  });
+
+  test('com CONFIAR_PROXY, o observado é o confiável: uma resposta, não duas', () => {
+    const anterior = process.env.CONFIAR_PROXY;
+    process.env.CONFIAR_PROXY = '1';
+    try {
+      const cabecalhos = new Headers({ 'x-forwarded-for': '1.2.3.4, 203.0.113.9' });
+      assert.equal(ipObservado(cabecalhos), ipDaRequisicao(cabecalhos));
+      assert.equal(ipObservado(cabecalhos), '203.0.113.9');
+    } finally {
+      if (anterior === undefined) delete process.env.CONFIAR_PROXY;
+      else process.env.CONFIAR_PROXY = anterior;
+    }
+  });
+
+  test('sem cabeçalho nenhum continua nulo: não se inventa endereço', () => {
+    assert.equal(ipObservado(new Headers()), null);
+    assert.equal(ipObservado(new Headers({ 'x-forwarded-for': ' , ' })), null);
   });
 });
 

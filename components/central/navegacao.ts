@@ -55,6 +55,16 @@ export function navegacaoDaCentral(ctx: Contexto, caminhoAtual: string): ItemCen
     itens.push({ rotulo: 'Usuários', href: '/central/usuarios' });
   }
 
+  // "Contratos" são os instrumentos apresentados à empresa (seção 5.4, tarefa
+  // 4.10), com permissão própria: `contrato.ler`, a mesma chave que a leitura
+  // exige. Fica fora do bloco do cadastro porque o financeiro vê contrato e o
+  // técnico não — o item seguiria o perfil errado se acompanhasse `cadastro.ler`.
+  // Quem aceita é outro recorte ainda (`contrato.aceitar`, do representante
+  // legal), e ele não decide o item: ler e aceitar são coisas diferentes.
+  if (pode(ctx, 'contrato.ler')) {
+    itens.push({ rotulo: 'Contratos', href: '/central/contratos' });
+  }
+
   return itens.map((item) => ({
     ...item,
     // A raiz é exata: `startsWith('/central')` marcaria "Início" como página

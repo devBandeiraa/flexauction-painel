@@ -55,6 +55,43 @@ export function ipDaRequisicao(
   return enderecoDireto ?? null;
 }
 
+/**
+ * Endereço **observado** na requisição, para campo probatório — nunca para
+ * controle.
+ *
+ * `ipDaRequisicao` existe para limite por IP e para a trilha, e por isso
+ * descarta `x-forwarded-for` sem `CONFIAR_PROXY`: valor forjável não pode
+ * virar chave de limite. Mas há um lugar em que o endereço **é o dado**, e não
+ * um controle: a evidência do aceite de contrato, que a seção 5.4 exige
+ * registrar com "IP e evidências técnicas disponíveis".
+ *
+ * Com a configuração que o projeto documenta (`CONFIAR_PROXY=0`), `x-forwarded-for`
+ * é descartado — e o cabeçalho é posto pelo **próprio servidor** com o endereço
+ * do socket, inclusive em desenvolvimento. O resultado era um aceite impossível:
+ * sem IP, o esquema (`014_contratos.sql`) recusa a evidência de origem `CENTRAL`,
+ * e a empresa não conseguia aceitar o contrato em nenhum ambiente. Achado da
+ * revisão independente da 4.10.
+ *
+ * O que esta função devolve é "o endereço que apareceu nesta requisição", e a
+ * evidência vale como tal: ele não autoriza nada, não escolhe tenant e não abre
+ * porta. Primeiro salto, e não o último, porque sem proxy confiável o que
+ * interessa é o que o cliente aparenta ser — a cadeia inteira é informativa.
+ */
+export function ipObservado(cabecalhos: Headers): string | null {
+  const confiavel = ipDaRequisicao(cabecalhos);
+  if (confiavel) return confiavel;
+
+  const encaminhado = cabecalhos.get('x-forwarded-for');
+  const primeiro = encaminhado
+    ?.split(',')
+    .map((parte) => parte.trim())
+    .find((parte) => parte !== '');
+  if (primeiro) return primeiro;
+
+  const real = cabecalhos.get('x-real-ip')?.trim();
+  return real && real !== '' ? real : null;
+}
+
 export type MotivoRecusa =
   | 'metodo_nao_permitido'
   | MotivoOrigem
