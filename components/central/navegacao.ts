@@ -29,6 +29,10 @@ export function navegacaoDaCentral(ctx: Contexto, caminhoAtual: string): ItemCen
   if (pode(ctx, 'cadastro.ler')) {
     itens.push({ rotulo: 'Cadastro', href: '/central/cadastro' });
     itens.push({ rotulo: 'Minha empresa', href: '/central/minha-empresa' });
+    // "Contatos" é item próprio, e não um bloco de "Minha empresa": são três
+    // formulários independentes, com gravação e remoção por papel, e a pergunta
+    // que leva até eles ("quem a Flex procura no financeiro?") é outra.
+    itens.push({ rotulo: 'Contatos', href: '/central/contatos' });
   }
 
   return itens.map((item) => ({

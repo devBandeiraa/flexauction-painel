@@ -179,7 +179,12 @@ const MEDIR = `(() => {
   });
 })()`;
 
-const ITENS_DA_CENTRAL = ['/central', '/central/cadastro', '/central/minha-empresa'];
+const ITENS_DA_CENTRAL = [
+  '/central',
+  '/central/cadastro',
+  '/central/minha-empresa',
+  '/central/contatos',
+];
 const ESPERADO = { curta: ITENS_DA_CENTRAL, longa: ITENS_DA_CENTRAL };
 
 try {

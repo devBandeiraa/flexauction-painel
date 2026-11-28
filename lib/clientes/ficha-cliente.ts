@@ -322,6 +322,8 @@ export type FichaCliente = {
 const ROTULO_CONTATO: Record<string, string> = {
   REPRESENTANTE_LEGAL: 'Representante legal',
   COMERCIAL: 'Comercial',
+  // Mantido pela própria empresa, na Central (seção 5.2, tarefa 4.6).
+  ADMINISTRATIVO: 'Administrativo',
   FINANCEIRO: 'Financeiro',
   TECNICO: 'Técnico',
   OUTRO: 'Outro contato',
@@ -796,9 +798,10 @@ function contatosDoCliente(db: Banco, organizacaoId: string): ContatoDoCliente[]
       ORDER BY CASE tipo
                  WHEN 'REPRESENTANTE_LEGAL' THEN 1
                  WHEN 'COMERCIAL' THEN 2
-                 WHEN 'FINANCEIRO' THEN 3
-                 WHEN 'TECNICO' THEN 4
-                 ELSE 5
+                 WHEN 'ADMINISTRATIVO' THEN 3
+                 WHEN 'FINANCEIRO' THEN 4
+                 WHEN 'TECNICO' THEN 5
+                 ELSE 6
                END,
                nome COLLATE NOCASE ASC,
                id ASC`,

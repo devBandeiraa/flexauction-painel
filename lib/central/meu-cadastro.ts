@@ -32,9 +32,10 @@
  * ---------------------------------------------------------------------------
  * Razão social, CNPJ e representante legal saem daqui só como leitura: a
  * alteração deles passa por conferência da Flex (`cadastro.solicitar_alteracao`,
- * tarefa 4.4). O CNPJ, além disso, identifica o tenant (D-049). Contatos
- * financeiro e técnico são da tarefa 4.6, documentos da 4.7 — e nenhuma linha
- * desta tela promete essas telas antes de elas existirem.
+ * tarefa 4.4). O CNPJ, além disso, identifica o tenant (D-049). Os contatos
+ * administrativo, financeiro e técnico têm tela própria (`contatos.ts`, tarefa
+ * 4.6); documentos são da 4.7 — e nenhuma linha desta tela promete tela que
+ * ainda não existe.
  *
  * `observacao_interna` é da equipe e nunca atravessa para cá: a leitura nomeia
  * as colunas que quer, e `SELECT *` não entra.

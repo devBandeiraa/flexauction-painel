@@ -102,7 +102,7 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
       const ctx = ctxComPapel(cenario.db, papel);
       assert.deepEqual(
         navegacaoDaCentral(ctx, '/central').map((item) => item.href),
-        ['/central', '/central/cadastro', '/central/minha-empresa'],
+        ['/central', '/central/cadastro', '/central/minha-empresa', '/central/contatos'],
         `navegação inesperada para ${papel}`,
       );
     }
