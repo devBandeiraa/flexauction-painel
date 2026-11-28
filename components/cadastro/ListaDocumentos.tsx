@@ -64,7 +64,11 @@ function enderecoDoArquivo(
 ): string {
   const parametros = new URLSearchParams({ documento: documentoId, acao });
   if (versaoId) parametros.set('versao', versaoId);
-  return `${rotaArquivo}?${parametros.toString()}`;
+  // `rotaArquivo` pode já trazer parâmetro — é como a pasta da empresa diz à
+  // rota para qual lista voltar (`?volta=`, tarefa 4.7). Juntar sempre com `?`
+  // produziria dois, e o segundo viraria parte do valor do primeiro.
+  const juncao = rotaArquivo.includes('?') ? '&' : '?';
+  return `${rotaArquivo}${juncao}${parametros.toString()}`;
 }
 
 function LinkDeArquivo({
@@ -441,6 +445,15 @@ function LinhaDocumento({
         <form ref={formulario} onSubmit={aoEnviar} className="mt-4 space-y-3">
           <input type="hidden" name="_csrf" value={tokenCsrf} />
           <input type="hidden" name="chaveTipo" value={grupo.chave} />
+          {/* Qual dossiê esta versão substitui. Vai só no caso em que a tela
+              mostra um e a pessoa clicou em "Enviar nova versão": em tipo de
+              vários arquivos o formulário é de adicionar, e quem distingue é o
+              nome. O servidor confere o id contra a empresa e o tipo — ele não
+              é aceito de palavra — e sem ele a substituição de um documento de
+              cadastro anterior nasceria como um segundo dossiê do mesmo tipo. */}
+          {!grupo.multiplos && grupo.dossies.length === 1 ? (
+            <input type="hidden" name="documentoId" value={grupo.dossies[0]!.id} />
+          ) : null}
 
           {grupo.multiplos ? (
             <div className="max-w-sm">

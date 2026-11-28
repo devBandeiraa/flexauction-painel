@@ -95,20 +95,26 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
     'CLIENTE_REPRESENTANTE_LEGAL',
   ] as const;
 
-  test('todo perfil de cliente vê início, cadastro e minha empresa', () => {
+  test('todo perfil de cliente vê início, cadastro, minha empresa e documentos', () => {
     const cenario = cenarioDuasEmpresas();
 
     for (const papel of PAPEIS) {
       const ctx = ctxComPapel(cenario.db, papel);
       assert.deepEqual(
         navegacaoDaCentral(ctx, '/central').map((item) => item.href),
-        ['/central', '/central/cadastro', '/central/minha-empresa', '/central/contatos'],
+        [
+          '/central',
+          '/central/cadastro',
+          '/central/minha-empresa',
+          '/central/contatos',
+          '/central/documentos',
+        ],
         `navegação inesperada para ${papel}`,
       );
     }
   });
 
-  test('sem `cadastro.ler` o item do cadastro desaparece', () => {
+  test('sem `cadastro.ler` o item do cadastro desaparece, e os documentos ficam', () => {
     const cenario = cenarioDuasEmpresas();
     const ctx = ctxComPapel(cenario.db, 'CLIENTE_CONSULTA', 'org_a', { sufixo: 'sem_cadastro' });
     const semCadastro = {
@@ -116,9 +122,27 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
       permissoes: new Set([...ctx.permissoes].filter((chave) => chave !== 'cadastro.ler')),
     };
 
+    // A pasta de documentos tem permissão própria (`documento.ler`, tarefa
+    // 4.7): perder o cadastro não leva os arquivos junto.
     assert.deepEqual(
       navegacaoDaCentral(semCadastro, '/central').map((item) => item.href),
-      ['/central'],
+      ['/central', '/central/documentos'],
+    );
+  });
+
+  test('sem `documento.ler` o item dos documentos desaparece', () => {
+    const cenario = cenarioDuasEmpresas();
+    const ctx = ctxComPapel(cenario.db, 'CLIENTE_CONSULTA', 'org_a', { sufixo: 'sem_documento' });
+    const semDocumento = {
+      ...ctx,
+      permissoes: new Set([...ctx.permissoes].filter((chave) => chave !== 'documento.ler')),
+    };
+
+    assert.deepEqual(
+      navegacaoDaCentral(semDocumento, '/central')
+        .map((item) => item.href)
+        .filter((href) => href === '/central/documentos'),
+      [],
     );
   });
 

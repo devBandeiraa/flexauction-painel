@@ -37,6 +37,7 @@ export type { EstadoDocumentos } from './estados.ts';
 export const CAMPOS_DOCUMENTO = {
   tipo: 'chaveTipo',
   titulo: 'titulo',
+  documento: 'documentoId',
   arquivo: 'arquivo',
 } as const;
 
@@ -63,6 +64,9 @@ export async function processarDocumento(
   const { ip, userAgent } = requisicaoAtual();
   const chaveTipo = texto(dados, CAMPOS_DOCUMENTO.tipo);
   const titulo = texto(dados, CAMPOS_DOCUMENTO.titulo);
+  // Qual dossiê a versão substitui, quando a tela o nomeia. O serviço confere
+  // o id contra a organização e o tipo: aqui ele só atravessa.
+  const documentoId = texto(dados, CAMPOS_DOCUMENTO.documento);
   const base = { chaveTipo, titulo, tentativa };
 
   const leitura = sessaoDaArea('CENTRAL');
@@ -114,6 +118,7 @@ export async function processarDocumento(
     {
       chaveTipo,
       titulo,
+      documentoId,
       arquivo: {
         nomeOriginal: arquivo.name,
         tipoMime: arquivo.type,

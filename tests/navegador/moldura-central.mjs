@@ -184,6 +184,7 @@ const ITENS_DA_CENTRAL = [
   '/central/cadastro',
   '/central/minha-empresa',
   '/central/contatos',
+  '/central/documentos',
 ];
 const ESPERADO = { curta: ITENS_DA_CENTRAL, longa: ITENS_DA_CENTRAL };
 

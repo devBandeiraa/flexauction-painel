@@ -73,6 +73,16 @@ import type { VersaoDocumento } from './upload.ts';
 export const ROTA_ARQUIVO = '/central/arquivo';
 
 /**
+ * Pasta de documentos da empresa, na Central (tarefa 4.7).
+ *
+ * Mora aqui pelo mesmo motivo de `ROTA_ARQUIVO`: a rota do arquivo precisa
+ * saber para onde voltar quando recusa, e importar `lib/central/documentos.ts`
+ * de dentro dela arrastaria o repositório, os grupos e a complementação para o
+ * manipulador HTTP.
+ */
+export const ROTA_DOCUMENTOS_CENTRAL = '/central/documentos';
+
+/**
  * Endereço equivalente no Painel. Rota própria, e não a mesma com outra
  * sessão: a da Central volta para a lista de documentos do cadastro quando
  * recusa, e a do Painel volta para a ficha do interessado.

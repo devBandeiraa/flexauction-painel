@@ -197,23 +197,35 @@ function statusDoGrupo(dossies: DossieNaTela[]): StatusDocumento {
   return 'APROVADO';
 }
 
-/** Monta a tela de documentos da organização da sessão. */
-export function visaoDosDocumentos(db: Banco, ctx: Contexto): VisaoDocumentos {
+/**
+ * Os tipos do catálogo com os dossiês que a empresa da sessão tem em cada um.
+ *
+ * Separado de `visaoDosDocumentos` porque a Central tem duas telas com esta
+ * mesma lista e recortes diferentes: o passo do cadastro fala do cadastro
+ * aberto, e `/central/documentos` fala da empresa inteira (tarefa 4.7, seção
+ * 5.2). Uma montagem só, porque duas seriam duas noções de "qual é o estado
+ * deste tipo" — e é esse estado que diz à pessoa se ainda falta algo.
+ *
+ * `lead` ausente ou nulo responde pela organização toda; com um id, recorta
+ * pelo cadastro (ver `documentosDaOrganizacao` e D-261). O id nunca vem da URL:
+ * quem chama o descobre pela sessão.
+ */
+export function gruposDeDocumentos(
+  db: Banco,
+  ctx: Contexto,
+  opcoes?: { lead?: string | null },
+): GrupoDocumento[] {
   // Guarda própria, não emprestada da página. Esta leitura devolve o nome de
-  // arquivo de toda versão de todo dossiê da empresa, e tem quatro chamadores
-  // na Central; se a permissão morasse só neles, bastaria um quinto esquecê-la.
+  // arquivo de toda versão de todo dossiê da empresa, e tem vários chamadores
+  // na Central; se a permissão morasse só neles, bastaria um esquecê-la.
   // `documento.ler` é de área AMBAS, então o escopo precisa ser declarado
   // junto — a mesma regra da gêmea do Painel (`visao-analise.ts`, D-242).
   exigirEscopo(ctx, 'CLIENTE');
   exigirPermissao(ctx, PERMISSAO_LEITURA_DOCUMENTO);
-  const lead = cadastroAberto(db, ctx);
-  // Recorte por cadastro: com um cadastro fechado e outro em preenchimento, sem
-  // o `lead` esta tela mostraria o dossiê do cadastro antigo como se fosse
-  // deste, e o passo de documentos apareceria cumprido (D-261). Sem cadastro
-  // aberto, responde pela organização inteira — é o dado da própria empresa.
-  const dossiesDaOrg = documentosDaOrganizacao(db, ctx, { lead: lead?.id ?? null });
 
-  const grupos: GrupoDocumento[] = tiposDeDocumento(db).map((tipo) => {
+  const dossiesDaOrg = documentosDaOrganizacao(db, ctx, { lead: opcoes?.lead ?? null });
+
+  return tiposDeDocumento(db).map((tipo) => {
     const mimes = formatosDoTipo(tipo);
     const dossies: DossieNaTela[] = dossiesDaOrg
       .filter((item) => item.documento.tipo_documento_id === tipo.id)
@@ -256,15 +268,41 @@ export function visaoDosDocumentos(db: Banco, ctx: Contexto): VisaoDocumentos {
       pendente: obrigatoriedade === 'OBRIGATORIO' && !entregue,
     };
   });
+}
 
+/** As três contagens que os dois cabeçalhos de documentos leem dos grupos. */
+export function contagensDosGrupos(grupos: readonly GrupoDocumento[]): {
+  obrigatoriosFaltando: number;
+  enviados: number;
+  exigindoAcao: number;
+} {
   return {
-    grupos,
     obrigatoriosFaltando: grupos.filter((g) => g.pendente).length,
     enviados: grupos.reduce((total, g) => total + g.dossies.length, 0),
     exigindoAcao: grupos.reduce(
       (total, g) => total + g.dossies.filter((d) => d.exigeAcao).length,
       0,
     ),
+  };
+}
+
+/** Monta o passo de documentos do cadastro da organização da sessão. */
+export function visaoDosDocumentos(db: Banco, ctx: Contexto): VisaoDocumentos {
+  // Guarda repetida aqui, e não só em `gruposDeDocumentos`: esta função também
+  // lê o cadastro da empresa (protocolo e status), e guarda que vale por
+  // chamada de apoio é guarda emprestada (D-250).
+  exigirEscopo(ctx, 'CLIENTE');
+  exigirPermissao(ctx, PERMISSAO_LEITURA_DOCUMENTO);
+  const lead = cadastroAberto(db, ctx);
+  // Recorte por cadastro: com um cadastro fechado e outro em preenchimento, sem
+  // o `lead` esta tela mostraria o dossiê do cadastro antigo como se fosse
+  // deste, e o passo de documentos apareceria cumprido (D-261). Sem cadastro
+  // aberto, responde pela organização inteira — é o dado da própria empresa.
+  const grupos = gruposDeDocumentos(db, ctx, { lead: lead?.id ?? null });
+
+  return {
+    grupos,
+    ...contagensDosGrupos(grupos),
     cadastroEnviado: lead !== null && lead.status !== 'RASCUNHO',
     protocolo: lead?.protocolo ?? null,
   };

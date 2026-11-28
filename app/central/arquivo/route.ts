@@ -24,7 +24,12 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { banco } from '@/lib/db/driver';
 import { requisicaoAtual, sessaoDaArea } from '@/lib/auth/servidor';
 import { atorDoContexto, origemDoContexto } from '@/lib/auditoria';
-import { emitirLinkDeDocumento, entregarDocumento, ROTA_ARQUIVO } from '@/lib/documentos/acesso';
+import {
+  emitirLinkDeDocumento,
+  entregarDocumento,
+  ROTA_ARQUIVO,
+  ROTA_DOCUMENTOS_CENTRAL,
+} from '@/lib/documentos/acesso';
 import { nomeExibivel } from '@/lib/documentos/arquivo';
 import { ROTA_DOCUMENTOS } from '@/lib/cadastro/passos';
 
@@ -36,9 +41,28 @@ function modoDe(valor: string | null): Modo {
   return valor === 'baixar' ? 'attachment' : 'inline';
 }
 
+/**
+ * Para qual lista voltar: o passo do cadastro ou a pasta da empresa.
+ *
+ * Duas telas da Central mostram documento (seções 4.4 e 5.2), e voltar sempre
+ * para o passo do cadastro mandaria quem clicou na pasta da empresa para uma
+ * tela que, sem cadastro em aberto, diz "nenhum cadastro em aberto" — e o aviso
+ * do arquivo se perderia no caminho.
+ *
+ * A lista é **fechada**, e por isso o parâmetro não é um endereço: valor vindo
+ * da URL vem de quem quiser, e eco de endereço em redirecionamento é redirect
+ * aberto. Valor desconhecido cai no passo do cadastro, o destino de sempre.
+ */
+const VOLTAS: readonly string[] = [ROTA_DOCUMENTOS, ROTA_DOCUMENTOS_CENTRAL];
+
+function voltaDe(parametros: URLSearchParams): string {
+  const pedida = parametros.get('volta');
+  return VOLTAS.find((rota) => rota === pedida) ?? ROTA_DOCUMENTOS;
+}
+
 /** Volta para a lista com o aviso, em vez de uma página de erro sem saída. */
 function voltarComAviso(requisicao: NextRequest, motivo: string): NextResponse {
-  const destino = new URL(ROTA_DOCUMENTOS, requisicao.nextUrl.origin);
+  const destino = new URL(voltaDe(requisicao.nextUrl.searchParams), requisicao.nextUrl.origin);
   destino.searchParams.set('aviso', motivo);
   return NextResponse.redirect(destino, 303);
 }
@@ -49,7 +73,7 @@ export async function GET(requisicao: NextRequest): Promise<Response> {
 
   if (!leitura.ok) {
     const login = new URL('/central/login', requisicao.nextUrl.origin);
-    login.searchParams.set('destino', ROTA_DOCUMENTOS);
+    login.searchParams.set('destino', voltaDe(parametros));
     return NextResponse.redirect(login, 303);
   }
 
@@ -99,5 +123,10 @@ export async function GET(requisicao: NextRequest): Promise<Response> {
   const destino = new URL(ROTA_ARQUIVO, requisicao.nextUrl.origin);
   destino.searchParams.set('t', emissao.token);
   if (acao === 'DOWNLOAD') destino.searchParams.set('modo', 'baixar');
+  // A volta segue para o passo 2: a entrega também pode recusar, e a pessoa
+  // precisa cair na lista de onde saiu. `voltaDe` resolve a lista fechada uma
+  // vez só — repetir o `includes` aqui seria uma segunda regra para a mesma
+  // pergunta.
+  destino.searchParams.set('volta', voltaDe(parametros));
   return NextResponse.redirect(destino, 303);
 }

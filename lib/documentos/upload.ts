@@ -63,6 +63,12 @@ export type MotivoRecusaEnvio =
   | 'tipo_inativo'
   | 'titulo_obrigatorio'
   | 'titulo_nao_aceito'
+  /**
+   * O dossiê que a tela mandou substituir não existe nesta empresa, já foi
+   * excluído, ou é de outro tipo. Separado de `tipo_desconhecido` porque o que
+   * se faz é outro: aqui a lista da tela está velha, e recarregá-la resolve.
+   */
+  | 'dossie_desconhecido'
   | 'infectado';
 
 export type ContextoEnvio = {
@@ -241,6 +247,9 @@ export function versoesDoDocumento(
  *      arquivo que a empresa entregou antes de este cadastro abrir;
  *   3. sem cadastro aberto, o dossiê mais recente daquele tipo, de qualquer
  *      cadastro: é o que a tela mostra quando não há recorte.
+ *
+ * Quando a tela **nomeia** o dossiê (`documentoId`), a procura nem acontece:
+ * ver `dossiePedido`. Esta função é o caminho de quem só diz o tipo.
  */
 function dossieExistente(
   db: Banco,
@@ -268,6 +277,40 @@ function dossieExistente(
 
   if (lead === null) return buscar(null, []);
   return buscar('lead_id = ?', [lead]) ?? buscar('lead_id IS NULL', []);
+}
+
+/**
+ * O dossiê que a tela mandou substituir, conferido contra a empresa e o tipo.
+ *
+ * Existe por causa da pasta de documentos da Central (tarefa 4.7): lá a lista
+ * é da **empresa inteira**, e `dossieExistente` só alcança o dossiê deste
+ * cadastro ou o sem cadastro. Sem isto, substituir um recusado de cadastro
+ * anterior criava um segundo dossiê do mesmo tipo ao lado dele — dois "Cartão
+ * CNPJ" indistinguíveis e um aviso de recusa que nenhum reenvio limpava, que é
+ * a assimetria que D-262 e D-263 proíbem.
+ *
+ * O id vem da requisição, então **nada** é aceito de palavra: a leitura passa
+ * pelo repositório (recorte por organização), e tipo e título precisam bater
+ * com o que o formulário diz. Id de outra empresa não é encontrado; id de
+ * outro tipo é recusado.
+ */
+function dossiePedido(
+  db: Banco,
+  ctx: Contexto,
+  documentoId: string,
+  tipoId: string,
+  titulo: string | null,
+): LinhaDocumento | null {
+  const linha =
+    repositorio(db, ctx).lista<LinhaDocumento>('documentos', {
+      onde: 'id = ? AND excluido_em IS NULL',
+      parametros: [documentoId],
+      limite: 1,
+    })[0] ?? null;
+  if (!linha) return null;
+  if (linha.tipo_documento_id !== tipoId) return null;
+  if ((linha.titulo ?? null) !== titulo) return null;
+  return linha;
 }
 
 function tituloNormalizado(titulo: string | undefined | null): string | null {
@@ -308,7 +351,16 @@ function registrarRecusa(
 export async function enviarDocumento(
   db: Banco,
   ctx: Contexto,
-  entrada: { chaveTipo: string; titulo?: string | null; arquivo: ArquivoRecebido },
+  entrada: {
+    chaveTipo: string;
+    titulo?: string | null;
+    /**
+     * Dossiê que esta versão substitui, quando a tela o nomeia. Conferido
+     * contra a organização e o tipo em `dossiePedido`; nunca aceito de palavra.
+     */
+    documentoId?: string | null;
+    arquivo: ArquivoRecebido;
+  },
   contexto: ContextoEnvio,
 ): Promise<ResultadoEnvio> {
   const agora = contexto.agora ?? new Date();
@@ -339,6 +391,21 @@ export async function enviarDocumento(
   }
   if (tipo.multiplos !== 1 && titulo !== null) {
     return { ok: false, motivo: 'titulo_nao_aceito' };
+  }
+
+  // Dossiê nomeado pela tela, conferido **antes** de o arquivo ir para o
+  // armazenamento: id velho ou de outra empresa não deixa objeto órfão para
+  // trás. A transação confere de novo, porque é lá que a decisão vale.
+  const pedido = (entrada.documentoId ?? '').trim();
+  if (pedido && !dossiePedido(db, ctx, pedido, tipo.id, titulo)) {
+    registrarRecusa(
+      db,
+      ctx,
+      contexto,
+      { chaveTipo: tipo.chave, motivo: 'dossie_desconhecido' },
+      agora,
+    );
+    return { ok: false, motivo: 'dossie_desconhecido' };
   }
 
   const validacao = validarArquivo(entrada.arquivo, {
@@ -411,7 +478,15 @@ export async function enviarDocumento(
       limite: 1,
     });
     const leadId = leadAberto[0]?.id ?? null;
-    const existente = dossieExistente(db, ctx, tipo.id, titulo, leadId);
+    // Dossiê nomeado pela tela vence a procura: é o que a pessoa está vendo
+    // na linha em que clicou. Sem nome, procura-se pela precedência de sempre.
+    const existente = pedido
+      ? dossiePedido(db, ctx, pedido, tipo.id, titulo)
+      : dossieExistente(db, ctx, tipo.id, titulo, leadId);
+    // Conferido de novo aqui dentro, e não só antes da gravação do arquivo: é
+    // esta leitura que decide a escrita, e leitura que decide escrita mora na
+    // transação (D-212, D-272).
+    if (pedido && !existente) return { recusado: true as const };
 
     const documentoId = existente?.id ?? novoId('doc');
     // Dossiê sem cadastro encontrado por quem tem cadastro aberto: é adoção.
@@ -519,8 +594,19 @@ export async function enviarDocumento(
       agora,
     );
 
-    return { documentoId, numero };
+    return { recusado: false as const, documentoId, numero };
   });
+
+  if (gravacao.recusado) {
+    registrarRecusa(
+      db,
+      ctx,
+      contexto,
+      { chaveTipo: tipo.chave, motivo: 'dossie_desconhecido' },
+      agora,
+    );
+    return { ok: false, motivo: 'dossie_desconhecido' };
+  }
 
   return {
     ok: true,
@@ -544,6 +630,8 @@ export function mensagemRecusaEnvio(motivo: MotivoRecusaEnvio, detalhe?: string)
       return 'Dê um nome a este documento para diferenciá-lo dos outros do mesmo tipo.';
     case 'titulo_nao_aceito':
       return 'Este tipo de documento não aceita nome próprio.';
+    case 'dossie_desconhecido':
+      return 'Este documento não está mais na lista. Atualize a página e envie de novo.';
     case 'infectado':
       return 'O arquivo foi recusado pela varredura de segurança.';
     default:

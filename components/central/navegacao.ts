@@ -10,7 +10,7 @@ import type { ItemCentral } from './MolduraCentral';
  * de item que leva a uma tela de "sem permissão", porque menu que mostra o que
  * a pessoa não pode usar ensina errado o que o sistema faz.
  *
- * Hoje são três itens. "Início" é o resumo da conta (seção 5.1) e não tem
+ * Hoje são cinco itens. "Início" é o resumo da conta (seção 5.1) e não tem
  * permissão própria: é a raiz da área, e quem entrou na Central entrou nela.
  * "Cadastro" cobre o preenchimento, o acompanhamento e os pedidos de
  * complementação da seção 4.6, e exige `cadastro.ler` — a mesma chave que a
@@ -19,6 +19,9 @@ import type { ItemCentral } from './MolduraCentral';
  * é coisa diferente do cadastro de admissão: um é o processo de entrada, o
  * outro é a ficha que a empresa mantém em dia depois dele. Mesma permissão,
  * porque é o mesmo dado visto de outro ângulo.
+ *
+ * "Documentos" é a pasta de arquivos da empresa, com permissão própria (ver
+ * abaixo).
  *
  * Faturas, usuários, contratos, infraestrutura, chamados e os atalhos do sistema
  * de leilões entram aqui nas tarefas que os construírem, uma por uma.
@@ -33,6 +36,14 @@ export function navegacaoDaCentral(ctx: Contexto, caminhoAtual: string): ItemCen
     // formulários independentes, com gravação e remoção por papel, e a pergunta
     // que leva até eles ("quem a Flex procura no financeiro?") é outra.
     itens.push({ rotulo: 'Contatos', href: '/central/contatos' });
+  }
+
+  // "Documentos" é a pasta da empresa (seção 5.2, tarefa 4.7), e tem permissão
+  // própria: `documento.ler`, a mesma chave que a biblioteca exige. Ela não
+  // acompanha `cadastro.ler` — há perfil que vê o cadastro e não vê arquivo, e
+  // vice-versa —, então o item está fora do bloco acima de propósito.
+  if (pode(ctx, 'documento.ler')) {
+    itens.push({ rotulo: 'Documentos', href: '/central/documentos' });
   }
 
   return itens.map((item) => ({
