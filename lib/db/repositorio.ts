@@ -67,6 +67,10 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   solicitacoes_cadastrais: 'organization_id',
   // Convite de colaborador da empresa (019_convites.sql).
   convites_usuario: 'organization_id',
+  // Acesso ao sistema de leilões (100_acesso_produto.sql). Uma linha viva por
+  // empresa, e o recorte por tenant é o que impede uma empresa ler o endereço
+  // do ambiente de outra.
+  product_access: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {

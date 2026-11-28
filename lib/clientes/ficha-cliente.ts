@@ -438,9 +438,12 @@ export const SECOES_FUTURAS: readonly SecaoFutura[] = [
   {
     chave: 'infraestrutura',
     titulo: 'Infraestrutura e ambientes',
+    // Os links de front-end, back-end e homologação saíram desta lista na
+    // tarefa 4.13: eles têm cartão próprio nesta ficha. O que falta aqui é o
+    // inventário do ambiente, que é da fase 6.
     conteudo:
-      'Provedor, região, ambientes, domínios, versão instalada, janelas de manutenção e links de front-end, back-end e homologação.',
-    tarefa: 'tarefas 6.3 e 6.4 (inventário e infraestrutura contratada) e 4.13 (acesso ao produto)',
+      'Provedor, região, ambientes, domínios, versão instalada e janelas de manutenção.',
+    tarefa: 'tarefas 6.3 e 6.4 (inventário e infraestrutura contratada)',
   },
   {
     chave: 'suporte',

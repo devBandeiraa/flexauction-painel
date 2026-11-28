@@ -9,6 +9,10 @@ import {
   processarDecisaoCadastral,
   type EstadoDecisaoCadastral,
 } from '@/lib/clientes/fluxo-solicitacao';
+import {
+  processarAcessoAoProduto,
+  type EstadoAcessoProduto,
+} from '@/lib/produto/fluxo-acesso';
 
 /**
  * A leitura auditada do CPF (tarefa 3.9b).
@@ -64,4 +68,19 @@ export async function decidirPedidoCadastral(
   dados: FormData,
 ): Promise<EstadoDecisaoCadastral> {
   return processarDecisaoCadastral(dados);
+}
+
+/**
+ * Cadastra os endereços do produto e libera ou bloqueia o acesso (tarefa 4.13,
+ * seção 5.7).
+ *
+ * Só repassa para o fluxo, como as outras ações da ficha. Sem `revalidatePath`:
+ * a ficha é `force-dynamic` e o componente pede `router.refresh()`, então a
+ * ficha de acesso, a data da liberação e o autor dela voltam juntos.
+ */
+export async function salvarAcessoDoCliente(
+  _anterior: EstadoAcessoProduto,
+  dados: FormData,
+): Promise<EstadoAcessoProduto> {
+  return processarAcessoAoProduto(dados);
 }

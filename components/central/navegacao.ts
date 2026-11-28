@@ -10,7 +10,7 @@ import type { ItemCentral } from './MolduraCentral';
  * de item que leva a uma tela de "sem permissão", porque menu que mostra o que
  * a pessoa não pode usar ensina errado o que o sistema faz.
  *
- * Hoje são seis itens. "Início" é o resumo da conta (seção 5.1) e não tem
+ * Hoje são sete itens. "Início" é o resumo da conta (seção 5.1) e não tem
  * permissão própria: é a raiz da área, e quem entrou na Central entrou nela.
  * "Cadastro" cobre o preenchimento, o acompanhamento e os pedidos de
  * complementação da seção 4.6, e exige `cadastro.ler` — a mesma chave que a
@@ -23,8 +23,8 @@ import type { ItemCentral } from './MolduraCentral';
  * "Documentos" é a pasta de arquivos da empresa, com permissão própria (ver
  * abaixo).
  *
- * Faturas, usuários, contratos, infraestrutura, chamados e os atalhos do sistema
- * de leilões entram aqui nas tarefas que os construírem, uma por uma.
+ * Faturas, infraestrutura e chamados entram aqui nas tarefas que os
+ * construírem, uma por uma.
  */
 export function navegacaoDaCentral(ctx: Contexto, caminhoAtual: string): ItemCentral[] {
   const itens: ItemCentral[] = [{ rotulo: 'Início', href: '/central' }];
@@ -63,6 +63,20 @@ export function navegacaoDaCentral(ctx: Contexto, caminhoAtual: string): ItemCen
   // legal), e ele não decide o item: ler e aceitar são coisas diferentes.
   if (pode(ctx, 'contrato.ler')) {
     itens.push({ rotulo: 'Contratos', href: '/central/contratos' });
+  }
+
+  // "Acesso" é a página dos endereços do ambiente (seção 5.7, tarefa
+  // 4.13), com a permissão individual que a própria especificação cita:
+  // `acesso_produto.usar`. Quem não a tem não vê o item — a tela existiria para
+  // lhe dizer que o perfil não abre o produto, e menu que leva a isso ensina
+  // errado o que o sistema faz.
+  //
+  // Quem **tem** a permissão vê o item mesmo com o ambiente ainda bloqueado, e
+  // isso é proposital: a página é onde a empresa descobre o que falta, e
+  // esconder o item deixaria a pergunta "e o meu acesso?" sem lugar nenhum
+  // para ser respondida.
+  if (pode(ctx, 'acesso_produto.usar')) {
+    itens.push({ rotulo: 'Acesso', href: '/central/acesso' });
   }
 
   return itens.map((item) => ({

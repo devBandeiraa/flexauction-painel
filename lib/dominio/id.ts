@@ -60,7 +60,9 @@ export type PrefixoId =
   // Envelope da porta de assinatura eletrônica (seções 5.4 e 9, tarefa 4.12).
   // Não há tabela: o envelope vive no provedor, e o id passa a ser o dele
   // quando houver fornecedor contratado.
-  | 'asn';
+  | 'asn'
+  // Ficha de acesso ao sistema de leilões (100_acesso_produto.sql, tarefa 4.13).
+  | 'pac';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

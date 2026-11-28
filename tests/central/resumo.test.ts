@@ -454,26 +454,25 @@ describe('cadastro e o que exige ação', () => {
 });
 
 describe('blocos que ainda não existem', () => {
-  test('o administrador do cliente vê os quatro, cada um dizendo o que falta', () => {
+  // Eram quatro até a tarefa 4.13: o acesso ao sistema de leilões saiu desta
+  // lista quando ganhou tela própria (`/central/acesso`), que consulta as três
+  // condições em vez de afirmar um estado genérico.
+  test('o administrador do cliente vê os três, cada um dizendo o que falta', () => {
     const c = cenarioDuasEmpresas();
 
     const { indisponiveis } = resumoDaCentral(c.db, c.ctxClienteA);
 
     assert.deepEqual(
       indisponiveis.map((b) => b.chave),
-      ['assinatura', 'implantacao', 'acesso-produto', 'suporte'],
+      ['assinatura', 'implantacao', 'suporte'],
     );
     for (const bloco of indisponiveis) {
       assert.ok(bloco.motivo.length > 20, `bloco ${bloco.chave} sem explicação`);
     }
-    // A regra inegociável da seção 2 dita o texto do acesso ao produto.
-    const acesso = indisponiveis.find((b) => b.chave === 'acesso-produto');
-    assert.match(acesso?.motivo ?? '', /Nenhum acesso foi liberado/);
-    assert.match(acesso?.motivo ?? '', /contrato formalizado e provisionamento/);
     c.db.close();
   });
 
-  test('o perfil financeiro não vê infraestrutura nem acesso ao produto', () => {
+  test('o perfil financeiro não vê o bloco de infraestrutura', () => {
     const c = cenarioDuasEmpresas();
     const financeiro = ctxComPapel(c.db, 'CLIENTE_FINANCEIRO');
 
@@ -494,7 +493,7 @@ describe('blocos que ainda não existem', () => {
 
     assert.deepEqual(
       indisponiveis.map((b) => b.chave),
-      ['implantacao', 'acesso-produto', 'suporte'],
+      ['implantacao', 'suporte'],
     );
     c.db.close();
   });
