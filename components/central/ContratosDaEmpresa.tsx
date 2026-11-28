@@ -29,7 +29,15 @@ const TOM_STATUS: Record<StatusContrato, TomEtiqueta> = {
 
 /** A linha que diz, em uma frase, em que pé o contrato está. */
 function situacao(contrato: ContratoResumido): string {
-  if (contrato.aguardaAceite) return `Apresentado em ${contrato.statusEm}. Aguarda o seu aceite.`;
+  if (contrato.aguardaAceite) {
+    // Aditivo pendente é outra frase: o contrato está em vigor, e `statusEm`
+    // diz quando ele passou a vigorar — não quando a versão nova foi
+    // apresentada. Dizer "apresentado em" com aquela data seria datar o aditivo
+    // com a data do contrato (tarefa 4.11).
+    return contrato.versaoTipo !== null && contrato.versaoTipo !== 'ORIGINAL'
+      ? `Em vigor. A versão ${contrato.versaoNumero} (${contrato.versaoTipoRotulo?.toLowerCase() ?? 'versão nova'}) aguarda o seu aceite.`
+      : `Apresentado em ${contrato.statusEm}. Aguarda o seu aceite.`;
+  }
   if (contrato.aceitoEm) {
     const vigencia =
       contrato.vigenciaInicio === null

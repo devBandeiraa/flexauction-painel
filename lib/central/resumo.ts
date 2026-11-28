@@ -44,6 +44,7 @@ import {
 } from '../dominio/cliente-status.ts';
 import { dataHoraBR } from '../dominio/formato.ts';
 import { orgIdObrigatorio, type Contexto } from '../tenant/contexto.ts';
+import { ROTA_CONTRATOS_CENTRAL } from './contratos.ts';
 
 /** Situação da conta: o primeiro item da seção 5.1. */
 export type ContaNaCentral = {
@@ -181,9 +182,23 @@ function acoesPendentes(
   }
 
   if (pode(ctx, 'contrato.ler')) {
+    // O critério é a **versão** que espera aceite, e não só o status do
+    // contrato: desde a tarefa 4.11 um contrato `ATIVO` pode ter um aditivo
+    // apresentado à espera do aceite novo, e esse é um aceite pendente como
+    // qualquer outro. Sem isto, o aviso do painel sumiria justamente no caso em
+    // que a empresa precisa decidir algo.
     const aguardando = repositorio(db, ctx).lista<LinhaContrato>('contratos', {
       colunas: ['codigo', 'titulo'],
-      onde: "status = 'AGUARDANDO_ACEITE'",
+      onde: `status IN ('AGUARDANDO_ACEITE', 'ATIVO')
+             AND EXISTS (SELECT 1 FROM contrato_versoes v
+                          WHERE v.contrato_id = contratos.id
+                            AND v.organization_id = contratos.organization_id
+                            AND v.atual = 1
+                            AND v.enviada_em IS NOT NULL
+                            AND v.exige_aceite = 1
+                            AND NOT EXISTS (SELECT 1 FROM aceites a
+                                             WHERE a.versao_id = v.id
+                                               AND a.organization_id = v.organization_id))`,
       ordem: { coluna: 'criado_em', direcao: 'asc' },
     });
 
@@ -191,7 +206,7 @@ function acoesPendentes(
     if (primeiro) {
       // Sem "está sendo construído": o que a fase ainda não fez não é notícia
       // para a empresa, e anunciá-lo é promessa na interface (seção 14).
-      const explicacao = 'O aceite é registrado com a nossa equipe comercial.';
+      const explicacao = 'O aceite é do representante legal da empresa.';
       lista.push({
         chave: 'contrato-aceite',
         titulo:
@@ -200,10 +215,10 @@ function acoesPendentes(
             : `${aguardando.length} contratos aguardando aceite`,
         descricao:
           aguardando.length === 1 ? `${primeiro.titulo}. ${explicacao}` : explicacao,
-        // A tela de contrato da Central é a tarefa 4.10. Até ela existir não há
-        // para onde levar, e link para rota inexistente é promessa quebrada.
-        href: null,
-        rotuloHref: null,
+        // A tela de contratos da Central existe desde a tarefa 4.10, e é lá que
+        // o aceite acontece: o aviso leva até ela.
+        href: ROTA_CONTRATOS_CENTRAL,
+        rotuloHref: 'Abrir os contratos',
       });
     }
   }

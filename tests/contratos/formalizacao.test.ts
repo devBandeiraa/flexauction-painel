@@ -593,7 +593,11 @@ describe('aceite registrado pelo Painel e vigência', () => {
       { organizacao: 'org_a', contratoId: base.contratoId, aceitanteUserId: representanteLegal(c) },
       em(new Date('2026-12-02T09:00:00.000Z')),
     );
-    assert.deepEqual(segundo, { ok: false, motivo: 'contrato_nao_aguarda_aceite' });
+    // `aceite_existente`, e não `contrato_nao_aguarda_aceite`: desde a tarefa
+    // 4.11 o contrato `ATIVO` segue no caminho do aceite, porque ele pode ter
+    // um aditivo esperando — e quem recusa passa a ser a evidência que já existe
+    // para esta versão. O motivo é mais preciso: o instrumento foi aceito uma vez.
+    assert.deepEqual(segundo, { ok: false, motivo: 'aceite_existente' });
     assert.equal(c.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM aceites')?.n, 1);
     c.db.close();
   });

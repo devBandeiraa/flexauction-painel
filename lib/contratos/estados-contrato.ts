@@ -34,6 +34,27 @@ export const CAMPO_CONTRATO = {
   contrato: 'contratoId',
 } as const;
 
+/**
+ * Formulário da versão nova — aditivo ou renovação (tarefa 4.11).
+ *
+ * Nenhuma condição aqui também: o que a versão nova vai dizer está na proposta
+ * aceita que o campo `proposta` aponta, e é de lá que as dez colunas são
+ * herdadas. O que a tela pede é o que **não** está na proposta: que tipo de
+ * versão é, o que ela muda em relação à anterior, e se a empresa precisa aceitar
+ * de novo.
+ */
+export const CAMPO_ADITIVO = {
+  contrato: 'contratoId',
+  /** `ADITIVO` ou `RENOVACAO`. */
+  tipo: 'tipoVersao',
+  /** A proposta aceita que negociou a alteração. */
+  proposta: 'propostaOrigemId',
+  /** O que esta versão muda. Obrigatório. */
+  resumo: 'alteracaoResumo',
+  /** Caixa marcada = exige aceite novo. Ausente = dispensa (e a tela avisa). */
+  exigeAceite: 'exigeAceite',
+} as const;
+
 /** Formulário do aceite transcrito pelo Painel. */
 export const CAMPO_ACEITE = {
   contrato: 'contratoId',

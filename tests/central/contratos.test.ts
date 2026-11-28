@@ -571,9 +571,11 @@ describe('o aceite pela Central', () => {
       { contratoId, confirmado: true },
       naCentral(legal, new Date('2026-12-02T08:15:00.000Z')),
     );
-    // O contrato já saiu de `AGUARDANDO_ACEITE`, e é esse o motivo que a tela
-    // precisa dizer — a pessoa recarrega e vê a evidência.
-    assert.deepEqual(segundo, { ok: false, motivo: 'contrato_nao_aguarda_aceite' });
+    // A versão já tem evidência de aceite, e é esse o motivo que a tela precisa
+    // dizer — a pessoa recarrega e vê a evidência. Era
+    // `contrato_nao_aguarda_aceite` até a tarefa 4.11: desde o aditivo, contrato
+    // `ATIVO` segue no caminho do aceite, porque pode ter versão nova esperando.
+    assert.deepEqual(segundo, { ok: false, motivo: 'aceite_existente' });
     assert.equal(c.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM aceites')?.n, 1);
   });
 

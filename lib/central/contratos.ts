@@ -186,11 +186,17 @@ function montarResumo(linha: LinhaLista): ContratoResumido {
     versaoTipo: tipo,
     versaoTipoRotulo: tipo ? ROTULO_TIPO_VERSAO_CONTRATO[tipo] : null,
     // Espera aceite quando a versão atual foi apresentada, cobra aceite e
-    // ninguém deu — os três juntos. O status do contrato diz o mesmo, e as duas
-    // fontes concordando é o que a tela precisa para não oferecer o botão de
-    // aceitar a um contrato que já está ativo.
+    // ninguém deu — os três juntos, que é onde a verdade mora.
+    //
+    // `ATIVO` entra na lista de status na tarefa 4.11, e não é afrouxamento: o
+    // aditivo apresentado deixa o contrato vigente com uma versão atual sem
+    // aceite, que é o estado legítimo de quem negocia alteração enquanto o
+    // instrumento vigente continua valendo (decisão 3 da 014). Sem `ATIVO`
+    // aqui, a empresa veria o aditivo no histórico e não teria como aceitá-lo.
+    // `RASCUNHO` nem chega a esta tela, e `ENVIADO`, `EXPIRADO` e `RESCINDIDO`
+    // ficam fora: o primeiro dispensou aceite, os outros dois acabaram.
     aguardaAceite:
-      linha.status === 'AGUARDANDO_ACEITE' &&
+      (linha.status === 'AGUARDANDO_ACEITE' || linha.status === 'ATIVO') &&
       linha.enviada_em !== null &&
       linha.exige_aceite === 1 &&
       linha.aceito_em === null,
@@ -269,10 +275,41 @@ export type CondicoesDoContrato = {
   observacoes: string | null;
 };
 
+/**
+ * O aditivo ou a renovação que foi apresentada e espera o aceite da empresa
+ * (tarefa 4.11).
+ *
+ * Só existe quando a versão atual **não** é a original: o instrumento original
+ * aguardando aceite é o contrato inteiro esperando, e a tela já diz isso pelo
+ * status. Aqui o contrato vigora, e o que espera é a alteração — a tela precisa
+ * dizer as duas coisas sem misturá-las.
+ */
+export type AditivoPendenteNaCentral = {
+  id: string;
+  numero: number;
+  tipo: TipoVersaoContrato;
+  tipoRotulo: string;
+  alteracaoResumo: string | null;
+  enviadaEm: string | null;
+  documentoDisponivel: boolean;
+  /** As condições que passam a valer **se** a empresa aceitar. */
+  condicoes: CondicoesDoContrato;
+};
+
 export type FichaContratoCentral = {
   contrato: ContratoResumido;
-  /** `null` em contrato sem versão, que a conversão do Painel não produz. */
+  /**
+   * As condições da versão atual. Com aditivo pendente, elas são as da versão
+   * **proposta** — e aí `aditivoPendente` traz as mesmas, `condicoesVigentes`
+   * traz as que valem hoje, e a tela é obrigada a distinguir as duas.
+   */
   condicoes: CondicoesDoContrato | null;
+  /** O aditivo apresentado que espera aceite. `null` quando não há. */
+  aditivoPendente: AditivoPendenteNaCentral | null;
+  /** As condições em vigor hoje, quando a versão atual ainda não vale. */
+  condicoesVigentes: CondicoesDoContrato | null;
+  /** O número da versão em vigor hoje, para a tela nomeá-la. */
+  versaoVigenteNumero: number | null;
   /** Id da versão atual, para o formulário de aceite e para o arquivo. */
   versaoAtualId: string | null;
   /** Da versão atual para a original. Corta em `LIMITE_VERSOES_CONTRATO`. */
@@ -317,6 +354,22 @@ type LinhaAceite = {
   ip: string | null;
   documento_sha256: string;
 };
+
+/** As dez condições de uma versão, na forma que a tela lê. */
+function condicoesDaVersao(linha: LinhaVersao): CondicoesDoContrato {
+  return {
+    prazoMeses: linha.prazo_meses,
+    fidelidadeMeses: linha.fidelidade_meses,
+    pagamentoPeriodicidade: linha.pagamento_periodicidade,
+    pagamentoDiaVencimento: linha.pagamento_dia_vencimento,
+    pagamentoCondicoes: linha.pagamento_condicoes,
+    reajusteIndice: linha.reajuste_indice,
+    reajustePeriodicidadeMeses: linha.reajuste_periodicidade_meses,
+    reajusteObservacao: linha.reajuste_observacao,
+    escopo: linha.escopo,
+    observacoes: linha.observacoes,
+  };
+}
 
 function montarEvidencia(linha: LinhaAceite): EvidenciaAceite {
   const origem = origemAceite(linha.origem);
@@ -399,22 +452,38 @@ export function meuContrato(
 
   const atual = versoes.find((versao) => versao.atual === 1) ?? null;
 
+  // O aditivo pendente é a versão atual quando ela espera aceite e **não** é a
+  // original (tarefa 4.11). A versão em vigor é a última abaixo dela que foi
+  // apresentada e aceita — ou que dispensou aceite. As duas são lidas da lista
+  // já carregada, que vem em ordem decrescente de número: o primeiro achado é o
+  // maior número que satisfaz a condição.
+  const pendente = atual && contrato.aguardaAceite && atual.tipo !== 'ORIGINAL' ? atual : null;
+  const vigente = pendente
+    ? versoes.find(
+        (versao) =>
+          versao.numero < pendente.numero &&
+          versao.enviada_em !== null &&
+          (versao.exige_aceite === 0 || aceites.has(versao.id)),
+      ) ?? null
+    : null;
+
   return {
     contrato,
-    condicoes: atual
+    condicoes: atual ? condicoesDaVersao(atual) : null,
+    aditivoPendente: pendente
       ? {
-          prazoMeses: atual.prazo_meses,
-          fidelidadeMeses: atual.fidelidade_meses,
-          pagamentoPeriodicidade: atual.pagamento_periodicidade,
-          pagamentoDiaVencimento: atual.pagamento_dia_vencimento,
-          pagamentoCondicoes: atual.pagamento_condicoes,
-          reajusteIndice: atual.reajuste_indice,
-          reajustePeriodicidadeMeses: atual.reajuste_periodicidade_meses,
-          reajusteObservacao: atual.reajuste_observacao,
-          escopo: atual.escopo,
-          observacoes: atual.observacoes,
+          id: pendente.id,
+          numero: pendente.numero,
+          tipo: tipoVersao(pendente.tipo),
+          tipoRotulo: ROTULO_TIPO_VERSAO_CONTRATO[tipoVersao(pendente.tipo)],
+          alteracaoResumo: pendente.alteracao_resumo,
+          enviadaEm: pendente.enviada_em ? dataHoraBR(pendente.enviada_em) : null,
+          documentoDisponivel: pendente.documento_sha256 !== null,
+          condicoes: condicoesDaVersao(pendente),
         }
       : null,
+    condicoesVigentes: vigente ? condicoesDaVersao(vigente) : null,
+    versaoVigenteNumero: vigente?.numero ?? null,
     versaoAtualId: atual?.id ?? null,
     versoes: versoes.map((versao) => {
       const tipo = tipoVersao(versao.tipo);

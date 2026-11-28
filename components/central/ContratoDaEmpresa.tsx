@@ -165,6 +165,8 @@ export function ContratoDaEmpresa({
   };
 
   const aguardaAceite = contrato.aguardaAceite;
+  /** O aditivo apresentado que espera aceite. Muda o que a tela afirma. */
+  const aditivo = ficha.aditivoPendente;
   /** Há caixa de confirmação nesta tela? Decide o aceite e o aviso ao pé. */
   const mostraFormulario = !ficha.aceite && aguardaAceite && ficha.podeAceitar;
   const campoConfirmacao = estado.campos?.[CAMPO_ACEITE_CONTRATO.confirmacao] ?? null;
@@ -212,6 +214,25 @@ export function ContratoDaEmpresa({
         </Aviso>
       ) : null}
 
+      {aditivo && !estado.aceito ? (
+        <Aviso
+          tom="alerta"
+          titulo={`${aditivo.tipoRotulo} apresentado, aguardando o aceite da sua empresa`}
+        >
+          <p>
+            A versão {aditivo.numero} do contrato foi apresentada
+            {aditivo.enviadaEm ? ` em ${aditivo.enviadaEm}` : ''} e espera o aceite do
+            representante legal. O contrato continua em vigor pelas condições da versão{' '}
+            {ficha.versaoVigenteNumero ?? 'anterior'}: as novas só passam a valer com o aceite.
+          </p>
+          {aditivo.alteracaoResumo ? (
+            <p className="mt-2 break-words">
+              <span className="font-semibold">O que muda:</span> {aditivo.alteracaoResumo}
+            </p>
+          ) : null}
+        </Aviso>
+      ) : null}
+
       <Secao
         titulo="O instrumento"
         apoio="O documento abaixo é a cópia guardada do contrato apresentado à sua empresa — o texto integral, com os itens e os valores acordados."
@@ -254,8 +275,15 @@ export function ContratoDaEmpresa({
 
       {condicoes ? (
         <Secao
-          titulo="Condições desta versão"
-          apoio="Resumo do que o instrumento define. Os itens e os valores estão no documento."
+          // Com aditivo pendente, estas condições são as **propostas**: dizer
+          // "condições desta versão" sem mais nada deixaria a empresa ler como
+          // vigente o que ela ainda não aceitou (tarefa 4.11).
+          titulo={aditivo ? `Condições propostas no ${aditivo.tipoRotulo.toLowerCase()}` : 'Condições desta versão'}
+          apoio={
+            aditivo
+              ? 'Elas passam a valer quando a sua empresa aceitar. Até o aceite, o que vale é o quadro seguinte.'
+              : 'Resumo do que o instrumento define. Os itens e os valores estão no documento.'
+          }
         >
           <dl className="divide-y divide-line">
             <Linha rotulo="Prazo" valor={meses(condicoes.prazoMeses)} />
@@ -295,6 +323,43 @@ export function ContratoDaEmpresa({
             } />
             <Linha rotulo="Escopo" valor={condicoes.escopo} />
             <Linha rotulo="Observações" valor={condicoes.observacoes} />
+          </dl>
+        </Secao>
+      ) : null}
+
+      {aditivo && ficha.condicoesVigentes ? (
+        <Secao
+          titulo={`Condições em vigor (versão ${ficha.versaoVigenteNumero})`}
+          apoio="É o que vale hoje, e continua valendo enquanto a versão nova não for aceita."
+        >
+          <dl className="divide-y divide-line">
+            <Linha rotulo="Prazo" valor={meses(ficha.condicoesVigentes.prazoMeses)} />
+            <Linha rotulo="Fidelidade" valor={meses(ficha.condicoesVigentes.fidelidadeMeses)} />
+            <Linha
+              rotulo="Periodicidade do pagamento"
+              valor={rotuloPeriodicidade(ficha.condicoesVigentes.pagamentoPeriodicidade)}
+            />
+            <Linha
+              rotulo="Dia de vencimento"
+              valor={
+                ficha.condicoesVigentes.pagamentoDiaVencimento === null
+                  ? null
+                  : `Dia ${ficha.condicoesVigentes.pagamentoDiaVencimento}`
+              }
+            />
+            <Linha
+              rotulo="Condições de pagamento"
+              valor={ficha.condicoesVigentes.pagamentoCondicoes}
+            />
+            <Linha
+              rotulo="Reajuste"
+              valor={
+                ficha.condicoesVigentes.reajusteIndice === 'NENHUM'
+                  ? 'Sem reajuste previsto'
+                  : rotuloReajuste(ficha.condicoesVigentes.reajusteIndice)
+              }
+            />
+            <Linha rotulo="Escopo" valor={ficha.condicoesVigentes.escopo} />
           </dl>
         </Secao>
       ) : null}

@@ -1,6 +1,7 @@
 'use server';
 
 import {
+  processarAberturaDeAditivo,
   processarAceiteDoContrato,
   processarEnvioDoContrato,
   type EstadoContrato,
@@ -37,4 +38,12 @@ export async function registrarAceiteDoContrato(
   dados: FormData,
 ): Promise<EstadoContrato> {
   return processarAceiteDoContrato(dados);
+}
+
+/** Abre a versão seguinte do contrato em vigor: aditivo ou renovação. */
+export async function abrirVersaoNovaDoContrato(
+  _anterior: EstadoContrato,
+  dados: FormData,
+): Promise<EstadoContrato> {
+  return processarAberturaDeAditivo(dados);
 }

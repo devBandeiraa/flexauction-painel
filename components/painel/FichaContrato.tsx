@@ -560,3 +560,58 @@ export function SomenteLeituraContrato({ papel }: { papel: string }) {
     </section>
   );
 }
+
+/**
+ * O histórico de versões: original, aditivos e renovações (tarefa 4.11, seção
+ * 5.4: "mantendo histórico").
+ *
+ * Uma versão por linha, da atual para a original, e cada linha responde quatro
+ * perguntas: que versão é, o que ela mudou, se foi apresentada e se foi aceita.
+ * Com uma versão só — o caso de todo contrato recém-nascido — o painel não
+ * aparece: linha do tempo de um ponto não é linha do tempo, e o que ela diria
+ * já está nos painéis ao lado.
+ */
+export function HistoricoDeVersoes({ visao }: { visao: VisaoContrato }) {
+  if (visao.versoes.length < 2) return null;
+
+  return (
+    <Painel titulo="Versões do contrato">
+      <ol className="divide-y divide-line">
+        {visao.versoes.map((versao) => (
+          <li key={versao.id} className="min-w-0 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-ink">Versão {versao.numero}</span>
+              <Etiqueta tom={versao.tipo === 'ORIGINAL' ? 'neutro' : 'informacao'}>
+                {eTipoVersaoContrato(versao.tipo)
+                  ? ROTULO_TIPO_VERSAO_CONTRATO[versao.tipo]
+                  : versao.tipo}
+              </Etiqueta>
+              {versao.atual ? <Etiqueta tom="sucesso">Atual</Etiqueta> : null}
+            </div>
+            {versao.alteracaoResumo ? (
+              <p className="mt-1 break-words text-[0.8125rem] leading-relaxed text-ink-soft">
+                {versao.alteracaoResumo}
+              </p>
+            ) : null}
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              {versao.enviadaEm
+                ? `Apresentada em ${dataHoraBR(versao.enviadaEm)}${
+                    versao.enviadaPorNome ? ` por ${versao.enviadaPorNome}` : ''
+                  }.`
+                : 'Em redação: a empresa não a vê ainda.'}{' '}
+              {versao.aceitoEm
+                ? `Aceita em ${dataHoraBR(versao.aceitoEm)}${
+                    versao.aceitoPorNome ? ` por ${versao.aceitoPorNome}` : ''
+                  }.`
+                : versao.exigeAceite
+                  ? versao.enviadaEm
+                    ? 'Aguardando o aceite da empresa.'
+                    : 'Exigirá aceite da empresa.'
+                  : 'Sem exigência de aceite.'}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </Painel>
+  );
+}

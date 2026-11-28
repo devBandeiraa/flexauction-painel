@@ -21,7 +21,7 @@
 import type { Banco } from '../db/driver.ts';
 import type { Contexto } from '../tenant/contexto.ts';
 import { escopoDeDados } from '../tenant/contexto.ts';
-import { exigirEscopo, exigirTodas } from '../auth/rbac.ts';
+import { exigirEscopo, exigirTodas, pode } from '../auth/rbac.ts';
 import { repositorio } from '../db/repositorio.ts';
 import {
   itensDaVersao,
@@ -36,6 +36,13 @@ import {
   versaoAtualDoContrato,
   type ContratoBruto,
 } from './formalizacao.ts';
+import {
+  aceitePendenteDoContrato,
+  propostasParaAditivo,
+  VERSOES_MAXIMAS_POR_CONTRATO,
+  type AceitePendente,
+  type PropostaParaAditivo,
+} from './aditivo.ts';
 import type { VersaoContratoBruta } from './documento-contrato.ts';
 import { eStatusContrato, type StatusContrato } from '../dominio/contrato.ts';
 
@@ -141,6 +148,35 @@ export type VisaoContrato = {
   autor: { id: string; nome: string } | null;
   aceite: AceiteDaVersao | null;
   pendencias: PendenciaDoContrato[];
+  /**
+   * O histórico de versões, da atual para a original (tarefa 4.11, seção 5.4:
+   * "mantendo histórico"). Corta em `VERSOES_MAXIMAS_POR_CONTRATO`, que é
+   * também o teto do que o contrato pode ter.
+   */
+  versoes: VersaoNoHistorico[];
+  /**
+   * A versão atual foi apresentada e espera aceite obrigatório. Com isto
+   * verdadeiro, a etapa contratual está bloqueada: não se abre outra versão, e o
+   * contrato não conta como formalizado (seção 5.4, último item).
+   */
+  aceitePendente: AceitePendente | null;
+  /** Propostas aceitas que podem originar um aditivo. Vazio sem `contrato.editar`. */
+  propostasParaAditivo: PropostaParaAditivo[];
+};
+
+/** Uma versão na linha do tempo da tela do Painel. */
+export type VersaoNoHistorico = {
+  id: string;
+  numero: number;
+  atual: boolean;
+  tipo: string;
+  alteracaoResumo: string | null;
+  exigeAceite: boolean;
+  congeladaEm: string | null;
+  enviadaEm: string | null;
+  enviadaPorNome: string | null;
+  aceitoEm: string | null;
+  aceitoPorNome: string | null;
 };
 
 /**
@@ -217,7 +253,66 @@ export function visaoDoContrato(db: Banco, ctx: Contexto, contratoId: string): V
     autor: pessoa(db, contrato.criado_por_user_id),
     aceite: versao ? aceiteDaVersao(db, orgId, versao.id) : null,
     pendencias,
+    versoes: historicoDeVersoes(db, orgId, alvo.id),
+    aceitePendente: aceitePendenteDoContrato(db, ctx, alvo.id, orgId),
+    // A lista de origens só é lida por quem pode abrir aditivo: para quem lê a
+    // tela em modo leitura ela seria uma lista de propostas que a pessoa não vai
+    // usar, e a consulta não precisa acontecer.
+    propostasParaAditivo: pode(ctx, 'contrato.editar')
+      ? propostasParaAditivo(db, ctx, orgId)
+      : [],
   };
+}
+
+/**
+ * As versões do contrato, da atual para a original, com o aceite de cada uma
+ * (tarefa 4.11, seção 5.4: "mantendo histórico").
+ *
+ * A organização entra no `WHERE` das três tabelas, como em toda leitura desta
+ * superfície: repetir o filtro no `JOIN` é o que torna a consulta verdadeira por
+ * si, sem depender das chaves compostas do esquema.
+ */
+function historicoDeVersoes(db: Banco, orgId: string, contratoId: string): VersaoNoHistorico[] {
+  type Linha = {
+    id: string;
+    numero: number;
+    atual: number;
+    tipo: string;
+    alteracao_resumo: string | null;
+    exige_aceite: number;
+    congelada_em: string | null;
+    enviada_em: string | null;
+    enviada_por_nome: string | null;
+    aceito_em: string | null;
+    aceito_por_nome: string | null;
+  };
+  const linhas = db.query<Linha>(
+    `SELECT v.id, v.numero, v.atual, v.tipo, v.alteracao_resumo, v.exige_aceite,
+            v.congelada_em, v.enviada_em, v.enviada_por_nome,
+            (SELECT MIN(a.aceito_em) FROM aceites a
+              WHERE a.versao_id = v.id AND a.organization_id = ?) AS aceito_em,
+            (SELECT a.usuario_nome FROM aceites a
+              WHERE a.versao_id = v.id AND a.organization_id = ?
+              ORDER BY a.aceito_em ASC, a.id ASC LIMIT 1) AS aceito_por_nome
+       FROM contrato_versoes v
+      WHERE v.contrato_id = ? AND v.organization_id = ?
+      ORDER BY v.numero DESC
+      LIMIT ?`,
+    [orgId, orgId, contratoId, orgId, VERSOES_MAXIMAS_POR_CONTRATO],
+  );
+  return linhas.map((linha) => ({
+    id: linha.id,
+    numero: linha.numero,
+    atual: linha.atual === 1,
+    tipo: linha.tipo,
+    alteracaoResumo: linha.alteracao_resumo,
+    exigeAceite: linha.exige_aceite === 1,
+    congeladaEm: linha.congelada_em,
+    enviadaEm: linha.enviada_em,
+    enviadaPorNome: linha.enviada_por_nome,
+    aceitoEm: linha.aceito_em,
+    aceitoPorNome: linha.aceito_por_nome,
+  }));
 }
 
 function pessoa(db: Banco, userId: string | null): { id: string; nome: string } | null {

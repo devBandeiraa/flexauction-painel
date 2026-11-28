@@ -41,12 +41,22 @@ const MENSAGEM_SEM_LEITURA =
 const MENSAGEM_SEM_PODER =
   'O seu perfil não inclui aceitar contrato: esse poder é do representante legal da empresa. Quem administra a conta pode indicar quem assina.';
 
-/** O que a pessoa precisa saber depois de aceitar, inclusive o que não mudou. */
+/** O que a pessoa precisa saber depois de aceitar o instrumento original. */
 const OBSERVACAO_ACEITE =
   'Guardamos quem aceitou, a data e a hora, o seu IP e a impressão digital do documento aceito, ' +
   'e o contrato está ativo. O comprovante do aceite já pode ser baixado nesta tela. ' +
   'Contrato ativo não libera por si o sistema de leilões: isso depende da implantação liberada ' +
   'e da sua permissão individual.';
+
+/**
+ * E depois de aceitar um aditivo (tarefa 4.11): o contrato já vigorava, então
+ * dizer "o contrato está ativo" como novidade seria anunciar o que não mudou. O
+ * que mudou é que as condições da versão nova passam a valer.
+ */
+const OBSERVACAO_ACEITE_ADITIVO =
+  'Guardamos quem aceitou, a data e a hora, o seu IP e a impressão digital do documento aceito. ' +
+  'O contrato seguia em vigor e segue: o que muda é que as condições desta versão passam a ' +
+  'valer a partir de agora. O comprovante do aceite já pode ser baixado nesta tela.';
 
 function texto(dados: FormData, nome: string): string {
   const valor = dados.get(nome);
@@ -147,5 +157,9 @@ export async function processarAceiteNaCentral(
     return { erro: mensagem, tentativa };
   }
 
-  return { aceito: true, tentativa, observacao: OBSERVACAO_ACEITE };
+  return {
+    aceito: true,
+    tentativa,
+    observacao: resultado.ativou ? OBSERVACAO_ACEITE : OBSERVACAO_ACEITE_ADITIVO,
+  };
 }

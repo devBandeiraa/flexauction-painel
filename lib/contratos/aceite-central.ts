@@ -43,7 +43,8 @@ import { dataDoDia } from '../dominio/formato.ts';
 import { novoId } from '../dominio/id.ts';
 import { instanteDoAto } from '../propostas/ciclo.ts';
 import { orgIdObrigatorio, type Contexto } from '../tenant/contexto.ts';
-import { ACAO_FORMALIZACAO, fimDaVigencia, type ContratoBruto } from './formalizacao.ts';
+import { ACAO_FORMALIZACAO, type ContratoBruto } from './formalizacao.ts';
+import { efeitoDoAceiteNoContrato } from './vigencia.ts';
 
 /** Verbo próprio da trilha: o aceite da Central é ato da empresa, não da Flex. */
 export const ACAO_ACEITE_CENTRAL = 'contrato.aceite.confirmado';
@@ -76,7 +77,15 @@ export type MotivoFalhaAceiteCentral =
   | 'origem_invalida';
 
 export type ResultadoAceiteCentral =
-  | { ok: true; contratoId: string; versaoId: string; aceiteId: string; status: StatusContrato }
+  | {
+      ok: true;
+      contratoId: string;
+      versaoId: string;
+      aceiteId: string;
+      status: StatusContrato;
+      /** O ato levou o contrato a vigorar? Falso no aceite de aditivo (4.11). */
+      ativou: boolean;
+    }
   | { ok: false; motivo: MotivoFalhaAceiteCentral; campo?: string };
 
 export type EntradaAceiteCentral = {
@@ -108,6 +117,7 @@ function exigirUmaLinha(alteradas: number, tabela: string, id: string): void {
 type VersaoParaAceite = {
   id: string;
   numero: number;
+  tipo: string;
   exige_aceite: number;
   enviada_em: string | null;
   documento_sha256: string | null;
@@ -180,7 +190,12 @@ export function registrarAceitePelaCentral(
     if (!contrato || contrato.status === 'RASCUNHO') {
       return { ok: false, motivo: 'contrato_inexistente' };
     }
-    if (contrato.status !== 'AGUARDANDO_ACEITE') {
+    // Instrumento aguardando aceite, **ou** contrato vigente com aditivo
+    // apresentado esperando o aceite novo (tarefa 4.11): o que separa o segundo
+    // caso do contrato ativo sem nada pendente são as três conferências da
+    // versão, logo abaixo. `ENVIADO` dispensou aceite por construção, e
+    // `EXPIRADO` e `RESCINDIDO` não voltam a vigorar.
+    if (contrato.status !== 'AGUARDANDO_ACEITE' && contrato.status !== 'ATIVO') {
       return {
         ok: false,
         motivo: contrato.status === 'ENVIADO' ? 'aceite_dispensado' : 'contrato_nao_aguarda_aceite',
@@ -188,7 +203,7 @@ export function registrarAceitePelaCentral(
     }
 
     const versao = db.one<VersaoParaAceite>(
-      `SELECT id, numero, exige_aceite, enviada_em, documento_sha256, prazo_meses
+      `SELECT id, numero, tipo, exige_aceite, enviada_em, documento_sha256, prazo_meses
          FROM contrato_versoes
         WHERE contrato_id = ? AND organization_id = ? AND atual = 1`,
       [contrato.id, organizacao],
@@ -234,8 +249,13 @@ export function registrarAceitePelaCentral(
 
     const agora = instanteDoAto(contrato.status_em, relogio);
     const iso = agora.toISOString();
-    const inicio = dataDoDia(agora);
-    const fim = fimDaVigencia(inicio, versao.prazo_meses);
+    // O que este aceite faz com o contrato: ativar o instrumento original, ou —
+    // no aditivo de contrato vigente — nada além de prorrogar a vigência quando
+    // a versão é renovação (tarefa 4.11). A Central nunca manda data: a
+    // vigência do original começa hoje.
+    const efeito = efeitoDoAceiteNoContrato(contrato, versao, { agora, iso });
+    const inicio = efeito.vigenciaInicioEm;
+    const fim = efeito.vigenciaFimEm;
 
     const auditoriaId = registrarEvento(
       db,
@@ -293,42 +313,50 @@ export function registrarAceitePelaCentral(
     );
 
     exigirUmaLinha(
-      repo.atualizar(
-        'contratos',
-        contrato.id,
-        {
-          status: 'ATIVO',
-          status_em: iso,
-          vigencia_inicio_em: inicio,
-          vigencia_fim_em: fim,
-          atualizado_em: iso,
-        },
-        organizacao,
-      ),
+      repo.atualizar('contratos', contrato.id, efeito.campos, organizacao),
       'contratos',
       contrato.id,
     );
 
-    registrarAlteracao(
-      db,
-      {
-        ator: contexto.ator,
-        origem: contexto.origem,
-        organizationId: organizacao,
-        acao: ACAO_FORMALIZACAO.ativado,
-        entidade: 'contratos',
-        entidadeId: contrato.id,
-        antes: {
-          status: contrato.status,
-          vigencia_inicio_em: contrato.vigencia_inicio_em,
-          vigencia_fim_em: contrato.vigencia_fim_em,
+    // A alteração registra **o que mudou**: no original, estado e vigência; no
+    // aditivo, só a vigência, e só quando a renovação a prorrogou. Par
+    // `ATIVO → ATIVO` seria a trilha afirmando uma transição que não houve.
+    // `atualizado_em` e `status_em` ficam fora do par de valores: o
+    // primeiro é carimbo de linha, o segundo é a hora da transição — e a hora do
+    // ato já é a da própria linha de trilha. O que a seção 8 cobra é o valor que
+    // mudou, e repetir o relógio em três lugares é ruído.
+    const IGNORADOS = new Set(['atualizado_em', 'status_em']);
+    const camposMudados = Object.keys(efeito.campos).filter((campo) => !IGNORADOS.has(campo));
+    if (camposMudados.length > 0) {
+      registrarAlteracao(
+        db,
+        {
+          ator: contexto.ator,
+          origem: contexto.origem,
+          organizationId: organizacao,
+          acao: ACAO_FORMALIZACAO.ativado,
+          entidade: 'contratos',
+          entidadeId: contrato.id,
+          antes: Object.fromEntries(
+            camposMudados.map((campo) => [
+              campo,
+              (contrato as unknown as Record<string, string | null>)[campo] ?? null,
+            ]),
+          ),
+          depois: Object.fromEntries(camposMudados.map((campo) => [campo, efeito.campos[campo]])),
+          campos: camposMudados,
         },
-        depois: { status: 'ATIVO', vigencia_inicio_em: inicio, vigencia_fim_em: fim },
-        campos: ['status', 'vigencia_inicio_em', 'vigencia_fim_em'],
-      },
-      agora,
-    );
+        agora,
+      );
+    }
 
-    return { ok: true, contratoId: contrato.id, versaoId: versao.id, aceiteId, status: 'ATIVO' };
+    return {
+      ok: true,
+      contratoId: contrato.id,
+      versaoId: versao.id,
+      aceiteId,
+      status: efeito.ativou ? 'ATIVO' : (contrato.status as StatusContrato),
+      ativou: efeito.ativou,
+    };
   });
 }

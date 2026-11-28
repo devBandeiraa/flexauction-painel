@@ -380,7 +380,7 @@ describe('cadastro e o que exige ação', () => {
     c.db.close();
   });
 
-  test('contrato aguardando aceite avisa sem prometer tela que não existe', async () => {
+  test('contrato aguardando aceite avisa e leva até a tela de contratos', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c, 'org_a', 'led_a', 'NEGOCIACAO');
     const { codigo } = await comContratoAguardandoAceite(c);
@@ -390,8 +390,10 @@ describe('cadastro e o que exige ação', () => {
     const aviso = resumo.acoes.find((a) => a.chave === 'contrato-aceite');
     assert.ok(aviso, `nenhum aviso de contrato: ${JSON.stringify(resumo.acoes)}`);
     assert.match(aviso.titulo, new RegExp(codigo));
-    // A tela de contrato da Central é a tarefa 4.10: aqui não há link.
-    assert.equal(aviso.href, null);
+    // A tela de contratos da Central existe desde a tarefa 4.10, e o aviso leva
+    // até ela: era `null` enquanto não havia para onde levar.
+    assert.equal(aviso.href, '/central/contratos');
+    assert.equal(aviso.rotuloHref, 'Abrir os contratos');
     c.db.close();
   });
 

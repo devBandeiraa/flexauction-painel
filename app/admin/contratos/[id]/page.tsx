@@ -5,6 +5,7 @@ import {
   CabecalhoContrato,
   CondicoesHerdadas,
   EvidenciaDoAceite,
+  HistoricoDeVersoes,
   ItensDoContrato,
   PendenciasDoContrato,
   SomenteLeituraContrato,
@@ -18,7 +19,11 @@ import { pode } from '@/lib/auth/rbac';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { aceitantesPossiveis, visaoDoContrato } from '@/lib/contratos/visao-contrato';
 import { sairDoPainel } from '../../acoes';
-import { enviarContratoAEmpresa, registrarAceiteDoContrato } from '../acoes';
+import {
+  abrirVersaoNovaDoContrato,
+  enviarContratoAEmpresa,
+  registrarAceiteDoContrato,
+} from '../acoes';
 
 export const metadata: Metadata = {
   title: 'Contrato · Painel',
@@ -138,6 +143,7 @@ export default function ContratoPage({ params }: { params: { id: string } }) {
             {podeEditar ? null : <SomenteLeituraContrato papel={moldura.usuario.papel} />}
             <CondicoesHerdadas visao={visao} />
             <ItensDoContrato visao={visao} />
+            <HistoricoDeVersoes visao={visao} />
           </div>
 
           {/* Pegajosa no desktop, pelo mesmo motivo da coluna da proposta: a
@@ -158,7 +164,11 @@ export default function ContratoPage({ params }: { params: { id: string } }) {
               aceitantes={
                 podeEditar ? aceitantesPossiveis(db, ctx, visao.contrato.organization_id) : []
               }
-              acoes={{ enviar: enviarContratoAEmpresa, aceitar: registrarAceiteDoContrato }}
+              acoes={{
+                enviar: enviarContratoAEmpresa,
+                aceitar: registrarAceiteDoContrato,
+                abrirVersao: abrirVersaoNovaDoContrato,
+              }}
             />
             <VigenciaDoContrato visao={visao} />
             <EvidenciaDoAceite visao={visao} />

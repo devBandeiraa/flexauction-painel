@@ -46,7 +46,19 @@ import {
   LIMITE_DECLARACAO,
   type MotivoFalhaFormalizacao,
 } from './formalizacao.ts';
-import { CAMPO_ACEITE, CAMPO_CONTRATO, CAMPO_CONVERSAO, type EstadoContrato } from './estados-contrato.ts';
+import {
+  abrirVersaoDoContrato,
+  LIMITE_RESUMO_ALTERACAO,
+  VERSOES_MAXIMAS_POR_CONTRATO,
+  type MotivoFalhaAditivo,
+} from './aditivo.ts';
+import {
+  CAMPO_ACEITE,
+  CAMPO_ADITIVO,
+  CAMPO_CONTRATO,
+  CAMPO_CONVERSAO,
+  type EstadoContrato,
+} from './estados-contrato.ts';
 
 export type { EstadoContrato } from './estados-contrato.ts';
 
@@ -418,10 +430,112 @@ export async function processarAceiteDoContrato(
     salvo: true,
     tentativa,
     contratoId: resultado.contratoId,
+    // Duas frases, porque são dois fatos diferentes: o aceite do
+    // instrumento original ativa o contrato e calcula a vigência; o aceite do
+    // aditivo não muda o estado de um contrato que já vigora — dizer "o
+    // contrato está ativo com a vigência calculada do prazo" ali seria a tela
+    // afirmando uma mudança que não houve (tarefa 4.11).
+    observacao: resultado.ativou
+      ? 'O aceite ficou registrado com quem confirmou, quem transcreveu, a data e a impressão ' +
+        'digital do documento aceito, e o contrato está ativo com a vigência calculada do prazo. ' +
+        'Contrato ativo não libera o sistema de leilões: isso depende de implantação liberada e ' +
+        'permissão individual.'
+      : 'O aceite da versão nova ficou registrado com quem confirmou, quem transcreveu, a data e ' +
+        'a impressão digital do documento aceito. O contrato seguia em vigor e segue: o que mudou ' +
+        'é que as condições desta versão passam a valer.',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Abrir aditivo ou renovação (tarefa 4.11)
+// ---------------------------------------------------------------------------
+
+/** Frase que a tela mostra para cada recusa da abertura de versão nova. */
+export function mensagemRecusaAditivo(motivo: MotivoFalhaAditivo): string {
+  switch (motivo) {
+    case 'contrato_inexistente':
+      return MENSAGEM_CONTRATO_FORA_DE_ALCANCE;
+    case 'contrato_nao_vigente':
+      return 'Aditivo é de contrato em vigor. Este não está ativo — recarregue a página para ver em que estado ele está.';
+    case 'versao_aberta_existente':
+      return 'Este contrato já tem uma versão em redação: trabalhe nela, ou apresente-a, antes de abrir outra.';
+    case 'aceite_pendente':
+      return 'A versão apresentada ainda espera o aceite da empresa, e enquanto ele não vem a etapa contratual fica bloqueada: um aditivo por vez, senão ninguém sabe o que a empresa aceitou.';
+    case 'versoes_demais':
+      return `Este contrato chegou a ${VERSOES_MAXIMAS_POR_CONTRATO} versões. Contrato com tantos aditivos é outro contrato: converta uma proposta nova.`;
+    case 'tipo_invalido':
+      return 'Escolha se esta versão é um aditivo, que muda condição, ou uma renovação, que prorroga.';
+    case 'resumo_ausente':
+      return 'Diga o que esta versão muda em relação à anterior: sem isso, quem ler o contrato depois terá de comparar duas versões coluna por coluna.';
+    case 'resumo_longo':
+      return `O resumo da alteração passa de ${LIMITE_RESUMO_ALTERACAO} caracteres. O detalhe inteiro é o documento; aqui vai o resumo.`;
+    case 'proposta_inexistente':
+      return 'Esta proposta não está no alcance desta empresa. Recarregue a página e escolha de novo.';
+    case 'proposta_nao_aceita':
+      return 'O aditivo nasce de proposta aceita: mudar condição de contrato vigente é negociação, e negociação tem documento apresentado e resposta registrada.';
+    case 'versao_nao_aceita':
+      return 'A versão atual desta proposta não está congelada e aceita. Apresente a proposta e registre a resposta da empresa antes de abrir o aditivo.';
+    case 'proposta_ja_usada':
+      return 'Esta proposta já originou um instrumento: ela não pode valer duas vezes. Monte uma proposta nova para a alteração.';
+    default:
+      return 'Não foi possível abrir a versão nova. Recarregue a página e tente de novo.';
+  }
+}
+
+/** Nome do campo do formulário para cada campo recusado pela regra. */
+const CAMPOS_DO_ADITIVO: Record<string, string> = {
+  tipo: CAMPO_ADITIVO.tipo,
+  alteracaoResumo: CAMPO_ADITIVO.resumo,
+  propostaId: CAMPO_ADITIVO.proposta,
+};
+
+/**
+ * Abre a versão seguinte do contrato — aditivo ou renovação (seção 5.4:
+ * "permitir aditivos e novas versões, mantendo histórico e exigindo novo aceite
+ * quando aplicável").
+ *
+ * A versão nasce aberta: apresentar continua sendo o gesto seguinte, com o
+ * mesmo botão do instrumento original. A empresa não vê nada ainda, e é por
+ * isso que a observação da resposta diz o que falta — abrir não apresenta, e
+ * apresentar não é aceitar.
+ */
+export async function processarAberturaDeAditivo(
+  dados: FormData,
+  tentativa = Date.now(),
+): Promise<EstadoContrato> {
+  const aberta = abrirContrato(dados, tentativa);
+  if (!aberta.ok) return aberta.estado;
+
+  const resultado = abrirVersaoDoContrato(
+    aberta.db,
+    aberta.ctx,
+    {
+      organizacao: aberta.organizacao,
+      contratoId: aberta.contratoId,
+      tipo: texto(dados, CAMPO_ADITIVO.tipo),
+      propostaId: texto(dados, CAMPO_ADITIVO.proposta),
+      alteracaoResumo: texto(dados, CAMPO_ADITIVO.resumo),
+      // Caixa desmarcada chega ausente do formulário, e ausente é dispensa de
+      // aceite — a tela diz isso ao lado da caixa, e o padrão dela é marcada.
+      exigeAceite: dados.get(CAMPO_ADITIVO.exigeAceite) !== null,
+    },
+    aberta.contexto,
+  );
+
+  if (!resultado.ok) {
+    const mensagem = mensagemRecusaAditivo(resultado.motivo);
+    const campo = resultado.campo ? CAMPOS_DO_ADITIVO[resultado.campo] : undefined;
+    if (!campo) return { erro: mensagem, tentativa };
+    return { campos: { [campo]: mensagem }, tentativa };
+  }
+
+  return {
+    salvo: true,
+    tentativa,
+    contratoId: resultado.contratoId,
     observacao:
-      'O aceite ficou registrado com quem confirmou, quem transcreveu, a data e a impressão ' +
-      'digital do documento aceito, e o contrato está ativo com a vigência calculada do prazo. ' +
-      'Contrato ativo não libera o sistema de leilões: isso depende de implantação liberada e ' +
-      'permissão individual.',
+      `Versão ${resultado.numero} aberta, com as condições herdadas da proposta aceita. ` +
+      'A empresa ainda não a vê: ela passa a ser o instrumento apresentado quando você clicar ' +
+      'em “Apresentar à empresa”. Até o aceite da versão nova, o que vale é a versão anterior.',
   };
 }

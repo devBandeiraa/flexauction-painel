@@ -9,14 +9,17 @@ import { Aviso } from '@/components/ui/Aviso';
 import { Campo } from '@/components/ui/Campo';
 import { AreaTexto } from '@/components/ui/AreaTexto';
 import { Selecao } from '@/components/ui/Selecao';
+import { Caixa } from '@/components/ui/Caixa';
 import { dataHoraBR } from '@/lib/dominio/formato';
 import {
   LIMITE_DECLARACAO_ACEITE,
   ROTULO_STATUS_CONTRATO,
   eStatusContrato,
 } from '@/lib/dominio/contrato';
+import { LIMITE_RESUMO_ALTERACAO } from '@/lib/contratos/aditivo';
 import {
   CAMPO_ACEITE,
+  CAMPO_ADITIVO,
   CAMPO_CONTRATO,
   CAMPO_CONVERSAO,
   ESTADO_CONTRATO_INICIAL,
@@ -36,8 +39,14 @@ export type AcaoContrato = (
  * ---------------------------------------------------------------------------
  * Um painel por estado, e só as ações que o estado permite
  * ---------------------------------------------------------------------------
- * Em rascunho há um caminho (apresentar); aguardando aceite há um (registrar o
- * aceite); ativo, expirado ou rescindido não há nenhum, e o painel diz por quê.
+ * Versão em redação há um caminho (apresentar); versão apresentada esperando
+ * aceite há um (registrar o aceite recebido fora da tela); contrato ativo sem
+ * nada pendente há um (abrir aditivo ou renovação, tarefa 4.11); expirado e
+ * rescindido não há nenhum, e o painel diz por quê.
+ *
+ * Os dois primeiros ramos leem a **versão**, não o status do contrato: um
+ * contrato ativo pode estar com um aditivo em redação ou com um aditivo
+ * apresentado à espera do aceite, e nos dois casos o contrato segue vigorando.
  * Botão desabilitado é convite seguido de recusa — a exceção é "Apresentar" com
  * pendência, que fica visível e inerte porque o que falta está listado no painel
  * logo acima e a pessoa precisa ligar uma coisa à outra. Mesma regra do ciclo da
@@ -73,10 +82,16 @@ export function CicloContrato({
   /** `contrato.editar` **e** as leituras de proposta e preço. */
   podeEditar: boolean;
   aceitantes: readonly { id: string; nome: string; email: string }[];
-  acoes: { enviar: AcaoContrato; aceitar: AcaoContrato };
+  acoes: { enviar: AcaoContrato; aceitar: AcaoContrato; abrirVersao: AcaoContrato };
 }) {
   const { contrato, versao } = visao;
-  const apresentado = Boolean(versao?.enviada_em);
+  // Os ramos leem a **versão**, não só o status do contrato: desde a tarefa
+  // 4.11 um contrato ativo pode ter versão em redação (aditivo aberto) ou
+  // versão apresentada esperando aceite novo, e nos dois casos há um ato a
+  // oferecer. Status sozinho oferecia "não há nada a fazer" com um aditivo
+  // pendente na tela.
+  const versaoEmRedacao = Boolean(versao && !versao.congelada_em);
+  const esperaAceite = visao.aceitePendente !== null;
 
   return (
     <Painel titulo="Formalização">
@@ -89,22 +104,22 @@ export function CicloContrato({
             registrar o aceite da empresa, peça a um administrador master a permissão de editar
             contratos.
           </p>
-        ) : contrato.status === 'RASCUNHO' ? (
+        ) : versaoEmRedacao ? (
           <Envio visao={visao} tokenCsrf={tokenCsrf} acao={acoes.enviar} />
-        ) : contrato.status === 'AGUARDANDO_ACEITE' ? (
+        ) : esperaAceite ? (
           <Aceite
             visao={visao}
             tokenCsrf={tokenCsrf}
             acao={acoes.aceitar}
             aceitantes={aceitantes}
           />
+        ) : contrato.status === 'ATIVO' ? (
+          <NovaVersao visao={visao} tokenCsrf={tokenCsrf} acao={acoes.abrirVersao} />
         ) : (
           <p className="text-[0.8125rem] leading-relaxed text-muted">
             {contrato.status === 'ENVIADO'
-              ? 'Esta versão foi apresentada sem exigência de aceite, então não há aceite a registrar. Aditivo e nova versão do contrato são passo próprio, da fase seguinte.'
-              : contrato.status === 'ATIVO'
-                ? 'O contrato está ativo, com a evidência do aceite registrada ao lado. Alterar condição a partir daqui é aditivo, com aceite novo — e o acesso ao sistema de leilões depende de implantação liberada e permissão individual.'
-                : 'Este contrato chegou ao fim do seu ciclo. O que ele diz, e a evidência do aceite, ficam como registro.'}
+              ? 'Esta versão foi apresentada sem exigência de aceite, então não há aceite a registrar.'
+              : 'Este contrato chegou ao fim do seu ciclo. O que ele diz, e a evidência do aceite, ficam como registro.'}
           </p>
         )}
 
@@ -131,23 +146,36 @@ function InstrumentoApresentado({ visao }: { visao: VisaoContrato }) {
   if (!v.enviada_em) {
     linhas.push({
       icone: <CircleDot className="h-4 w-4 text-muted" aria-hidden="true" />,
-      texto: (
-        <>
-          Versão {v.numero} em redação. Nada foi apresentado à empresa e o contrato não vigora.
-        </>
-      ),
+      // "O contrato não vigora" só vale para o instrumento original: a versão
+      // em redação de um contrato ativo é um aditivo em negociação, e ali o
+      // contrato vigora — pelas condições da versão anterior (4.11).
+      texto:
+        visao.contrato.status === 'ATIVO' ? (
+          <>
+            Versão {v.numero} em redação. A empresa não a vê ainda, e o contrato segue em vigor
+            pelas condições da versão anterior.
+          </>
+        ) : (
+          <>
+            Versão {v.numero} em redação. Nada foi apresentado à empresa e o contrato não vigora.
+          </>
+        ),
     });
   } else {
     // **A espera só é afirmada enquanto ela existe.** Com o aceite registrado,
     // dizer "aguardando o aceite da empresa" ao lado da evidência do aceite é
     // a tela contando duas histórias — defeito visto na captura do contrato
     // ativo, antes de entregar.
-    const aindaEspera = visao.contrato.status === 'AGUARDANDO_ACEITE' && !visao.aceite;
+    //
+    // A fonte é `aceitePendente`, que lê a versão — e não o status do contrato:
+    // no aditivo o contrato segue `ATIVO` e quem espera é a versão (4.11).
+    const aindaEspera = visao.aceitePendente !== null;
     linhas.push({
       icone: <Send className="h-4 w-4 text-info" aria-hidden="true" />,
       texto: (
         <>
-          Apresentado por {v.enviada_por_nome ?? 'alguém da equipe'} em{' '}
+          {v.tipo === 'ORIGINAL' ? 'Instrumento apresentado' : 'Versão apresentada'} por{' '}
+          {v.enviada_por_nome ?? 'alguém da equipe'} em{' '}
           <span className="tabular-nums">{dataHoraBR(v.enviada_em)}</span>
           {aindaEspera
             ? ', aguardando o aceite da empresa'
@@ -540,6 +568,143 @@ function Aceite({
         Contrato ativo não libera o sistema de leilões.
       </p>
       <Resultado estado={estado} gravado="Aceite registrado e contrato ativo." />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Abrir aditivo ou renovação (tarefa 4.11)
+// ---------------------------------------------------------------------------
+
+/**
+ * A versão seguinte de um contrato em vigor (seção 5.4: "permitir aditivos e
+ * novas versões").
+ *
+ * Abre em dois passos, como o aceite: um botão, e o formulário no lugar. O que
+ * a tela pede é só o que **não** está na proposta aceita — que tipo de versão é,
+ * o que ela muda, e se a empresa precisa aceitar de novo. As condições vêm
+ * herdadas, e por isso não há campo de condição aqui (seção 6.4).
+ *
+ * **Sem proposta aceita disponível, não há formulário.** O painel diz o caminho
+ * — montar a proposta da alteração e registrar a resposta da empresa — em vez de
+ * oferecer um seletor vazio que o servidor recusaria.
+ */
+function NovaVersao({
+  visao,
+  tokenCsrf,
+  acao,
+}: {
+  visao: VisaoContrato;
+  tokenCsrf: string;
+  acao: AcaoContrato;
+}) {
+  const { estado, enviando, formulario, enviar } = useEnvioContrato(
+    acao,
+    tokenCsrf,
+    CAMPO_ADITIVO.contrato,
+    visao.contrato.id,
+  );
+  const [aberto, setAberto] = React.useState(false);
+  const origens = visao.propostasParaAditivo;
+
+  React.useEffect(() => {
+    if (!aberto) return;
+    formulario.current
+      ?.querySelector<HTMLSelectElement>(`[name="${CAMPO_ADITIVO.tipo}"]`)
+      ?.focus();
+  }, [aberto, formulario]);
+
+  if (origens.length === 0) {
+    return (
+      <p className="text-[0.8125rem] leading-relaxed text-muted">
+        O contrato está ativo, com a evidência do aceite ao lado. Para alterar condição ou
+        prorrogar, monte a proposta da alteração, apresente-a e registre a resposta da empresa: o
+        aditivo nasce de proposta aceita, e é assim que o preço continua morando num lugar só.
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <FormaDeAcao
+        aoEnviar={(dados) => {
+          void enviar(dados).then((resposta) => {
+            if (resposta.salvo) setAberto(false);
+          });
+        }}
+        enviando={enviando}
+        formulario={formulario}
+      >
+        {aberto ? (
+          <fieldset
+            className="animate-fade-up space-y-2.5"
+            disabled={enviando}
+            onKeyDown={(evento) => {
+              if (evento.key === 'Escape') setAberto(false);
+            }}
+          >
+            <legend className="sr-only">Versão nova do contrato</legend>
+            <Selecao
+              id="contrato-tipo-versao"
+              name={CAMPO_ADITIVO.tipo}
+              rotulo="O que esta versão é"
+              defaultValue=""
+              vazio="Escolha o tipo"
+              opcoes={[
+                { valor: 'ADITIVO', rotulo: 'Aditivo — muda condição ou escopo' },
+                { valor: 'RENOVACAO', rotulo: 'Renovação — prorroga o contrato' },
+              ]}
+              ajuda="A renovação prorroga a vigência pelo prazo da proposta, a partir do dia seguinte ao fim atual."
+              erro={estado.campos?.[CAMPO_ADITIVO.tipo] ?? null}
+            />
+            <Selecao
+              id="contrato-proposta-origem"
+              name={CAMPO_ADITIVO.proposta}
+              rotulo="Proposta aceita que negociou a alteração"
+              defaultValue=""
+              vazio="Escolha a proposta"
+              opcoes={origens.map((p) => ({
+                valor: p.id,
+                rotulo: `${p.codigo} · ${p.titulo} (versão ${p.versaoNumero})`,
+              }))}
+              ajuda="As condições da versão nova são herdadas dela, coluna por coluna. Nada é redigitado aqui."
+              erro={estado.campos?.[CAMPO_ADITIVO.proposta] ?? null}
+            />
+            <AreaTexto
+              id="contrato-alteracao-resumo"
+              name={CAMPO_ADITIVO.resumo}
+              rotulo="O que esta versão muda"
+              rows={3}
+              limite={LIMITE_RESUMO_ALTERACAO}
+              ajuda="Fica gravado na versão e aparece para a empresa. É o que responde “o que o aditivo 2 aditou?” sem comparar duas versões."
+              erro={estado.campos?.[CAMPO_ADITIVO.resumo] ?? null}
+            />
+            <Caixa id="contrato-exige-aceite" name={CAMPO_ADITIVO.exigeAceite} value="1" defaultChecked>
+              Exigir aceite novo da empresa. Desmarque só quando a versão não muda obrigação —
+              correção de redação, por exemplo.
+            </Caixa>
+            <div className="flex flex-wrap gap-2">
+              <Botao type="submit" carregando={enviando} rotuloCarregando="Abrindo a versão">
+                Abrir a versão
+              </Botao>
+              <Botao type="button" variante="fantasma" onClick={() => setAberto(false)}>
+                Cancelar
+              </Botao>
+            </div>
+          </fieldset>
+        ) : (
+          <Botao type="button" largura="cheia" onClick={() => setAberto(true)}>
+            Abrir aditivo ou renovação
+          </Botao>
+        )}
+      </FormaDeAcao>
+
+      <p className="text-xs leading-relaxed text-muted">
+        Abrir não apresenta: a versão nasce em redação, e a empresa só a vê quando você clicar em
+        “Apresentar à empresa”. Até o aceite da versão nova, o que vale é a anterior — e o contrato
+        segue em vigor o tempo todo.
+      </p>
+      <Resultado estado={estado} gravado="Versão aberta." />
     </div>
   );
 }

@@ -57,6 +57,7 @@ import {
   type VersaoBruta,
 } from '../propostas/montagem.ts';
 import { instanteDoAto } from '../propostas/ciclo.ts';
+import { efeitoDoAceiteNoContrato } from './vigencia.ts';
 import {
   chaveDaVersaoDeContrato,
   portaArmazenamento,
@@ -129,7 +130,15 @@ export type MotivoFalhaFormalizacao =
   | 'vigencia_futura';
 
 export type ResultadoFormalizacao =
-  | { ok: true; contratoId: string; versaoId: string; status: string; aceiteId?: string }
+  | {
+      ok: true;
+      contratoId: string;
+      versaoId: string;
+      status: string;
+      aceiteId?: string;
+      /** O ato levou o contrato a vigorar? Falso no aceite de aditivo (4.11). */
+      ativou?: boolean;
+    }
   | { ok: false; motivo: MotivoFalhaFormalizacao; campo?: string };
 
 /** O contexto do ato mais a porta de armazenamento, que só o envio usa. */
@@ -342,6 +351,25 @@ export type EntradaEnvioContrato = {
 };
 
 /**
+ * Que estados admitem apresentar a versão atual (tarefa 4.11).
+ *
+ * `RASCUNHO` é o instrumento original indo pela primeira vez. `ATIVO` é o
+ * aditivo: `abrirVersaoDoContrato` abriu a versão seguinte de um contrato que
+ * vigora, e apresentá-la não suspende o que vale hoje — o contrato segue
+ * `ATIVO`, e quem fica pendente é a versão. Os outros três estão fora: contrato
+ * `ENVIADO` dispensou aceite e sua versão já foi apresentada, e `EXPIRADO` e
+ * `RESCINDIDO` não voltam a vigorar (gatilho da 014).
+ *
+ * O motivo da recusa continua sendo `contrato_nao_rascunho`, com o nome que
+ * nasceu na 3.14b: ele é lido por `mensagemRecusaContrato`, e a frase que a
+ * tela mostra é "este contrato não está em rascunho" — verdadeira nos três
+ * casos que sobram.
+ */
+function eApresentavel(status: string): boolean {
+  return status === 'RASCUNHO' || status === 'ATIVO';
+}
+
+/**
  * Congela a versão atual, grava o documento imutável e apresenta o contrato.
  *
  * **Não manda e-mail.** O envio registrado aqui é o ato: a versão passa a ser o
@@ -380,7 +408,7 @@ export async function enviarContrato(
   // --- passo 1: a prévia, que só existe para gerar o documento --------------
   const contratoPrevio = contratoDaEquipe(db, ctx, entrada.contratoId, organizacao);
   if (!contratoPrevio) return { ok: false, motivo: 'contrato_inexistente' };
-  if (contratoPrevio.status !== 'RASCUNHO') return { ok: false, motivo: 'contrato_nao_rascunho' };
+  if (!eApresentavel(contratoPrevio.status)) return { ok: false, motivo: 'contrato_nao_rascunho' };
   const versaoPrevia = versaoAtualDoContrato(db, ctx, entrada.contratoId, organizacao);
   if (!versaoPrevia) return { ok: false, motivo: 'versao_inexistente' };
   if (versaoPrevia.congelada_em) return { ok: false, motivo: 'versao_congelada' };
@@ -428,7 +456,7 @@ export async function enviarContrato(
   return db.transacao((): ResultadoFormalizacao => {
     const contrato = contratoDaEquipe(db, ctx, entrada.contratoId, organizacao);
     if (!contrato) return { ok: false, motivo: 'contrato_inexistente' };
-    if (contrato.status !== 'RASCUNHO') return { ok: false, motivo: 'contrato_nao_rascunho' };
+    if (!eApresentavel(contrato.status)) return { ok: false, motivo: 'contrato_nao_rascunho' };
     const versao = versaoAtualDoContrato(db, ctx, entrada.contratoId, organizacao);
     if (!versao) return { ok: false, motivo: 'versao_inexistente' };
     if (versao.congelada_em) return { ok: false, motivo: 'versao_congelada' };
@@ -444,8 +472,19 @@ export async function enviarContrato(
     }
 
     const repo = repositorio(db, ctx);
-    // A versão exige aceite? Então o que se espera agora é o aceite.
-    const status = versao.exige_aceite === 1 ? 'AGUARDANDO_ACEITE' : 'ENVIADO';
+    // A versão exige aceite? Então o que se espera agora é o aceite. **Mas o
+    // contrato que já vigora não muda de estado** (tarefa 4.11): apresentar um
+    // aditivo não suspende o contrato vigente, e levá-lo de volta a
+    // `AGUARDANDO_ACEITE` pararia a cobrança da fase 5 por causa de uma
+    // alteração que a empresa ainda pode recusar. Quem passa a esperar aceite é
+    // a versão, e é ela que `aceitePendenteDoContrato` nomeia.
+    const status =
+      contrato.status === 'ATIVO'
+        ? 'ATIVO'
+        : versao.exige_aceite === 1
+          ? 'AGUARDANDO_ACEITE'
+          : 'ENVIADO';
+    const mudaStatus = status !== contrato.status;
 
     // A trilha vem **antes** das escritas, e é o único lugar em que a ordem se
     // inverte: `contrato_versoes.auditoria_id` existe para a versão apontar o
@@ -512,28 +551,34 @@ export async function enviarContrato(
       repo.atualizar(
         'contratos',
         contrato.id,
-        { status, status_em: iso, atualizado_em: iso },
+        mudaStatus ? { status, status_em: iso, atualizado_em: iso } : { atualizado_em: iso },
         organizacao,
       ),
       'contratos',
       contrato.id,
     );
 
-    registrarAlteracao(
-      db,
-      {
-        ator: contexto.ator,
-        origem: contexto.origem,
-        organizationId: organizacao,
-        acao: ACAO_FORMALIZACAO.enviado,
-        entidade: 'contratos',
-        entidadeId: contrato.id,
-        antes: { status: contrato.status },
-        depois: { status },
-        campos: ['status'],
-      },
-      agora,
-    );
+    // A alteração de estado só é registrada quando houve estado novo: no
+    // aditivo, um par `ATIVO → ATIVO` na trilha afirmaria uma transição que não
+    // aconteceu. O que aconteceu está no evento acima e na alteração da versão,
+    // logo abaixo.
+    if (mudaStatus) {
+      registrarAlteracao(
+        db,
+        {
+          ator: contexto.ator,
+          origem: contexto.origem,
+          organizationId: organizacao,
+          acao: ACAO_FORMALIZACAO.enviado,
+          entidade: 'contratos',
+          entidadeId: contrato.id,
+          antes: { status: contrato.status },
+          depois: { status },
+          campos: ['status'],
+        },
+        agora,
+      );
+    }
     registrarAlteracao(
       db,
       {
@@ -587,45 +632,12 @@ export async function enviarContrato(
 // ---------------------------------------------------------------------------
 
 /**
- * O fim da vigência, a partir do início e do prazo contratado.
- *
- * Calculado, e não digitado: o prazo já está na versão, herdado da proposta
- * aceita, e pedir a data de novo é a redigitação que a seção 6.4 proíbe. Prazo
- * ausente deixa `vigencia_fim_em` nulo — contrato sem prazo definido não
- * expira sozinho, e inventar um fim seria pior que não ter.
- *
- * Soma meses e volta um dia: 24 meses a partir de 2026-01-01 terminam em
- * 2027-12-31, e não em 2028-01-01, porque o último dia ainda é de vigência.
- * Dia que não existe no mês de destino é preso ao último dia dele (31 de
- * janeiro mais um mês é 28 de fevereiro), o que o `setUTCMonth` do JavaScript
- * não faz sozinho — ele transbordaria para março.
+ * O fim da vigência mora em `vigencia.ts` desde a tarefa 4.11, com o efeito do
+ * aceite no contrato, e é reexportado aqui porque era público por este módulo
+ * desde a 3.14b. O motivo da mudança está no cabeçalho de lá: `aditivo.ts`
+ * precisa das mesmas contas e já lê este arquivo.
  */
-export function fimDaVigencia(inicio: string, prazoMeses: number | null): string | null {
-  if (prazoMeses === null || !Number.isInteger(prazoMeses) || prazoMeses <= 0) return null;
-  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(inicio);
-  if (!partes) throw new Error(`Início de vigência não é data ISO: ${String(inicio)}`);
-  const ano = Number(partes[1]);
-  const mes = Number(partes[2]);
-  const dia = Number(partes[3]);
-
-  const mesesTotais = (ano * 12 + (mes - 1)) + prazoMeses;
-  const anoDestino = Math.floor(mesesTotais / 12);
-  const mesDestino = mesesTotais % 12;
-  // Dia 0 do mês seguinte é o último dia do mês de destino.
-  const ultimoDia = new Date(Date.UTC(anoDestino, mesDestino + 1, 0)).getUTCDate();
-  const destino = new Date(Date.UTC(anoDestino, mesDestino, Math.min(dia, ultimoDia)));
-  destino.setUTCDate(destino.getUTCDate() - 1);
-  // A data é montada das partes **UTC**, e não por `dataDoDia`: ali o instante
-  // é convertido para o fuso de Brasília, e meia-noite UTC em Brasília ainda é
-  // o dia anterior — o fim da vigência voltaria um dia. `dataDoDia` continua
-  // certa para "hoje", que nasce de um instante real; esta conta é calendário
-  // puro, sem instante nenhum.
-  return [
-    String(destino.getUTCFullYear()).padStart(4, '0'),
-    String(destino.getUTCMonth() + 1).padStart(2, '0'),
-    String(destino.getUTCDate()).padStart(2, '0'),
-  ].join('-');
-}
+export { fimDaVigencia } from './vigencia.ts';
 
 export type EntradaAceite = {
   organizacao: string | null;
@@ -738,14 +750,25 @@ export function registrarAceitePeloPainel(
   return db.transacao((): ResultadoFormalizacao => {
     const contrato = contratoDaEquipe(db, ctx, entrada.contratoId, organizacao);
     if (!contrato) return { ok: false, motivo: 'contrato_inexistente' };
-    // Só contrato apresentado e aguardando aceite. `ENVIADO` fica fora porque
-    // ele é, por construção, o instrumento que **dispensa** aceite (ver o
-    // cabeçalho); `ATIVO`, `EXPIRADO` e `RESCINDIDO` já passaram deste ponto.
-    if (contrato.status !== 'AGUARDANDO_ACEITE') {
+    // Contrato apresentado e aguardando aceite, **ou** contrato vigente com
+    // aditivo apresentado esperando o aceite novo (tarefa 4.11): as três
+    // conferências da versão, logo abaixo, é que separam o segundo caso do
+    // contrato ativo que não tem nada pendente. `ENVIADO` fica fora porque ele
+    // é, por construção, o instrumento que **dispensa** aceite (ver o
+    // cabeçalho); `EXPIRADO` e `RESCINDIDO` já passaram deste ponto e não
+    // voltam a vigorar.
+    if (contrato.status !== 'AGUARDANDO_ACEITE' && contrato.status !== 'ATIVO') {
       return {
         ok: false,
         motivo: contrato.status === 'ENVIADO' ? 'aceite_dispensado' : 'contrato_nao_aguarda_aceite',
       };
+    }
+    // Vigência retroativa é do aceite que **começa** a vigência. No aditivo o
+    // contrato já vigora desde uma data que está gravada, e aceitar o aditivo
+    // com outra data de início reescreveria o começo do contrato — ignorar o
+    // campo em silêncio seria pior: a equipe acharia que gravou o que digitou.
+    if (contrato.status === 'ATIVO' && inicioPedido !== null) {
+      return { ok: false, motivo: 'vigencia_invalida', campo: 'vigenciaInicioEm' };
     }
 
     const versao = versaoAtualDoContrato(db, ctx, entrada.contratoId, organizacao);
@@ -797,8 +820,11 @@ export function registrarAceitePeloPainel(
 
     const agora = instanteDoAto(contrato.status_em, relogio);
     const iso = agora.toISOString();
-    const inicio = inicioPedido ?? dataDoDia(agora);
-    const fim = fimDaVigencia(inicio, versao.prazo_meses);
+    // O que este aceite faz com o contrato: ativar o original, ou nada além de
+    // prorrogar a vigência quando o aditivo é renovação (tarefa 4.11).
+    const efeito = efeitoDoAceiteNoContrato(contrato, versao, { inicioPedido, agora, iso });
+    const inicio = efeito.vigenciaInicioEm;
+    const fim = efeito.vigenciaFimEm;
 
     const auditoriaId = registrarEvento(
       db,
@@ -853,48 +879,50 @@ export function registrarAceitePeloPainel(
     );
 
     exigirUmaLinha(
-      repo.atualizar(
-        'contratos',
-        contrato.id,
-        {
-          status: 'ATIVO',
-          status_em: iso,
-          vigencia_inicio_em: inicio,
-          vigencia_fim_em: fim,
-          atualizado_em: iso,
-        },
-        organizacao,
-      ),
+      repo.atualizar('contratos', contrato.id, efeito.campos, organizacao),
       'contratos',
       contrato.id,
     );
 
-    registrarAlteracao(
-      db,
-      {
-        ator: contexto.ator,
-        origem: contexto.origem,
-        organizationId: organizacao,
-        acao: ACAO_FORMALIZACAO.ativado,
-        entidade: 'contratos',
-        entidadeId: contrato.id,
-        antes: {
-          status: contrato.status,
-          vigencia_inicio_em: contrato.vigencia_inicio_em,
-          vigencia_fim_em: contrato.vigencia_fim_em,
+    // A alteração registra **o que mudou**: no original, estado e vigência; no
+    // aditivo, só a vigência, e só quando a renovação a prorrogou. Par
+    // `ATIVO → ATIVO` seria a trilha afirmando uma transição que não houve.
+    // `atualizado_em` e `status_em` ficam fora do par de valores: o
+    // primeiro é carimbo de linha, o segundo é a hora da transição — e a hora do
+    // ato já é a da própria linha de trilha. O que a seção 8 cobra é o valor que
+    // mudou, e repetir o relógio em três lugares é ruído.
+    const IGNORADOS = new Set(['atualizado_em', 'status_em']);
+    const camposMudados = Object.keys(efeito.campos).filter((campo) => !IGNORADOS.has(campo));
+    if (camposMudados.length > 0) {
+      registrarAlteracao(
+        db,
+        {
+          ator: contexto.ator,
+          origem: contexto.origem,
+          organizationId: organizacao,
+          acao: ACAO_FORMALIZACAO.ativado,
+          entidade: 'contratos',
+          entidadeId: contrato.id,
+          antes: Object.fromEntries(
+            camposMudados.map((campo) => [
+              campo,
+              (contrato as unknown as Record<string, string | null>)[campo] ?? null,
+            ]),
+          ),
+          depois: Object.fromEntries(camposMudados.map((campo) => [campo, efeito.campos[campo]])),
+          campos: camposMudados,
         },
-        depois: { status: 'ATIVO', vigencia_inicio_em: inicio, vigencia_fim_em: fim },
-        campos: ['status', 'vigencia_inicio_em', 'vigencia_fim_em'],
-      },
-      agora,
-    );
+        agora,
+      );
+    }
 
     return {
       ok: true,
       contratoId: contrato.id,
       versaoId: versao.id,
-      status: 'ATIVO',
+      status: efeito.ativou ? 'ATIVO' : contrato.status,
       aceiteId,
+      ativou: efeito.ativou,
     };
   });
 }
