@@ -79,14 +79,18 @@ export function MolduraCentral({
 
           {navegacao.length > 0 ? (
             <nav aria-label="Áreas da Central" className="hidden min-w-0 md:block">
-              <ul className="flex items-center gap-1">
+              {/* Rola na horizontal, como a faixa do celular logo abaixo, e os
+                  itens não encolhem. Com oito itens (o de "Segurança" entrou na
+                  tarefa 4.14) a lista rígida transbordava por cima do bloco da
+                  conta em 1440 px: dois textos sobrepostos, nenhum legível. */}
+              <ul className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {navegacao.map((item) => (
-                  <li key={item.href}>
+                  <li key={item.href} className="shrink-0">
                     <Link
                       href={item.href}
                       aria-current={item.atual ? 'page' : undefined}
                       className={cn(
-                        'inline-flex h-9 items-center rounded-md px-3 text-[0.8125rem] font-medium transition-colors duration-150',
+                        'inline-flex h-9 items-center whitespace-nowrap rounded-md px-3 text-[0.8125rem] font-medium transition-colors duration-150',
                         item.atual
                           ? 'bg-surface-sunken text-ink'
                           : 'text-muted hover:bg-surface-sunken hover:text-ink',
@@ -103,17 +107,19 @@ export function MolduraCentral({
           <div className="ml-auto flex min-w-0 items-center gap-3">
             {/* Razão social vai a 120 caracteres, e nome de usuário também: os
                 dois têm teto e truncagem, senão o cabeçalho empurra a página a
-                rolar na horizontal entre 768 e 900 px. O texto inteiro fica no
-                `title`. */}
+                rolar na horizontal entre 768 e 900 px. O teto baixou na tarefa
+                4.14, quando a navegação chegou a oito itens e passou a
+                disputar a mesma linha. O texto inteiro fica no `title`, e a
+                empresa aparece inteira na faixa do celular. */}
             <div className="hidden min-w-0 text-right leading-tight sm:block">
               <p
                 className="flex items-center justify-end gap-1.5 text-[0.8125rem] font-medium text-ink"
                 title={nomeDaEmpresa}
               >
                 <Building2 className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
-                <span className="max-w-[14rem] truncate">{nomeDaEmpresa}</span>
+                <span className="max-w-[9rem] truncate">{nomeDaEmpresa}</span>
               </p>
-              <p className="max-w-[16rem] truncate text-xs text-muted" title={usuario.nome}>
+              <p className="max-w-[11rem] truncate text-xs text-muted" title={usuario.nome}>
                 {usuario.nome} · {usuario.papel}
               </p>
             </div>

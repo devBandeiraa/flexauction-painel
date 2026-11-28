@@ -35,7 +35,9 @@ export default function AcessoPage() {
     <MolduraCentral
       empresa={identidade.empresa}
       usuario={{ nome: identidade.usuario.nome, papel: identidade.usuario.papel }}
-      navegacao={navegacaoDaCentral(ctx, ROTA_ACESSO_CENTRAL)}
+      navegacao={navegacaoDaCentral(ctx, ROTA_ACESSO_CENTRAL, {
+        temSegundoFator: identidade.temSegundoFator,
+      })}
       acaoSair={sairDaCentral}
       tokenCsrf={tokenCsrfDaPagina('CENTRAL', sessao.id)}
     >

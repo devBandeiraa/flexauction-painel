@@ -28,14 +28,16 @@ export default function CentralPage() {
   const { sessao, ctx } = exigirSessaoDaPagina('CENTRAL', '/central');
   const db = banco();
 
-  const { empresa, usuario } = identidadeDaCentral(db, ctx);
+  const { empresa, usuario, temSegundoFator } = identidadeDaCentral(db, ctx);
   const resumo = resumoDaCentral(db, ctx);
 
   return (
     <MolduraCentral
       empresa={empresa}
       usuario={{ nome: usuario.nome, papel: usuario.papel }}
-      navegacao={navegacaoDaCentral(ctx, '/central')}
+      navegacao={navegacaoDaCentral(ctx, '/central', {
+        temSegundoFator,
+      })}
       acaoSair={sairDaCentral}
       tokenCsrf={tokenCsrfDaPagina('CENTRAL', sessao.id)}
     >
