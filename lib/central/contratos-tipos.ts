@@ -10,6 +10,15 @@
 export const CAMPO_ACEITE_CONTRATO = {
   contrato: 'contratoId',
   /**
+   * A versão que a tela mostrou.
+   *
+   * Não é detalhe de implementação: entre o render e o clique a Flex pode
+   * retirar a versão e apresentar outra, e sem este campo o aceite gravava
+   * "a versão atual" — um documento que a pessoa não leu, sob a declaração de
+   * que leu (bloqueante do portão da fase 4).
+   */
+  versao: 'versaoId',
+  /**
    * A caixa de confirmação. O valor é fixo; o que importa é o campo estar
    * presente — caixa desmarcada não é enviada pelo navegador, e é assim que a
    * "ação afirmativa" da seção 5.4 chega ao servidor.

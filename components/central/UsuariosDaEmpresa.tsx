@@ -658,7 +658,15 @@ export function UsuariosDaEmpresa({
                 key={membro.vinculoId}
                 membro={membro}
                 podeGerenciar={dados.podeGerenciar}
-                ultimoAdministrador={soUmAdministrador && membro.perfil === 'CLIENTE_ADMIN'}
+                // `membro.ativo` faz parte da conta: `administradoresAtivos`
+                // não conta bloqueados, então, sobrando um admin ativo, o admin
+                // **bloqueado** virava "último administrador" e perdia os dois
+                // controles — inclusive o "Reativar acesso", que vive dentro do
+                // formulário de bloqueio. A trava é da tela e não protege nada
+                // aqui: reativar não tira administrador de ninguém.
+                ultimoAdministrador={
+                  soUmAdministrador && membro.perfil === 'CLIENTE_ADMIN' && membro.ativo
+                }
                 acaoPerfil={acaoPerfil}
                 acaoMembro={acaoMembro}
                 tokenCsrf={tokenCsrf}

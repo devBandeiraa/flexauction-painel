@@ -72,6 +72,8 @@ export function mensagemRecusaAceiteCentral(motivo: MotivoFalhaAceiteCentral): s
       return 'Este contrato não tem versão apresentada. Recarregue a página.';
     case 'versao_nao_enviada':
       return 'Esta versão ainda não foi apresentada à sua empresa, então não há o que aceitar.';
+    case 'versao_mudou':
+      return 'A versão deste contrato mudou enquanto esta página estava aberta, e o aceite vale para o que você leu. Recarregue a página e leia a versão atual antes de confirmar.';
     case 'contrato_nao_aguarda_aceite':
       return 'Este contrato não está aguardando aceite. Recarregue a página para ver em que estado ele está.';
     case 'aceite_existente':
@@ -134,6 +136,7 @@ export async function processarAceiteNaCentral(
     ctx,
     {
       contratoId: texto(dados, CAMPO_ACEITE_CONTRATO.contrato),
+      versaoId: texto(dados, CAMPO_ACEITE_CONTRATO.versao) || undefined,
       confirmado: texto(dados, CAMPO_ACEITE_CONTRATO.confirmacao) === VALOR_CONFIRMACAO,
     },
     {

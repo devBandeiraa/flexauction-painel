@@ -94,7 +94,12 @@ const EQUIPE = [
     vinculo: 'mem_verif48_bloq',
     nome: 'Beto Bloqueado',
     email: 'beto.bloqueado@empresa.test',
-    papel: 'rol_cli_tecnico',
+    // Administrador **bloqueado**, e de propósito: `administradoresAtivos` não
+    // conta bloqueados, então este é o caso em que a tela chamava de "último
+    // administrador" quem está fora e escondia dele o "Reativar acesso"
+    // (bloqueante do portão da fase 4). Com o papel de técnico, a verificação
+    // de reativação passava sem tocar no defeito.
+    papel: 'rol_cli_admin',
     bloqueada: true,
     comSessao: false,
     ultimoAcesso: ts,

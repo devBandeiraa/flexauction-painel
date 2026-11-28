@@ -390,6 +390,17 @@ export function ContratoDaEmpresa({
               name={CAMPO_ACEITE_CONTRATO.contrato}
               value={contrato.id}
             />
+            {/* A versão que esta página mostrou. O servidor recusa o aceite se
+                ela não for mais a atual: o aceite vale para o documento que a
+                pessoa leu, não para o que estiver no lugar dele na hora do
+                clique. */}
+            {ficha.versaoAtualId ? (
+              <input
+                type="hidden"
+                name={CAMPO_ACEITE_CONTRATO.versao}
+                value={ficha.versaoAtualId}
+              />
+            ) : null}
 
             <p className="text-sm leading-relaxed text-ink-soft">
               Leia o contrato por inteiro antes de confirmar. O aceite é registrado com o seu nome,

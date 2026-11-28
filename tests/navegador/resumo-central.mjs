@@ -67,7 +67,6 @@ const CONTAS = [
     blocos: [
       'Assinatura e próxima cobrança',
       'Implantação e infraestrutura',
-      'Acesso ao sistema de leilões',
       'Chamados e comunicados',
     ],
     esperaAcao: false,
@@ -93,7 +92,6 @@ const CONTAS = [
     blocos: [
       'Assinatura e próxima cobrança',
       'Implantação e infraestrutura',
-      'Acesso ao sistema de leilões',
       'Chamados e comunicados',
     ],
     esperaAcao: true,
@@ -116,7 +114,7 @@ const CONTAS = [
       status: 'EM_ANALISE',
     },
     manchete: 'Cadastro em avaliação',
-    blocos: ['Implantação e infraestrutura', 'Acesso ao sistema de leilões', 'Chamados e comunicados'],
+    blocos: ['Implantação e infraestrutura', 'Chamados e comunicados'],
     esperaAcao: false,
   },
 ];
@@ -326,11 +324,13 @@ try {
             JSON.stringify(conta.blocos),
         );
       }
-      // A regra inegociável da seção 2, escrita na tela de quem tem a chave.
-      if (conta.blocos.includes('Acesso ao sistema de leilões')) {
-        if (!m.corpoTexto.includes('Nenhum acesso foi liberado')) {
-          problemas.push(`${nome}: a tela não diz que nenhum acesso ao produto foi liberado`);
-        }
+      // A regra inegociável da seção 2 mudou de lugar na tarefa 4.13, não de
+      // valor: o estado do acesso ao produto passou a ser dito na tela própria
+      // (`/central/acesso`, verificada por `acesso-produto.mjs`), que consulta
+      // as três condições. O que o resumo não pode fazer é afirmar liberação
+      // sem ter consultado nada — nenhuma destas contas tem acesso liberado.
+      if (/acesso (foi |está )?liberado|ambiente liberado/i.test(m.corpoTexto)) {
+        problemas.push(`${nome}: o resumo afirma acesso liberado sem ter consultado o estado`);
       }
       // Nada de cobrança para quem não tem `financeiro.ler` — medido nos
       // blocos, que é o que a permissão governa. O motivo de uma suspensão

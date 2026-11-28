@@ -11,13 +11,14 @@
  *
  *  1. **liberação** — a ficha desta empresa existe e está `LIBERADO`. Quem
  *     libera é a Flex, no Painel, depois do provisionamento (seções 2 e 6.7);
- *  2. **status contratual** — a empresa não está em estado que barre o produto.
- *     Quem responde por isso é `bloqueiaAcessoAoProduto`, e só `ATIVO` não
- *     barra. O estado do cliente **é** o status contratual neste modelo:
- *     `cliente-status.ts` define `ATIVO` como "contrato vigente", e a entrada
- *     nesse estado já passa pelo ciclo de contrato da fase 3 (D-B02). Contar
- *     linhas de `contratos` aqui guardaria a mesma verdade num segundo lugar,
- *     que é o defeito que o mapa único de estados existe para evitar;
+ *  2. **status contratual** — duas metades, e basta uma fechada para barrar: a
+ *     empresa não está em estado que barre o produto (`bloqueiaAcessoAoProduto`,
+ *     e só `ATIVO` não barra) **e** existe contrato `ATIVO` dentro da vigência.
+ *     As duas são necessárias porque `mudarStatusCliente` nunca consulta
+ *     `contratos`: promover um lead `GANHO` a `ATIVO` é decisão comercial, não
+ *     prova de formalização. Confiar só no estado deixava empresa `ATIVO` sem
+ *     contrato nenhum receber os endereços (correção do portão da fase 4, que
+ *     revê D-B02);
  *  3. **permissão individual** — o usuário exerce `acesso_produto.usar`. Ela é
  *     de perfil, não de empresa: o administrador e o técnico a têm, consulta e
  *     financeiro não.
@@ -203,6 +204,7 @@ type LinhaCondicao = {
   liberacao_status: string | null;
   liberado_em: string | null;
   org_status: string;
+  tem_contrato_vigente: number;
 };
 
 /**
@@ -214,12 +216,27 @@ type LinhaCondicao = {
  * `organizations` escrito por inteiro, sem apelido: o guarda do repositório
  * procura literalmente `organizations.id` na consulta antes de executá-la, e um
  * `FROM organizations o` passaria a leitura por fora do filtro que ele cobra.
+ *
+ * O `EXISTS` de contrato vigente é a segunda metade do portão contratual, e ele
+ * não é redundância do estado do cliente: `mudarStatusCliente` nunca consulta
+ * `contratos` — promover um lead `GANHO` a `ATIVO` é decisão comercial e não
+ * prova formalização. Sem este `EXISTS`, empresa `ATIVO` sem contrato nenhum
+ * recebia os endereços do produto, contra o limite "acesso ao sistema de
+ * leilões só depois de aprovação comercial, contrato formalizado e
+ * provisionamento" (correção do portão da fase 4; revê D-B02).
  */
 function condicoesDaEmpresa(db: Banco, ctx: Contexto): LinhaCondicao {
   const orgId = orgIdObrigatorio(ctx);
 
   const linha = repositorio(db, ctx).consultaCrua<LinhaCondicao>(
-    `SELECT p.liberacao_status, p.liberado_em, organizations.status AS org_status
+    `SELECT p.liberacao_status, p.liberado_em, organizations.status AS org_status,
+            EXISTS (SELECT 1
+                      FROM contratos ct
+                     WHERE ct.organization_id = organizations.id
+                       AND ct.excluido_em IS NULL
+                       AND ct.status = 'ATIVO'
+                       AND (ct.vigencia_fim_em IS NULL
+                            OR ct.vigencia_fim_em >= date('now'))) AS tem_contrato_vigente
        FROM organizations
        LEFT JOIN product_access p
          ON p.organization_id = organizations.id AND p.excluido_em IS NULL
@@ -231,7 +248,12 @@ function condicoesDaEmpresa(db: Banco, ctx: Contexto): LinhaCondicao {
   if (!linha) {
     // Sessão viva apontando para empresa excluída. Não é erro da pessoa: o
     // acesso simplesmente não existe, e a tela diz o que falta.
-    return { liberacao_status: null, liberado_em: null, org_status: 'ENCERRADO' };
+    return {
+      liberacao_status: null,
+      liberado_em: null,
+      org_status: 'ENCERRADO',
+      tem_contrato_vigente: 0,
+    };
   }
   return linha;
 }
@@ -264,8 +286,15 @@ function faltasDe(linha: LinhaCondicao, temPermissao: boolean): FaltaDeAcesso[] 
     faltas.push({ chave: 'liberacao', ...FALTA.liberacao });
   }
 
+  // O portão contratual tem duas metades, e basta uma fechada para barrar: o
+  // estado do cliente (que nenhuma tela do produto deve contrariar) e a
+  // existência de um contrato vigente (a formalização em si). Uma única falta
+  // para as duas, porque para a empresa a pergunta é a mesma — "a minha
+  // situação permite usar o sistema?" — e o caminho de regularização também.
   const status = eStatusCliente(linha.org_status) ? linha.org_status : 'ENCERRADO';
-  if (bloqueiaAcessoAoProduto(status)) faltas.push({ chave: 'contrato', ...FALTA.contrato });
+  if (bloqueiaAcessoAoProduto(status) || !linha.tem_contrato_vigente) {
+    faltas.push({ chave: 'contrato', ...FALTA.contrato });
+  }
 
   if (!temPermissao) faltas.push({ chave: 'permissao', ...FALTA.permissao });
 

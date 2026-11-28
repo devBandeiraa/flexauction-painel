@@ -66,6 +66,7 @@ export type MotivoFalhaAceiteCentral =
   | 'contrato_inexistente'
   | 'versao_inexistente'
   | 'versao_nao_enviada'
+  | 'versao_mudou'
   | 'contrato_nao_aguarda_aceite'
   | 'aceite_existente'
   | 'aceite_dispensado'
@@ -89,6 +90,17 @@ export type ResultadoAceiteCentral =
 
 export type EntradaAceiteCentral = {
   contratoId: string;
+  /**
+   * A versão que a tela mostrou, vinda do formulário.
+   *
+   * Sem ela, o aceite gravava a versão que fosse `atual` no instante do POST:
+   * a Flex retirava o aditivo e apresentava outro enquanto a página estava
+   * aberta, e o clique assinava um documento que ninguém leu — com a
+   * declaração "li o contrato na íntegra" por cima. Quando ela não bate com a
+   * versão atual, o aceite é recusado com `versao_mudou` e a pessoa relê
+   * (bloqueante do portão da fase 4).
+   */
+  versaoId?: string;
   /**
    * A caixa de confirmação veio marcada? A seção 5.4 pede "ação afirmativa", e
    * requisição sem o campo é formulário reenviado ou montado à mão — nos dois
@@ -208,6 +220,13 @@ export function registrarAceitePelaCentral(
       [contrato.id, organizacao],
     );
     if (!versao) return { ok: false, motivo: 'versao_inexistente' };
+    // A versão que a tela mostrou tem de ser a que está sendo aceita. A
+    // comparação é aqui dentro, com a leitura da transação: entre o render e o
+    // clique a Flex pode ter retirado a versão e apresentado outra, e aceitar
+    // "a atual" assinaria um documento que a pessoa não viu.
+    if (entrada.versaoId && entrada.versaoId !== versao.id) {
+      return { ok: false, motivo: 'versao_mudou' };
+    }
     if (!versao.enviada_em || !versao.documento_sha256) {
       return { ok: false, motivo: 'versao_nao_enviada' };
     }

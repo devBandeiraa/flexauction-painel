@@ -188,15 +188,23 @@ const ITENS_DA_CENTRAL = [
 ];
 
 /**
- * A navegação não é a mesma para as duas contas desde a tarefa 4.8: "Usuários"
- * exige `usuario.ler`, que só o administrador da empresa tem (`001_base.sql`).
- * A conta "curta" é administradora e vê o item; a "longa" é de consulta e não
- * vê. Esperar a mesma lista para as duas apagaria justamente a regra de que o
- * menu só mostra o que o perfil abre.
+ * A navegação não é a mesma para as duas contas desde a tarefa 4.8, e cresceu
+ * com a fase: "Usuários" exige `usuario.ler`, "Contratos" exige
+ * `contrato.ler`, "Acesso" exige `acesso_produto.usar` e "Segurança" segue o
+ * papel que administra o próprio segundo fator (D-B06, D-B09). A conta "curta"
+ * é administradora e vê os nove itens; a "longa" é de consulta: lê contrato,
+ * mas não vê usuários, acesso nem segurança. Esperar a mesma lista para as duas
+ * apagaria justamente a regra de que o menu só mostra o que o perfil abre.
  */
 const ESPERADO = {
-  curta: [...ITENS_DA_CENTRAL, '/central/usuarios'],
-  longa: ITENS_DA_CENTRAL,
+  curta: [
+    ...ITENS_DA_CENTRAL,
+    '/central/usuarios',
+    '/central/contratos',
+    '/central/acesso',
+    '/central/seguranca',
+  ],
+  longa: [...ITENS_DA_CENTRAL, '/central/contratos'],
 };
 
 try {

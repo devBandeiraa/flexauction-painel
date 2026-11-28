@@ -33,8 +33,16 @@ import { LIMITE_URL_PRODUTO } from '../../lib/produto/acesso-tipos.ts';
 import { bancoComTrilhaQuebrada, TrilhaQuebradaError } from '../ajuda/trilha.ts';
 import { EscopoIncorretoError, PermissaoNegadaError } from '../../lib/auth/rbac.ts';
 import { definirEscritor } from '../../lib/log.ts';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { criarArmazenamentoLocal } from '../../lib/integracoes/armazenamento/index.ts';
+import { comContratoVigente } from '../ajuda/contrato-ativo.ts';
 
 definirEscritor(() => {});
+
+// O contrato que a formalização apresenta vira PDF; a pasta é temporária.
+const armazenamento = criarArmazenamentoLocal({ raiz: mkdtempSync(join(tmpdir(), 'flex-acesso-')) });
 
 const AGORA = T0.toISOString();
 // Instantes crescentes para as transições de estado: o gatilho da migração 011
@@ -103,19 +111,21 @@ function porEstado(c: Cenario, organizacao: string, para: string, quando = AGORA
 }
 
 /**
- * A empresa em estado que não barra o produto.
+ * A empresa em estado que não barra o produto **e** com contrato vigente.
  *
- * O status contratual deste modelo **é** `organizations.status` (D-B02):
- * `cliente-status.ts` define `ATIVO` como "contrato vigente", e chegar lá passa
- * pelo ciclo de contrato da fase 3. Este arquivo não constrói grafo de contrato
- * por isso — e porque contar linhas de `contratos` aqui seria guardar a mesma
- * verdade num segundo lugar.
+ * As duas metades do portão contratual, e nenhuma delas é decoração: o estado
+ * do cliente é decisão comercial — `mudarStatusCliente` nunca consulta
+ * `contratos` —, então empresa `ATIVO` sem contrato nenhum não tem acesso
+ * formalizado. A versão anterior desta função fabricava só o estado e, com
+ * isso, os testes de "os endereços aparecem" passavam pelo motivo errado
+ * (achado do portão da fase 4, que revê D-B02).
  *
  * Instantes distintos e crescentes: o gatilho exige `status_em` posterior ao da
  * transição anterior, e duas transições no mesmo milissegundo seriam histórico
  * impossível.
  */
-function comContaAtiva(c: Cenario, organizacao = 'org_a'): void {
+async function comContaAtiva(c: Cenario, organizacao = 'org_a'): Promise<void> {
+  await comContratoVigente(c, armazenamento, { organizacao });
   porEstado(c, organizacao, 'EM_IMPLANTACAO', IMPLANTACAO);
   porEstado(c, organizacao, 'ATIVO', ATIVACAO);
 }
@@ -144,9 +154,9 @@ function semVazamento(valor: unknown, mensagem: string): void {
 // ---------------------------------------------------------------------------
 
 describe('as três condições da seção 5.7', () => {
-  test('com as três valendo, os endereços aparecem', () => {
+  test('com as três valendo, os endereços aparecem', async () => {
     const c = cenarioDuasEmpresas();
-    comContaAtiva(c);
+    await comContaAtiva(c);
     liberar(c);
 
     const acesso = meuAcessoAoProduto(c.db, c.ctxClienteA);
@@ -162,9 +172,9 @@ describe('as três condições da seção 5.7', () => {
     c.db.close();
   });
 
-  test('sem liberação: falta só a liberação, e nenhuma URL sai', () => {
+  test('sem liberação: falta só a liberação, e nenhuma URL sai', async () => {
     const c = cenarioDuasEmpresas();
-    comContaAtiva(c);
+    await comContaAtiva(c);
     // Endereços cadastrados e acesso **bloqueado**: é o caso que mais importa,
     // porque o dado existe no banco e não pode sair.
     const r = salvarAcessoAoProduto(c.db, c.ctxFlex, entrada({ liberacao: 'BLOQUEADO' }), ESCRITA);
@@ -181,11 +191,67 @@ describe('as três condições da seção 5.7', () => {
     assert.equal(acesso.liberadoEm, null);
     semVazamento(acesso, 'bloqueado por falta de liberação');
     c.db.close();
+
+  // -------------------------------------------------------------------------
+  // A metade esquecida do portão contratual (achado do portão da fase 4)
+  // -------------------------------------------------------------------------
+
+  test('empresa ATIVO sem contrato nenhum não recebe endereço', async () => {
+    const c = cenarioDuasEmpresas();
+    // Só o estado, sem passar pelo ciclo de contrato: é o que
+    // `mudarStatusCliente` permite, porque ele nunca consulta `contratos`.
+    porEstado(c, 'org_a', 'EM_IMPLANTACAO', IMPLANTACAO);
+    porEstado(c, 'org_a', 'ATIVO', ATIVACAO);
+    liberar(c);
+    assert.equal(
+      c.db.query<{ n: number }>('SELECT COUNT(*) AS n FROM contratos')[0]?.n,
+      0,
+      'a premissa do teste é não haver contrato nenhum',
+    );
+
+    const acesso = meuAcessoAoProduto(c.db, c.ctxClienteA);
+
+    assert.equal(acesso.liberado, false);
+    assert.deepEqual(
+      acesso.faltas.map((f) => f.chave),
+      ['contrato'],
+    );
+    assert.deepEqual(acesso.links, []);
+    semVazamento(acesso, 'ativo sem contrato formalizado');
+    c.db.close();
   });
 
-  test('sem ficha nenhuma: a falta é a liberação, e a tela explica', () => {
+  test('contrato rescindido tira o acesso, ainda que a conta siga ATIVO', async () => {
     const c = cenarioDuasEmpresas();
-    comContaAtiva(c);
+    await comContaAtiva(c);
+    liberar(c);
+    assert.equal(meuAcessoAoProduto(c.db, c.ctxClienteA).liberado, true);
+
+    // A rescisão pelo caminho real derruba a vigência; o estado da empresa é
+    // outra decisão e pode demorar a acompanhar — e é exatamente nessa janela
+    // que o acesso não pode continuar aberto.
+    c.db.run(
+      `UPDATE contratos SET status = 'RESCINDIDO', status_em = ?, rescindido_em = ?,
+              rescisao_motivo = 'Encerramento a pedido da empresa.' WHERE organization_id = 'org_a'`,
+      [SUSPENSAO, SUSPENSAO],
+    );
+
+    const acesso = meuAcessoAoProduto(c.db, c.ctxClienteA);
+
+    assert.equal(acesso.liberado, false);
+    assert.deepEqual(
+      acesso.faltas.map((f) => f.chave),
+      ['contrato'],
+    );
+    assert.deepEqual(acesso.links, []);
+    semVazamento(acesso, 'contrato rescindido');
+    c.db.close();
+  });
+  });
+
+  test('sem ficha nenhuma: a falta é a liberação, e a tela explica', async () => {
+    const c = cenarioDuasEmpresas();
+    await comContaAtiva(c);
 
     const acesso = meuAcessoAoProduto(c.db, c.ctxClienteA);
 
@@ -212,9 +278,9 @@ describe('as três condições da seção 5.7', () => {
     c.db.close();
   });
 
-  test('liberado numa conta ativa que depois é suspensa: a falta volta', () => {
+  test('liberado numa conta ativa que depois é suspensa: a falta volta', async () => {
     const c = cenarioDuasEmpresas();
-    comContaAtiva(c);
+    await comContaAtiva(c);
     liberar(c);
     porEstado(c, 'org_a', 'SUSPENSO', SUSPENSAO);
 
@@ -229,9 +295,9 @@ describe('as três condições da seção 5.7', () => {
     c.db.close();
   });
 
-  test('tudo pronto, mas o perfil não tem a permissão individual', () => {
+  test('tudo pronto, mas o perfil não tem a permissão individual', async () => {
     const c = cenarioDuasEmpresas();
-    comContaAtiva(c);
+    await comContaAtiva(c);
     liberar(c);
     // Consulta e financeiro não têm `acesso_produto.usar` (migração 001).
     const consulta = ctxComPapel(c.db, 'CLIENTE_CONSULTA');
@@ -261,9 +327,9 @@ describe('as três condições da seção 5.7', () => {
     c.db.close();
   });
 
-  test('duas faltando: liberação e permissão, com o contrato em ordem', () => {
+  test('duas faltando: liberação e permissão, com o contrato em ordem', async () => {
     const c = cenarioDuasEmpresas();
-    comContaAtiva(c);
+    await comContaAtiva(c);
     const consulta = ctxComPapel(c.db, 'CLIENTE_CONSULTA');
 
     const acesso = meuAcessoAoProduto(c.db, consulta);
@@ -275,9 +341,9 @@ describe('as três condições da seção 5.7', () => {
     c.db.close();
   });
 
-  test('conta encerrada barra o acesso, mesmo liberado e com endereço', () => {
+  test('conta encerrada barra o acesso, mesmo liberado e com endereço', async () => {
     const c = cenarioDuasEmpresas();
-    comContaAtiva(c);
+    await comContaAtiva(c);
     liberar(c);
     porEstado(c, 'org_a', 'ENCERRADO', SUSPENSAO);
 
@@ -291,9 +357,9 @@ describe('as três condições da seção 5.7', () => {
     c.db.close();
   });
 
-  test('os links de treinamento e documentação seguem o mesmo portão (D-B01)', () => {
+  test('os links de treinamento e documentação seguem o mesmo portão (D-B01)', async () => {
     const c = cenarioDuasEmpresas();
-    comContaAtiva(c);
+    await comContaAtiva(c);
     const r = salvarAcessoAoProduto(
       c.db,
       c.ctxFlex,
@@ -324,9 +390,9 @@ describe('as três condições da seção 5.7', () => {
 // ---------------------------------------------------------------------------
 
 describe('isolamento entre empresas', () => {
-  test('o acesso de Beta não aparece para Alfa', () => {
+  test('o acesso de Beta não aparece para Alfa', async () => {
     const c = cenarioDuasEmpresas();
-    comContaAtiva(c, 'org_b');
+    await comContaAtiva(c, 'org_b');
     liberar(c, 'org_b');
 
     const alfa = meuAcessoAoProduto(c.db, c.ctxClienteA);
@@ -341,9 +407,9 @@ describe('isolamento entre empresas', () => {
     c.db.close();
   });
 
-  test('a sessão de cliente não lê a ficha do Painel de empresa nenhuma', () => {
+  test('a sessão de cliente não lê a ficha do Painel de empresa nenhuma', async () => {
     const c = cenarioDuasEmpresas();
-    comContaAtiva(c);
+    await comContaAtiva(c);
     liberar(c);
 
     assert.throws(() => fichaDeAcesso(c.db, c.ctxClienteA, 'org_a'), EscopoIncorretoError);
@@ -737,9 +803,9 @@ describe('a ficha do Painel', () => {
     c.db.close();
   });
 
-  test('a ficha diz quem liberou, para a trilha ter cara na tela', () => {
+  test('a ficha diz quem liberou, para a trilha ter cara na tela', async () => {
     const c = cenarioDuasEmpresas();
-    comContaAtiva(c);
+    await comContaAtiva(c);
     liberar(c);
 
     const ficha = fichaDeAcesso(c.db, c.ctxFlex, 'org_a');
@@ -752,9 +818,9 @@ describe('a ficha do Painel', () => {
     c.db.close();
   });
 
-  test('o estado lido é o da empresa pedida, e não o da outra', () => {
+  test('o estado lido é o da empresa pedida, e não o da outra', async () => {
     const c = cenarioDuasEmpresas();
-    comContaAtiva(c, 'org_b');
+    await comContaAtiva(c, 'org_b');
 
     assert.equal(fichaDeAcesso(c.db, c.ctxFlex, 'org_a').estadoBarra, true);
     assert.equal(fichaDeAcesso(c.db, c.ctxFlex, 'org_b').estadoBarra, false);

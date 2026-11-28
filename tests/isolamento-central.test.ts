@@ -570,6 +570,17 @@ describe('a leitura da Central é da empresa da sessão', () => {
     assert.equal(meusDocumentos(c.db, a.legal).enviados >= 1, true);
     assert.equal(meusContratos(c.db, a.legal).contratos.length, 1);
     assert.equal(solicitacoesDaEmpresa(c.db, a.legal).length, 1);
+    // O acesso ao produto exige contrato vigente, e a massa para no contrato
+    // apresentado (o aceite é o que outros testes deste arquivo exercitam).
+    // Aqui ele é aceito de propósito: sem isso o controle passaria por falta de
+    // contrato, e não por a leitura alcançar a própria empresa.
+    const aceiteDoControle = registrarAceitePelaCentral(
+      c.db,
+      a.legal,
+      { contratoId: a.contratoId, confirmado: true },
+      naCentral(a.legal),
+    );
+    assert.equal(aceiteDoControle.ok, true, JSON.stringify(aceiteDoControle));
     assert.equal(meuAcessoAoProduto(c.db, a.admin).liberado, true, 'o administrador tem acesso_produto.usar');
     // Os controles do cadastro e dos usuários são **igualdades**, não "maior
     // que zero": a edição da massa mudou campos nas duas empresas, e cada

@@ -251,13 +251,20 @@ function versoes(c: Cenario, contratoId: string) {
 async function aditivoAberto(
   c: Cenario,
   contratoId: string,
-  { tipo = 'ADITIVO', prazoMeses = 12, escopo = 'Escopo ampliado com dois módulos novos.' } = {},
+  {
+    tipo = 'ADITIVO',
+    prazoMeses = 12,
+    escopo = 'Escopo ampliado com dois módulos novos.',
+    // `quando` existe para quem abre **dois** aditivos no mesmo cenário: a
+    // segunda proposta precisa de instantes posteriores aos da primeira.
+    quando = PASSO(50),
+  } = {},
 ) {
   const propostaId = await propostaAceita(c, {
     titulo: 'Alteração de escopo',
     prazoMeses,
     escopo,
-    quando: PASSO(50),
+    quando,
   });
   const resultado = abrirVersaoDoContrato(
     c.db,
@@ -269,7 +276,7 @@ async function aditivoAberto(
       propostaId,
       alteracaoResumo: 'Inclui dois módulos novos e ajusta a mensalidade.',
     },
-    em(PASSO(60)),
+    em(new Date(quando.getTime() + 10 * 60_000)),
   );
   return { resultado, propostaId };
 }
@@ -1085,5 +1092,88 @@ describe('achados da revisão da 4.11', () => {
       em(PASSO(90)),
     );
     assert.deepEqual(semAutoria, { ok: false, motivo: 'autoria_invalida' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// O aceite vale para a versão que a pessoa leu (bloqueante do portão da fase 4)
+// ---------------------------------------------------------------------------
+
+describe('o aceite é da versão que a tela mostrou', () => {
+  test('versão trocada entre o render e o clique: o aceite é recusado', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoAtivo(c);
+
+    // A empresa abre a ficha do aditivo v2 e lê as condições dele. O que a
+    // página carrega no campo oculto é o id desta versão.
+    const v2 = await aditivoAberto(c, base.contratoId);
+    assert.equal(v2.resultado.ok, true);
+    if (!v2.resultado.ok) return;
+    const lida = v2.resultado.versaoId;
+    const envioV2 = await enviarContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', contratoId: base.contratoId },
+      em(PASSO(70)),
+    );
+    assert.equal(envioV2.ok, true);
+
+    // Enquanto a página está aberta, a Flex retira a v2 e apresenta uma v3 com
+    // outro escopo. Sequência operacional normal da 4.11, não ataque.
+    const retirada = retirarVersaoDoContrato(
+      c.db,
+      c.ctxFlex,
+      {
+        organizacao: 'org_a',
+        contratoId: base.contratoId,
+        motivo: 'A negociação mudou e o aditivo será reapresentado.',
+      },
+      em(PASSO(80)),
+    );
+    assert.equal(retirada.ok, true, JSON.stringify(retirada));
+
+    const v3 = await aditivoAberto(c, base.contratoId, {
+      escopo: 'Escopo diferente, com outro ambiente.',
+      quando: PASSO(90),
+    });
+    assert.equal(v3.resultado.ok, true);
+    if (!v3.resultado.ok) return;
+    assert.notEqual(v3.resultado.versaoId, lida);
+    const envioV3 = await enviarContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', contratoId: base.contratoId },
+      em(PASSO(100)),
+    );
+    assert.equal(envioV3.ok, true);
+
+    // O clique chega com o id da versão que a tela mostrou.
+    const ctxLegal = legalDaEmpresa(c);
+    const recusa = registrarAceitePelaCentral(
+      c.db,
+      ctxLegal,
+      { contratoId: base.contratoId, versaoId: lida, confirmado: true },
+      CTX_CENTRAL(PASSO(110)),
+    );
+    assert.deepEqual(recusa, { ok: false, motivo: 'versao_mudou' });
+
+    // E nada foi gravado: nenhuma evidência da v3 nasceu do clique na v2.
+    const aceites = c.db.query<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM aceites WHERE versao_id = ?',
+      [v3.resultado.versaoId],
+    );
+    assert.equal(aceites[0]?.n, 0, 'o aceite da versão trocada não pode existir');
+
+    // Relendo a página, o aceite da versão atual passa.
+    const certo = registrarAceitePelaCentral(
+      c.db,
+      ctxLegal,
+      { contratoId: base.contratoId, versaoId: v3.resultado.versaoId, confirmado: true },
+      CTX_CENTRAL(PASSO(120)),
+    );
+    assert.equal(certo.ok, true, JSON.stringify(certo));
+    if (!certo.ok) return;
+    assert.equal(certo.versaoId, v3.resultado.versaoId);
   });
 });

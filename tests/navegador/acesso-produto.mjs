@@ -102,6 +102,11 @@ function limpar() {
   for (const c of CONTAS) {
     // A trilha não é apagada: `audit_log` é append-only (lib/auditoria.ts), e a
     // chave estrangeira da organização é ON DELETE SET NULL.
+    // Contrato, versão e proposta **não** saem um a um: o gatilho D-230 protege
+    // instrumento apresentado, e apagar a versão congelada é recusado. Quem os
+    // leva é a cascata de `organizations`, no fim desta lista — a cascata não
+    // dispara gatilho porque `recursive_triggers` vem desligado no SQLite
+    // (mesmo caminho de `contrato.mjs`).
     db.run('DELETE FROM product_access WHERE organization_id = ?', [c.org]);
     db.run('DELETE FROM organization_status_transicoes WHERE organization_id = ?', [c.org]);
     db.run('DELETE FROM sessions WHERE user_id = ?', [c.usuario]);
@@ -135,6 +140,91 @@ function ativar(org) {
     );
     db.run('UPDATE organizations SET status = ?, status_em = ? WHERE id = ?', [para, quando, org]);
   }
+}
+
+/**
+ * Um contrato vigente para a empresa, pelo caminho mais curto que o banco
+ * aceita: versão única que **dispensa** aceite (o "instrumento que já vale" de
+ * `aceite_dispensado`), congelada e apresentada.
+ *
+ * Existe desde a correção do portão da fase 4: o acesso ao produto passou a
+ * exigir contrato `ATIVO` dentro da vigência, além do estado da empresa. Sem
+ * isto a conta "liberada" desta verificação não tinha acesso nenhum — e era
+ * justamente esse o furo, porque antes ela recebia os endereços sem contrato.
+ *
+ * Por SQL, e não pelos serviços da fase 3: o ciclo completo (proposta, itens,
+ * envio, decisão, conversão, apresentação) precisaria de um contexto da Flex
+ * com meia dúzia de permissões, e o que esta verificação precisa provar é o que
+ * a **tela** faz com um contrato vigente. A regra em si é testada em
+ * `tests/produto/acesso-produto.test.ts`, com o ciclo real.
+ */
+function comContratoVigente(org) {
+  const quando = new Date(Date.parse(ts) + 3 * 60_000).toISOString();
+  const hoje = quando.slice(0, 10);
+  const propostaId = `prp_${org}`;
+  const propostaVersaoId = `prv_${org}`;
+  const contratoId = `ctr_${org}`;
+  const versaoId = `ctv_${org}`;
+
+  db.run(
+    `INSERT INTO propostas (id, organization_id, codigo, titulo, status, status_em, criado_em, atualizado_em)
+     VALUES (?, ?, ?, 'Plataforma de leilões', 'RASCUNHO', ?, ?, ?)`,
+    [propostaId, org, `PRP-${org}`, quando, quando, quando],
+  );
+  // Versão aberta primeiro, e o congelamento por UPDATE: é o que os gatilhos
+  // 013 e 014 exigem, aqui e no contrato, logo abaixo.
+  db.run(
+    `INSERT INTO proposta_versoes
+       (id, organization_id, proposta_id, numero, atual, prazo_meses, fidelidade_meses,
+        pagamento_periodicidade, pagamento_dia_vencimento, reajuste_indice,
+        reajuste_periodicidade_meses, escopo, valida_ate, criado_em, atualizado_em)
+     VALUES (?, ?, ?, 1, 1, 24, 12, 'MENSAL', 10, 'IPCA', 12,
+             'Plataforma de leilões judiciais.', '2027-12-31', ?, ?)`,
+    [propostaVersaoId, org, propostaId, quando, quando],
+  );
+  db.run(
+    `UPDATE proposta_versoes
+        SET congelada_em = ?, enviada_em = ?, decisao = 'ACEITA', decidida_em = ?
+      WHERE id = ?`,
+    [quando, quando, quando, propostaVersaoId],
+  );
+
+  db.run(
+    `INSERT INTO contratos (id, organization_id, proposta_id, codigo, titulo, status, status_em,
+                            vigencia_inicio_em, criado_em, atualizado_em)
+     VALUES (?, ?, ?, ?, 'Contrato de prestação de serviços', 'RASCUNHO', ?, NULL, ?, ?)`,
+    [contratoId, org, propostaId, `CTR-${org}`, quando, quando, quando],
+  );
+  db.run(
+    `INSERT INTO contrato_versoes
+       (id, organization_id, contrato_id, numero, atual, tipo, proposta_versao_id,
+        prazo_meses, fidelidade_meses, pagamento_periodicidade, pagamento_dia_vencimento,
+        reajuste_indice, reajuste_periodicidade_meses, escopo, exige_aceite,
+        criado_em, atualizado_em)
+     VALUES (?, ?, ?, 1, 1, 'ORIGINAL', ?, 24, 12, 'MENSAL', 10, 'IPCA', 12,
+             'Plataforma de leilões judiciais.', 0, ?, ?)`,
+    [versaoId, org, contratoId, propostaVersaoId, quando, quando],
+  );
+  db.run(
+    `UPDATE contrato_versoes
+        SET congelada_em = ?, documento_storage_chave = ?, documento_storage_adaptador = 'LOCAL',
+            documento_tipo_mime = 'application/pdf', documento_gerado_em = ?,
+            documento_sha256 = ?, enviada_em = ?, enviada_por_nome = 'Equipe Flex'
+      WHERE id = ?`,
+    [quando, `contratos/${versaoId}.pdf`, quando, 'a'.repeat(64), quando, versaoId],
+  );
+
+  // Os dois passos de estado, cada um com a evidência que o gatilho cobra.
+  const depois = (n) => new Date(Date.parse(quando) + n * 60_000).toISOString();
+  db.run('UPDATE contratos SET status = ?, status_em = ? WHERE id = ?', [
+    'ENVIADO',
+    depois(1),
+    contratoId,
+  ]);
+  db.run(
+    'UPDATE contratos SET status = ?, status_em = ?, vigencia_inicio_em = ? WHERE id = ?',
+    ['ATIVO', depois(2), hoje, contratoId],
+  );
 }
 
 function criarMassa() {
@@ -181,7 +271,12 @@ function criarMassa() {
       [`mem_${c.usuario}`, c.usuario, c.org, c.papel, ts, ts],
     );
 
-    if (c.ativa) ativar(c.org);
+    if (c.ativa) {
+      ativar(c.org);
+      // Conta ativa **com** contrato vigente: as duas metades do portão
+      // contratual (correção do portão da fase 4).
+      comContratoVigente(c.org);
+    }
 
     if (c.comUrls) {
       db.run(
