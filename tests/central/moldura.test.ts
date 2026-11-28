@@ -103,6 +103,9 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
    */
   const COM_CONTRATO = ['CLIENTE_ADMIN', 'CLIENTE_FINANCEIRO', 'CLIENTE_CONSULTA', 'CLIENTE_REPRESENTANTE_LEGAL'];
 
+  /** `acesso_produto.usar`: só administrador e técnico (`001_base.sql`). */
+  const COM_ACESSO = ['CLIENTE_ADMIN', 'CLIENTE_TECNICO'];
+
   test('todo perfil de cliente vê início, cadastro, minha empresa e documentos', () => {
     const cenario = cenarioDuasEmpresas();
 
@@ -122,6 +125,12 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
           // introduz nesta lista.
           ...(papel === 'CLIENTE_ADMIN' ? ['/central/usuarios'] : []),
           ...(COM_CONTRATO.includes(papel) ? ['/central/contratos'] : []),
+          // "Acesso" segue `acesso_produto.usar`, que é do administrador e do
+          // técnico, e de mais ninguém (`001_base.sql`). É a diferença que o
+          // item da tarefa 4.13 introduz nesta lista — e ele aparece mesmo com
+          // o ambiente ainda bloqueado, porque a tela é onde a empresa
+          // descobre o que falta.
+          ...(COM_ACESSO.includes(papel) ? ['/central/acesso'] : []),
         ],
         `navegação inesperada para ${papel}`,
       );

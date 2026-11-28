@@ -87,7 +87,7 @@ export type AcaoNaCentral = {
  * o que falta, em uma frase, sem prometer data.
  */
 export type BlocoIndisponivel = {
-  chave: 'assinatura' | 'implantacao' | 'acesso-produto' | 'suporte';
+  chave: 'assinatura' | 'implantacao' | 'suporte';
   titulo: string;
   motivo: string;
 };
@@ -259,15 +259,11 @@ function blocosIndisponiveis(ctx: Contexto): BlocoIndisponivel[] {
     });
   }
 
-  if (pode(ctx, 'acesso_produto.usar')) {
-    lista.push({
-      chave: 'acesso-produto',
-      titulo: 'Acesso ao sistema de leilões',
-      motivo:
-        'Nenhum acesso foi liberado para a sua empresa. Os atalhos aparecem aqui somente depois ' +
-        'de contrato formalizado e provisionamento concluído.',
-    });
-  }
+  // O acesso ao sistema de leilões saiu desta lista na tarefa 4.13: ele tem
+  // tela própria (`/central/acesso`), que diz o que falta com o detalhe das
+  // três condições. Repetir aqui um "nenhum acesso foi liberado" genérico
+  // afirmaria o estado sem tê-lo consultado — e seguiria dizendo isso depois
+  // de a Flex liberar.
 
   if (pode(ctx, 'suporte.ler')) {
     lista.push({

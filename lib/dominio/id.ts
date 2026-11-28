@@ -56,7 +56,9 @@ export type PrefixoId =
   // tarefa 4.4).
   | 'slc'
   // Convite de colaborador da empresa (019_convites.sql, tarefa 4.8).
-  | 'cvt';
+  | 'cvt'
+  // Ficha de acesso ao sistema de leilões (100_acesso_produto.sql, tarefa 4.13).
+  | 'pac';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

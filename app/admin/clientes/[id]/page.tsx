@@ -25,9 +25,16 @@ import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { fichaDoCliente } from '@/lib/clientes/ficha-cliente';
 import { filtroDaCarteira, urlDaCarteira } from '@/lib/clientes/carteira';
 import { SolicitacoesCadastrais } from '@/components/painel/SolicitacoesCadastrais';
+import { AcessoAoProdutoDoCliente } from '@/components/painel/AcessoAoProdutoDoCliente';
 import { solicitacoesDaEmpresa } from '@/lib/cadastro/solicitacoes-cadastrais';
+import { fichaDeAcesso } from '@/lib/produto/acesso-produto';
 import { sairDoPainel } from '../../acoes';
-import { decidirPedidoCadastral, mudarEstadoDoCliente, revelarCpfDoCliente } from '../acoes';
+import {
+  decidirPedidoCadastral,
+  mudarEstadoDoCliente,
+  revelarCpfDoCliente,
+  salvarAcessoDoCliente,
+} from '../acoes';
 
 export const metadata: Metadata = {
   title: 'Cliente · Painel',
@@ -152,6 +159,18 @@ export default function FichaClientePage({
             <PainelHistoricoEstado ficha={ficha} />
           </div>
         </div>
+
+        {/* Largura inteira e fora da grade, pelo mesmo motivo das atividades:
+            são cinco endereços, e URL longa numa coluna de 23rem vira tira.
+            Fica antes da trilha porque é controle, e a trilha é consulta. */}
+        {pode(ctx, 'infra.ler') ? (
+          <AcessoAoProdutoDoCliente
+            ficha={fichaDeAcesso(db, ctx, ficha.id)}
+            tokenCsrf={tokenCsrf}
+            acao={salvarAcessoDoCliente}
+            pode={pode(ctx, 'infra.editar')}
+          />
+        ) : null}
 
         {/* Largura inteira e fora da grade: o valor de uma alteração tem até
             mil caracteres, e numa coluna de 23rem isso viraria uma tira. */}
