@@ -4,6 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import { MolduraCadastro } from '@/components/cadastro/MolduraCadastro';
 import { IdentidadeNoCadastro } from '@/components/central/IdentidadeNoCadastro';
 import { FormularioQuestionario } from '@/components/cadastro/FormularioQuestionario';
+import { RespostasEmLeitura } from '@/components/cadastro/DadosEmLeitura';
 import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
 import { Aviso } from '@/components/ui/Aviso';
 import { classesBotao } from '@/components/ui/Botao';
@@ -127,10 +128,15 @@ export default function PassoQuestionarioPage({
             rota={ROTA_QUESTIONARIO}
           />
         ) : (
-          <Aviso tom="informacao" titulo="Você não pode alterar o cadastro">
-            O seu perfil vê as respostas do questionário, mas não pode salvar alteração. Quem edita o cadastro é o
-            administrador da sua empresa.
-          </Aviso>
+          <div className="space-y-7">
+            <Aviso tom="informacao" titulo="Você não pode alterar o cadastro">
+              O seu perfil vê as respostas do questionário, mas não pode salvar alteração. Quem
+              edita o cadastro é o administrador da sua empresa.
+            </Aviso>
+            {/* As quatro partes de uma vez: sem formulário não há controle para
+                trocar de parte, e uma parte por vez viraria beco sem saída. */}
+            <RespostasEmLeitura blocos={visao.blocos} />
+          </div>
         )}
 
         <nav className="flex flex-wrap items-center gap-3" aria-label="Navegação entre os passos">

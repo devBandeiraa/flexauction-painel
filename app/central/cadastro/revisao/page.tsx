@@ -88,7 +88,9 @@ export default function PassoRevisaoPage() {
           apoio={
             visao.cadastroEnviado
               ? 'Estes são os dados que a nossa equipe recebeu. Eles ficam em leitura enquanto a análise corre.'
-              : 'Confira os dados antes de enviar. Qualquer bloco pode ser corrigido pelo link ao lado do título — o que você já preencheu continua salvo.'
+              : visao.podeCorrigir
+                ? 'Confira os dados antes de enviar. Qualquer bloco pode ser corrigido pelo link ao lado do título — o que você já preencheu continua salvo.'
+                : 'Este é o cadastro que a sua empresa está preenchendo. O seu perfil confere os dados; quem corrige e envia é o administrador da sua empresa.'
           }
         />
 
@@ -109,7 +111,12 @@ export default function PassoRevisaoPage() {
             <ul className="space-y-1">
               {visao.pendencias.map((pendencia) => (
                 <li key={pendencia.chave}>
-                  {pendencia.descricao} <Link href={pendencia.rota}>Corrigir este passo</Link>
+                  {pendencia.descricao}{' '}
+                  {/* Quem não corrige não recebe o link: ele levaria a um passo
+                      que recusa a gravação. */}
+                  {visao.podeCorrigir ? (
+                    <Link href={pendencia.rota}>Corrigir este passo</Link>
+                  ) : null}
                 </li>
               ))}
             </ul>

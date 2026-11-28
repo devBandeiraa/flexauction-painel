@@ -1,8 +1,10 @@
-import * as React from 'react';
-import Link from 'next/link';
-import { Check, Minus, PencilLine } from 'lucide-react';
+import { Check, Minus } from 'lucide-react';
 import { Etiqueta, type TomEtiqueta } from '@/components/ui/Etiqueta';
-import { cn } from '@/lib/utils';
+import {
+  GruposEmLeitura,
+  LinhaDeDado,
+  TituloDeBloco,
+} from '@/components/cadastro/DadosEmLeitura';
 import type { DocumentoRevisado, VisaoRevisao } from '@/lib/cadastro/visao-revisao';
 import type { StatusDocumento } from '@/lib/dominio/documentos';
 
@@ -13,63 +15,6 @@ const TOM_DOCUMENTO: Record<StatusDocumento, TomEtiqueta> = {
   RECUSADO: 'erro',
   REENVIAR: 'alerta',
 };
-
-/**
- * Título de um bloco da revisão, com o caminho de volta ao passo que o corrige.
- *
- * O link fica no cabeçalho de cada bloco, e não um botão só no fim da página:
- * quem vê o erro em "Endereço" quer corrigir o endereço, e procurar o controle
- * depois de rolar sete blocos é o que faz a pessoa enviar errado.
- */
-function TituloBloco({
-  titulo,
-  rota,
-  acao = 'Corrigir',
-  children,
-}: {
-  titulo: string;
-  rota?: string;
-  acao?: string;
-  children?: React.ReactNode;
-}) {
-  return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-      <h2 className="font-display text-base font-semibold tracking-[-0.01em] text-navy">
-        {titulo}
-      </h2>
-      {rota ? (
-        <Link
-          href={rota}
-          className="inline-flex items-center gap-1.5 rounded-sm text-[0.8125rem] font-medium text-coral-text underline-offset-4 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/15"
-        >
-          <PencilLine className="h-3.5 w-3.5" aria-hidden="true" />
-          {acao}
-          <span className="sr-only"> {titulo.toLowerCase()}</span>
-        </Link>
-      ) : null}
-      {children}
-    </div>
-  );
-}
-
-/** `dt`/`dd` do bloco: rótulo acima no celular, duas colunas a partir de `sm`. */
-function Linha({ rotulo, valor }: { rotulo: string; valor: string | null }) {
-  return (
-    <div className="py-3 sm:grid sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-4">
-      <dt className="text-[0.8125rem] leading-relaxed text-muted">{rotulo}</dt>
-      <dd
-        className={cn(
-          'mt-0.5 text-[0.9375rem] leading-relaxed sm:mt-0',
-          // Quebra no meio da palavra só onde precisa: e-mail comprido e URL
-          // sem espaço são o que estoura a coluna em 320px.
-          valor ? 'break-words text-ink' : 'text-muted',
-        )}
-      >
-        {valor ?? 'Não informado'}
-      </dd>
-    </div>
-  );
-}
 
 function LinhaDocumento({ documento }: { documento: DocumentoRevisado }) {
   const obrigatorio = documento.obrigatoriedade === 'OBRIGATORIO';
@@ -111,21 +56,12 @@ export function RevisaoCadastro({ visao }: { visao: VisaoRevisao }) {
 
   return (
     <div className="space-y-8">
-      {visao.grupos.map((grupo) => (
-        <section key={grupo.chave}>
-          <TituloBloco titulo={grupo.titulo} rota={visao.cadastroEnviado ? undefined : grupo.rota} />
-          <dl className="mt-2 divide-y divide-line border-y border-line">
-            {grupo.itens.map((item) => (
-              <Linha key={item.rotulo} rotulo={item.rotulo} valor={item.valor} />
-            ))}
-          </dl>
-        </section>
-      ))}
+      <GruposEmLeitura grupos={visao.grupos} rotas={visao.podeCorrigir} />
 
       <section>
-        <TituloBloco
+        <TituloDeBloco
           titulo="Documentos"
-          rota={visao.cadastroEnviado || visao.documentos.length === 0 ? undefined : visao.rotaDocumentos}
+          rota={visao.podeCorrigir && visao.documentos.length > 0 ? visao.rotaDocumentos : undefined}
           acao="Anexar"
         />
         {visao.documentos.length === 0 ? (
@@ -161,9 +97,9 @@ export function RevisaoCadastro({ visao }: { visao: VisaoRevisao }) {
       </section>
 
       <section>
-        <TituloBloco
+        <TituloDeBloco
           titulo="Questionário de dimensionamento"
-          rota={visao.cadastroEnviado ? undefined : visao.rotaQuestionario}
+          rota={visao.podeCorrigir ? visao.rotaQuestionario : undefined}
           acao="Responder"
         />
         {visao.questionario.length === 0 ? (
@@ -173,7 +109,7 @@ export function RevisaoCadastro({ visao }: { visao: VisaoRevisao }) {
         ) : (
           <dl className="mt-2 divide-y divide-line border-y border-line">
             {visao.questionario.map((resposta) => (
-              <Linha key={resposta.chave} rotulo={resposta.rotulo} valor={resposta.resumo} />
+              <LinhaDeDado key={resposta.chave} rotulo={resposta.rotulo} valor={resposta.resumo} />
             ))}
           </dl>
         )}

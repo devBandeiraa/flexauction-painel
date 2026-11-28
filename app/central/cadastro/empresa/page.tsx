@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { MolduraCadastro } from '@/components/cadastro/MolduraCadastro';
 import { IdentidadeNoCadastro } from '@/components/central/IdentidadeNoCadastro';
 import { FormularioEmpresa } from '@/components/cadastro/FormularioEmpresa';
+import { GruposEmLeitura } from '@/components/cadastro/DadosEmLeitura';
 import { CabecalhoTarefa } from '@/components/autenticacao/CabecalhoTarefa';
 import { Aviso } from '@/components/ui/Aviso';
 import { classesBotao } from '@/components/ui/Botao';
@@ -17,7 +18,12 @@ import {
   UFS,
   type LeadDoCadastro,
 } from '@/lib/cadastro/dados-empresa';
-import { conclusoesDoLead, ROTA_EMPRESA, trilha } from '@/lib/cadastro/passos';
+import {
+  conclusoesDoLead,
+  proximoPassoComTela,
+  ROTA_EMPRESA,
+  trilha,
+} from '@/lib/cadastro/passos';
 import { autorDoRascunho, camposDaEtapa, lerRascunho } from '@/lib/cadastro/rascunho';
 import {
   formatarCep,
@@ -25,6 +31,7 @@ import {
   formatarCpf,
   formatarTelefone,
 } from '@/lib/dominio/documentos-br';
+import { gruposDaRevisao } from '@/lib/cadastro/visao-revisao';
 import { rotuloPublico } from '@/lib/dominio/lead-status';
 import { salvarEmpresa } from '../acoes';
 
@@ -141,8 +148,16 @@ export default function PassoEmpresaPage() {
   // digitar vinte campos para a gravação recusar no fim (D-278).
   const podeEditar = podeEditarCadastro(ctx);
 
+  const contatos = contatosDoCadastro(db, ctx, lead.id);
+  // Os mesmos grupos da tela de revisão, e não uma lista nova: quem não pode
+  // editar (e quem já enviou) continua vendo o que está gravado, no desenho
+  // que já existe para conferir cadastro. O CPF do representante só sai
+  // inteiro para quem edita o cadastro.
+  const gravados = gruposDaRevisao(lead, contatos, { cpfIntegral: podeEditar });
+
   const conclusoes = conclusoesDoLead(lead);
   const passos = trilha('empresa', conclusoes);
+  const proximo = proximoPassoComTela('empresa');
   const enviado = lead.status !== 'RASCUNHO';
 
   // O rascunho é o que foi digitado e ainda não passou pela validação (tarefa
@@ -169,27 +184,44 @@ export default function PassoEmpresaPage() {
         />
 
         {enviado ? (
-          <div className="space-y-5">
+          <div className="space-y-7">
             <Aviso tom="alerta" titulo="Cadastro enviado para análise">
               Situação atual: {rotuloPublico(lead.status)}
               {lead.protocolo ? ` · protocolo ${lead.protocolo}` : ''}. Os dados não podem mais ser
               alterados por aqui. Para corrigir alguma informação, responda o e-mail do protocolo ou
               fale com a nossa equipe.
             </Aviso>
+            <GruposEmLeitura grupos={gravados} />
             <Link href="/central" className={classesBotao({ variante: 'neutro', tamanho: 'lg' })}>
               Ir para a Central
             </Link>
           </div>
         ) : !podeEditar ? (
-          <Aviso tom="informacao" titulo="Você não pode alterar o cadastro">
-            O seu perfil vê os dados da empresa, mas não pode salvar alteração. Quem edita o cadastro é o
-            administrador da sua empresa.
-          </Aviso>
+          <div className="space-y-7">
+            <Aviso tom="informacao" titulo="Você não pode alterar o cadastro">
+              O seu perfil vê os dados da empresa, mas não pode salvar alteração. Quem edita o
+              cadastro é o administrador da sua empresa.
+            </Aviso>
+            <GruposEmLeitura grupos={gravados} />
+            {/* Sem formulário não há botão de avançar, e no celular a trilha
+                lateral vira um rótulo: quem só lê ficava sem caminho para o
+                passo seguinte. */}
+            {proximo ? (
+              <nav aria-label="Navegação entre os passos">
+                <Link
+                  href={proximo.rota}
+                  className={classesBotao({ variante: 'neutro', tamanho: 'md' })}
+                >
+                  {proximo.rotulo}
+                </Link>
+              </nav>
+            ) : null}
+          </div>
         ) : (
           <FormularioEmpresa
             acao={salvarEmpresa}
             tokenCsrf={tokenCsrfDaPagina('CENTRAL', ctx.sessaoId)}
-            gravado={paraFormulario(lead, contatosDoCadastro(db, ctx, lead.id))}
+            gravado={paraFormulario(lead, contatos)}
             digitado={digitado}
             rascunho={
               temRascunho && rascunho

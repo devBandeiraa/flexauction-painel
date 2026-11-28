@@ -52,10 +52,19 @@ const ORG = 'org_verif40';
 const LEAD = 'lead_verif40';
 const ADMIN = 'usr_verif40_admin';
 const CONSULTA = 'usr_verif40_consulta';
+/** Agulhas: valores gravados que a tela em leitura tem de mostrar. */
+const FANTASIA = 'Leilões Verificados 4.0';
+const EMAIL_GERAL = 'contato@verif40.test';
+const USUARIOS_SISTEMA = 1337;
+/** Como a tela escreve esse número: pt-BR agrupa o milhar. */
+const USUARIOS_SISTEMA_NA_TELA = '1.337';
+const CPF_INTEIRO = '529.982.247-25';
+const CPF_MASCARADO = '***.982.247-**';
 
 function limpar() {
   db.run('DELETE FROM memberships WHERE user_id IN (?, ?)', [ADMIN, CONSULTA]);
   db.run('DELETE FROM users WHERE id IN (?, ?)', [ADMIN, CONSULTA]);
+  db.run('DELETE FROM lead_respostas_questionario WHERE lead_id = ?', [LEAD]);
   db.run('DELETE FROM leads WHERE id = ?', [LEAD]);
   db.run('DELETE FROM organizations WHERE id = ?', [ORG]);
 }
@@ -67,11 +76,22 @@ function criarMassa() {
      VALUES (?, 'Verificação 4.0 Leilões Ltda', '31222333000181', ?, ?)`,
     [ORG, ts, ts],
   );
+  // Dados gravados de propósito: o passo em leitura tem de mostrar o que está
+  // no banco para quem não pode editar. Lead só com razão social mediria o nada.
   db.run(
     `INSERT INTO leads (id, organization_id, status, status_em, razao_social, cnpj,
+                        nome_fantasia, cidade, uf, email_geral, telefone_geral,
+                        representante_nome, representante_cpf,
                         criado_em, atualizado_em)
-     VALUES (?, ?, 'RASCUNHO', ?, 'Verificação 4.0 Leilões Ltda', '31222333000181', ?, ?)`,
-    [LEAD, ORG, ts, ts, ts],
+     VALUES (?, ?, 'RASCUNHO', ?, 'Verificação 4.0 Leilões Ltda', '31222333000181',
+             ?, 'Curitiba', 'PR', ?, '4133334444', 'Alice Admin', '52998224725', ?, ?)`,
+    [LEAD, ORG, ts, FANTASIA, EMAIL_GERAL, ts, ts],
+  );
+  db.run(
+    `INSERT INTO lead_respostas_questionario
+       (id, organization_id, lead_id, pergunta, valor_numero, respondido_em, atualizado_em)
+     VALUES (?, ?, ?, 'usuarios_sistema', ?, ?, ?)`,
+    ['lrq_verif40', ORG, LEAD, USUARIOS_SISTEMA, ts, ts],
   );
   for (const [id, nome, email, papel] of [
     [ADMIN, 'Alice Admin', 'verif40admin@cliente.test', 'rol_cli_admin'],
@@ -152,6 +172,30 @@ async function abrir(nome, caminho, largura, altura, celular) {
 
 const AVISO_RECUSA = 'não pode';
 
+/**
+ * O que a leitura tem de mostrar em cada passo, por quem não pode editar.
+ *
+ * Um valor por tipo de dado, e não a lista inteira: o que se vigia aqui é a
+ * tela ter trocado o formulário por **leitura do que está gravado**, não a
+ * ordem dos campos.
+ */
+const EM_LEITURA = {
+  empresa: [
+    ['nome fantasia', FANTASIA],
+    ['e-mail geral', EMAIL_GERAL],
+    ['cidade', 'Curitiba'],
+  ],
+  questionario: [
+    ['pergunta do questionário', 'Usuários cadastrados no sistema'],
+    // Número distintivo de propósito: '37' casaria com qualquer "37" da página.
+    ['resposta do questionário', USUARIOS_SISTEMA_NA_TELA],
+  ],
+  revisao: [
+    ['nome fantasia', FANTASIA],
+    ['e-mail geral', EMAIL_GERAL],
+  ],
+};
+
 try {
   for (const [papel, userId, podeEditar] of [
     ['admin', ADMIN, true],
@@ -189,6 +233,23 @@ try {
           }
           if (passo !== 'painel' && !texto.toLowerCase().includes(AVISO_RECUSA)) {
             problemas.push(`${nome}: a tela não diz que este perfil não pode alterar o cadastro`);
+          }
+          // Sem formulário, a tela ainda tem de mostrar o que está gravado:
+          // recusa sem dado nenhum deixava o perfil de consulta sem o cadastro
+          // que ele tem permissão para ler.
+          for (const [agulha, valor] of EM_LEITURA[passo] ?? []) {
+            if (!texto.includes(valor)) {
+              problemas.push(`${nome}: ${agulha} não aparece na leitura (${valor})`);
+            }
+          }
+          // E o CPF do representante sai mascarado para quem não edita.
+          if (passo === 'empresa' || passo === 'revisao') {
+            if (texto.includes(CPF_INTEIRO)) {
+              problemas.push(`${nome}: CPF do representante inteiro na tela de quem só lê`);
+            }
+            if (!texto.includes(CPF_MASCARADO)) {
+              problemas.push(`${nome}: o CPF do representante não aparece nem mascarado`);
+            }
           }
           console.log(`    consulta: campos=${campos} botoes=${botoes}`);
         }

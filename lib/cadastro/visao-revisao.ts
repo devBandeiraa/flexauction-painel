@@ -25,7 +25,13 @@
 import type { Banco } from '../db/driver.ts';
 import type { Contexto } from '../tenant/contexto.ts';
 import { dataHoraBR } from '../dominio/formato.ts';
-import { formatarCep, formatarCnpj, formatarCpf, formatarTelefone } from '../dominio/documentos-br.ts';
+import {
+  cpfMascarado,
+  formatarCep,
+  formatarCnpj,
+  formatarCpf,
+  formatarTelefone,
+} from '../dominio/documentos-br.ts';
 import { descricaoPublica, rotuloPublico, type StatusLead } from '../dominio/lead-status.ts';
 import {
   obrigatoriedadeConhecida,
@@ -52,6 +58,7 @@ import {
 } from './envio.ts';
 import { obrigatoriasFaltando, respostasDoCadastro } from './questionario.ts';
 import { ROTA_DOCUMENTOS, ROTA_EMPRESA, ROTA_QUESTIONARIO } from './passos.ts';
+import { podeEditarCadastro } from './guardas.ts';
 
 export type ItemRevisao = {
   rotulo: string;
@@ -105,6 +112,13 @@ export type VisaoRevisao = {
   podeEnviar: boolean;
   /** `true` quando este cadastro já saiu de rascunho. */
   cadastroEnviado: boolean;
+  /**
+   * `true` quando o link "Corrigir" de cada bloco leva a algum lugar útil.
+   *
+   * Corrigir é editar: sem `cadastro.editar`, ou com o cadastro já enviado, o
+   * link levaria a um passo que recusa a gravação — convite a uma recusa.
+   */
+  podeCorrigir: boolean;
 };
 
 /**
@@ -214,7 +228,10 @@ function cidadeUf(lead: LeadDoCadastro): string | null {
 export function gruposDaRevisao(
   lead: LeadDoCadastro,
   contatos: ReturnType<typeof contatosDoCadastro>,
+  opcoes: { cpfIntegral?: boolean } = {},
 ): GrupoRevisao[] {
+  // Mascarado por omissão: quem chama tem de dizer que pode ver o CPF inteiro.
+  const cpf = opcoes.cpfIntegral === true ? formatarCpf : cpfMascarado;
   const grupos: GrupoRevisao[] = [
     {
       chave: 'identificacao',
@@ -255,17 +272,13 @@ export function gruposDaRevisao(
       rota: ROTA_EMPRESA,
       itens: [
         { rotulo: 'Nome', valor: limpar(lead.representante_nome) },
-        // CPF inteiro, e de propósito: quem lê esta tela é o próprio
-        // representante conferindo o que digitou, e máscara aqui esconderia
-        // justamente o erro de digitação que a revisão existe para pegar.
-        //
-        // Atenção para a fase 3: o comentário da migração 006_cadastro.sql
-        // diz que este campo só é lido por papel com documento.sensivel.ler
-        // e que a leitura é auditada. Isso ainda não existe em lugar nenhum:
-        // é requisito da ficha do cliente no Painel (tarefa 3.9), onde quem
-        // lê deixa de ser o dono do dado. cpfMascarado já está pronto e
-        // testado em lib/dominio/documentos-br.ts, esperando esse uso.
-        { rotulo: 'CPF', valor: formatado(lead.representante_cpf, formatarCpf) },
+        // CPF inteiro só para quem edita o cadastro, mascarado para os outros.
+        // Quem edita é o administrador que informou o dado: para ele a máscara
+        // esconderia justamente o erro de digitação que a revisão pega. Os outros
+        // papéis da empresa (consulta, financeiro, técnico) leem o cadastro sem
+        // precisar do CPF do representante, e dado pessoal que a tela não usa é
+        // dado que ela não mostra.
+        { rotulo: 'CPF', valor: formatado(lead.representante_cpf, cpf) },
         { rotulo: 'Cargo', valor: limpar(lead.representante_cargo) },
         { rotulo: 'Poderes de representação', valor: limpar(lead.representante_poderes) },
       ],
@@ -320,7 +333,9 @@ export function visaoDaRevisao(db: Banco, ctx: Contexto): VisaoRevisao | null {
 
   return {
     lead,
-    grupos: gruposDaRevisao(lead, contatosDoCadastro(db, ctx, lead.id)),
+    grupos: gruposDaRevisao(lead, contatosDoCadastro(db, ctx, lead.id), {
+      cpfIntegral: podeEditarCadastro(ctx),
+    }),
     documentos: revisarDocumentos(exigenciasDeDocumento(db, ctx, lead.id)),
     rotaDocumentos: ROTA_DOCUMENTOS,
     questionario: revisarQuestionario(respostas),
@@ -331,6 +346,7 @@ export function visaoDaRevisao(db: Banco, ctx: Contexto): VisaoRevisao | null {
     // se pode enviar — ela desenha a decisão que o serviço de envio toma.
     podeEnviar: lead.status === 'RASCUNHO' && pendencias.length === 0,
     cadastroEnviado: lead.status !== 'RASCUNHO',
+    podeCorrigir: lead.status === 'RASCUNHO' && podeEditarCadastro(ctx),
   };
 }
 

@@ -18,6 +18,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bancoMigrado } from '../ajuda/banco.ts';
+import { ctxComPapel } from '../ajuda/cenario.ts';
 import type { Banco } from '../../lib/db/driver.ts';
 import { enviarDocumento } from '../../lib/documentos/upload.ts';
 import { exigenciasDeDocumento } from '../../lib/cadastro/envio.ts';
@@ -367,6 +368,46 @@ describe('revisão do cadastro', () => {
     assert.equal(visaoAlfa?.lead.id, alfa.leadId);
     assert.equal(visaoBeta?.lead.id, beta.leadId);
     assert.notEqual(visaoAlfa?.lead.cnpj, visaoBeta?.lead.cnpj);
+  });
+
+  test('o CPF do representante só sai inteiro para quem edita o cadastro', () => {
+    const db = bancoMigrado();
+    const cadastro = abrirCadastro(db, 'alfa', '11.222.333/0001-81');
+    preencherEmpresa(db, cadastro, { representanteCpf: '529.982.247-25' });
+
+    // O administrador informou o dado e confere o que digitou: inteiro.
+    const doAdmin = visaoDaRevisao(db, cadastro.ctx);
+    const cpfDoAdmin = doAdmin?.grupos
+      .find((g) => g.chave === 'representante')
+      ?.itens.find((i) => i.rotulo === 'CPF')?.valor;
+    assert.equal(cpfDoAdmin, '529.982.247-25');
+
+    // Papel de consulta lê o cadastro, não o CPF do representante.
+    const consulta = ctxComPapel(db, 'CLIENTE_CONSULTA', cadastro.orgId);
+    const daConsulta = visaoDaRevisao(db, consulta);
+    const cpfDaConsulta = daConsulta?.grupos
+      .find((g) => g.chave === 'representante')
+      ?.itens.find((i) => i.rotulo === 'CPF')?.valor;
+    assert.equal(cpfDaConsulta, '***.982.247-**');
+    assert.ok(!JSON.stringify(daConsulta?.grupos).includes('529.982.247-25'));
+    assert.ok(!JSON.stringify(daConsulta?.grupos).includes('52998224725'));
+    db.close();
+  });
+
+  test('gruposDaRevisao mascara o CPF quando ninguém pediu o integral', () => {
+    const db = bancoMigrado();
+    const cadastro = abrirCadastro(db, 'alfa', '11.222.333/0001-81');
+    preencherEmpresa(db, cadastro, { representanteCpf: '529.982.247-25' });
+    const lead = cadastroAberto(db, cadastro.ctx);
+    assert.ok(lead);
+
+    // Omissão é a opção segura: quem quer o CPF inteiro tem de dizer.
+    const grupos = gruposDaRevisao(lead, {});
+    const cpf = grupos
+      .find((g) => g.chave === 'representante')
+      ?.itens.find((i) => i.rotulo === 'CPF')?.valor;
+    assert.equal(cpf, '***.982.247-**');
+    db.close();
   });
 
   test('gruposDaRevisao não quebra com lead vazio', () => {
