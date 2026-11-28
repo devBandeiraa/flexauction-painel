@@ -45,7 +45,7 @@ const { criarSessao } = await import('../../lib/auth/sessao.ts');
 const { NOME_COOKIE } = await import('../../lib/auth/cookie.ts');
 const { abrirNavegador, novaAba } = await import('./cdp.mjs');
 
-const BASE = process.env.VERIF_BASE ?? 'http://localhost:3001';
+const BASE = process.env.APP_URL ?? process.env.VERIF_BASE ?? 'http://localhost:3001';
 const DESTINO = process.argv[2] ?? 'docs/relatorios/capturas/fase-3';
 const db = abrirBanco('var/flex-dev.sqlite');
 const ts = new Date().toISOString();
