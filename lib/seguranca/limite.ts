@@ -41,6 +41,7 @@ export type AcaoLimitada =
   | 'cadastro.criar'
   | 'cadastro.email.reenviar'
   | 'documento.upload'
+  | 'convite.aceitar'
   | 'api.mutacao';
 
 /**
@@ -70,6 +71,11 @@ export function limites(): Record<AcaoLimitada, Limite> {
     'cadastro.criar': { janelaSegundos: 60 * 60, porIp: 10, porIdentidade: 3 },
     'cadastro.email.reenviar': { janelaSegundos: 60 * 60, porIp: 20, porIdentidade: 5 },
     'documento.upload': { janelaSegundos: 10 * 60, porIp: 60, porIdentidade: 30 },
+    // Aceite de convite (seção 5.3): superfície pública sem identidade — quem
+    // aceita ainda não tem conta —, então quem segura a enxurrada é o teto por
+    // IP. Dez por hora é folgado para quem erra a senha algumas vezes e
+    // apertado para quem varre tokens.
+    'convite.aceitar': { janelaSegundos: 60 * 60, porIp: 10, porIdentidade: 5 },
     // Teto geral de mutação autenticada: pega laço descontrolado e script.
     'api.mutacao': { janelaSegundos: 60, porIp: 120, porIdentidade: 60 },
   };

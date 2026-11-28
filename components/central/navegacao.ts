@@ -10,7 +10,7 @@ import type { ItemCentral } from './MolduraCentral';
  * de item que leva a uma tela de "sem permissão", porque menu que mostra o que
  * a pessoa não pode usar ensina errado o que o sistema faz.
  *
- * Hoje são cinco itens. "Início" é o resumo da conta (seção 5.1) e não tem
+ * Hoje são seis itens. "Início" é o resumo da conta (seção 5.1) e não tem
  * permissão própria: é a raiz da área, e quem entrou na Central entrou nela.
  * "Cadastro" cobre o preenchimento, o acompanhamento e os pedidos de
  * complementação da seção 4.6, e exige `cadastro.ler` — a mesma chave que a
@@ -44,6 +44,15 @@ export function navegacaoDaCentral(ctx: Contexto, caminhoAtual: string): ItemCen
   // vice-versa —, então o item está fora do bloco acima de propósito.
   if (pode(ctx, 'documento.ler')) {
     itens.push({ rotulo: 'Documentos', href: '/central/documentos' });
+  }
+
+  // "Usuários" é quem tem acesso à Central pela empresa (seção 5.3, tarefa
+  // 4.8), com permissão própria: `usuario.ler`, a mesma chave que o serviço
+  // exige. Fora do bloco do cadastro de propósito — consulta e técnico vêem o
+  // cadastro e **não** vêem a lista de usuários, e o item seguiria o perfil
+  // errado se acompanhasse `cadastro.ler`.
+  if (pode(ctx, 'usuario.ler')) {
+    itens.push({ rotulo: 'Usuários', href: '/central/usuarios' });
   }
 
   return itens.map((item) => ({

@@ -31,7 +31,17 @@ export const ROTA_MFA: Record<Area, string> = {
  * Tudo o que não está nesta lista exige sessão — a regra é fechada por padrão,
  * então rota nova nasce protegida em vez de nascer aberta por esquecimento.
  */
-export const SUFIXOS_PUBLICOS = ['/login', '/recuperar-senha', '/redefinir-senha'] as const;
+export const SUFIXOS_PUBLICOS = [
+  '/login',
+  '/recuperar-senha',
+  '/redefinir-senha',
+  // `/convite` é a tela em que a pessoa convidada cria a conta (seção 5.3): ela
+  // ainda não tem sessão, e exigir uma mandaria o convidado para o login, que é
+  // onde ele não consegue entrar. Vale nas duas áreas porque o mapa é comum, e
+  // a área sem convite simplesmente não tem a rota. A autorização ali é o token
+  // do link, conferido por `lerConvitePorToken`.
+  '/convite',
+] as const;
 
 /** Área de uma rota de aplicação, ou `null` se a rota não pertence a nenhuma. */
 export function areaDaRotaDeApp(caminho: string): Area | null {

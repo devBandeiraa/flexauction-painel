@@ -54,7 +54,9 @@ export type PrefixoId =
   | 'ace'
   // Pedido de alteração de dado sensível (017_solicitacoes_cadastrais.sql,
   // tarefa 4.4).
-  | 'slc';
+  | 'slc'
+  // Convite de colaborador da empresa (019_convites.sql, tarefa 4.8).
+  | 'cvt';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

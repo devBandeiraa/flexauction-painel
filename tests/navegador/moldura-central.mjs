@@ -186,7 +186,18 @@ const ITENS_DA_CENTRAL = [
   '/central/contatos',
   '/central/documentos',
 ];
-const ESPERADO = { curta: ITENS_DA_CENTRAL, longa: ITENS_DA_CENTRAL };
+
+/**
+ * A navegação não é a mesma para as duas contas desde a tarefa 4.8: "Usuários"
+ * exige `usuario.ler`, que só o administrador da empresa tem (`001_base.sql`).
+ * A conta "curta" é administradora e vê o item; a "longa" é de consulta e não
+ * vê. Esperar a mesma lista para as duas apagaria justamente a regra de que o
+ * menu só mostra o que o perfil abre.
+ */
+const ESPERADO = {
+  curta: [...ITENS_DA_CENTRAL, '/central/usuarios'],
+  longa: ITENS_DA_CENTRAL,
+};
 
 try {
   for (const empresa of EMPRESAS) {

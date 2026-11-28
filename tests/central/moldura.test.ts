@@ -108,6 +108,11 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
           '/central/minha-empresa',
           '/central/contatos',
           '/central/documentos',
+          // "Usuários" só para quem administra a conta: `usuario.ler` é do
+          // administrador da empresa, e de nenhum outro perfil de cliente
+          // (`001_base.sql`). É a diferença que o item novo da tarefa 4.8
+          // introduz nesta lista.
+          ...(papel === 'CLIENTE_ADMIN' ? ['/central/usuarios'] : []),
         ],
         `navegação inesperada para ${papel}`,
       );

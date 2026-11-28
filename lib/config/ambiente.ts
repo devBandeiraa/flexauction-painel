@@ -113,6 +113,19 @@ export const config = {
     return inteiro('RESET_SENHA_MAX_POR_HORA', 3);
   },
   /**
+   * Validade do convite de colaborador, em horas (seção 5.3). Três dias: o
+   * convite chega no e-mail de trabalho de alguém que pode estar de folga, e
+   * prazo de minutos — como no reset de senha — faria a empresa reenviar
+   * convite a cada tentativa.
+   */
+  get conviteValidadeHoras() {
+    return inteiro('CONVITE_VALIDADE_HORAS', 72);
+  },
+  /** Quantos convites uma empresa envia por dia. Limite contra enxurrada. */
+  get conviteMaxPorDia() {
+    return inteiro('CONVITE_MAX_POR_DIA', 20);
+  },
+  /**
    * Há proxy reverso confiável na frente? Só com isto ligado o cabeçalho
    * `x-forwarded-for` é lido; sem proxy na frente ele é forjável por qualquer
    * cliente, e o limite por IP viraria teatro.
