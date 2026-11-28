@@ -17,6 +17,12 @@ import {
   verificarSegundoFator,
 } from '@/lib/auth/fluxo-mfa';
 import type { EstadoMfa } from '@/lib/auth/estados';
+import {
+  processarConfirmacaoDoSegundoFator,
+  processarDesativacaoDoSegundoFator,
+  processarInicioDoSegundoFator,
+  type EstadoSeguranca,
+} from '@/lib/central/fluxo-seguranca';
 import { RAIZ_DA_AREA, ROTA_MFA } from '@/lib/auth/rotas';
 import {
   cabecalhosAtuais,
@@ -111,6 +117,33 @@ export async function verificarMfaDaCentral(
   const resultado = verificarSegundoFator(AREA, dados);
   if (resultado.ok) redirect(RAIZ_DA_AREA[AREA]);
   return resultado.estado;
+}
+
+// ---------------------------------------------------------------------------
+// Segundo fator da própria conta, na tela de segurança da Central (seção 8;
+// tarefa 4.14). Casca: cada função só nomeia a sua etapa. A conta é a da
+// sessão — nenhuma das três aceita identificador de usuário.
+// ---------------------------------------------------------------------------
+
+export async function iniciarSegundoFatorDaConta(
+  _anterior: EstadoSeguranca,
+  dados: FormData,
+): Promise<EstadoSeguranca> {
+  return processarInicioDoSegundoFator(dados);
+}
+
+export async function confirmarSegundoFatorDaConta(
+  _anterior: EstadoSeguranca,
+  dados: FormData,
+): Promise<EstadoSeguranca> {
+  return processarConfirmacaoDoSegundoFator(dados);
+}
+
+export async function desativarSegundoFatorDaConta(
+  _anterior: EstadoSeguranca,
+  dados: FormData,
+): Promise<EstadoSeguranca> {
+  return processarDesativacaoDoSegundoFator(dados);
 }
 
 /** Aplica a senha nova a partir do token do e-mail. */

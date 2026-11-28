@@ -13,6 +13,7 @@
  * repositório, que recusa consulta a `organizations` sem o filtro, e o usuário
  * é lido pelo `ctx.userId` da sessão, nunca por identificador vindo da URL.
  */
+import { temMfaConfirmado } from '../auth/mfa.ts';
 import { exigirEscopo } from '../auth/rbac.ts';
 import type { Banco } from '../db/driver.ts';
 import { repositorio } from '../db/repositorio.ts';
@@ -22,6 +23,15 @@ export type IdentidadeDaCentral = {
   /** Nome fantasia quando houver, razão social quando não. `null` sem cadastro. */
   empresa: string | null;
   usuario: { nome: string; email: string; papel: string };
+  /**
+   * A conta desta sessão tem segundo fator ativo (tarefa 4.14).
+   *
+   * Mora aqui, e não numa consulta por página, porque é a navegação que o usa:
+   * o item "Segurança" tem de aparecer para quem tem um fator a desligar, mesmo
+   * que o papel atual não pudesse ativá-lo. Fato sobre a própria conta, lido
+   * por `ctx.userId`, sem recorte de empresa a esquecer.
+   */
+  temSegundoFator: boolean;
 };
 
 export function identidadeDaCentral(db: Banco, ctx: Contexto): IdentidadeDaCentral {
@@ -41,6 +51,7 @@ export function identidadeDaCentral(db: Banco, ctx: Contexto): IdentidadeDaCentr
   }>('organizations', orgIdObrigatorio(ctx));
 
   return {
+    temSegundoFator: temMfaConfirmado(db, ctx.userId),
     // O nome fantasia é como a empresa se reconhece; a razão social é o que
     // está no contrato. Na identificação do cabeçalho vale o primeiro, e a
     // razão social continua inteira na tela do cadastro.

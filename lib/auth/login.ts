@@ -27,7 +27,7 @@ import type { Banco } from '../db/driver.ts';
 import { config } from '../config/ambiente.ts';
 import { novoId } from '../dominio/id.ts';
 import { gerarHashSenha, verificarSenha } from './password.ts';
-import { mfaObrigatorioPara } from './mfa.ts';
+import { mfaExigidoNoLogin } from './mfa.ts';
 import { criarSessao, revogarSessao, type EscopoSessao, type Sessao } from './sessao.ts';
 import { ACAO, registrarAutenticacao } from '../auditoria.ts';
 import { perdoarIdentidade } from '../seguranca/limite.ts';
@@ -385,7 +385,9 @@ export function autenticar(
     // `mfaExigido = false` — segundo fator contornado por uma janela
     // (seção 8). A releitura do vínculo acima confere a existência, não o
     // papel.
-    const mfaExigido = mfaObrigatorioPara(db, usuario.id);
+    // `mfaExigidoNoLogin` e não `mfaObrigatorioPara`: além do papel, conta o
+    // segundo fator que a própria pessoa ativou na Central (tarefa 4.14).
+    const mfaExigido = mfaExigidoNoLogin(db, usuario.id);
 
     if (hashNovo) {
       // Condicionado ao hash que esta verificação leu (D-212, D-272). Sem a

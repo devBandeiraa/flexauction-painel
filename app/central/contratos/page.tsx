@@ -45,7 +45,9 @@ export default function ContratosPage({
     <MolduraCentral
       empresa={identidade.empresa}
       usuario={{ nome: identidade.usuario.nome, papel: identidade.usuario.papel }}
-      navegacao={navegacaoDaCentral(ctx, ROTA_CONTRATOS_CENTRAL)}
+      navegacao={navegacaoDaCentral(ctx, ROTA_CONTRATOS_CENTRAL, {
+        temSegundoFator: identidade.temSegundoFator,
+      })}
       acaoSair={sairDaCentral}
       tokenCsrf={tokenCsrf}
     >

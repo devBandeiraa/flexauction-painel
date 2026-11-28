@@ -44,7 +44,9 @@ export default function ContatosPage() {
     <MolduraCentral
       empresa={identidade.empresa}
       usuario={{ nome: identidade.usuario.nome, papel: identidade.usuario.papel }}
-      navegacao={navegacaoDaCentral(ctx, ROTA)}
+      navegacao={navegacaoDaCentral(ctx, ROTA, {
+        temSegundoFator: identidade.temSegundoFator,
+      })}
       acaoSair={sairDaCentral}
       tokenCsrf={tokenCsrf}
     >

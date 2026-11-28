@@ -131,6 +131,11 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
           // o ambiente ainda bloqueado, porque a tela é onde a empresa
           // descobre o que falta.
           ...(COM_ACESSO.includes(papel) ? ['/central/acesso'] : []),
+          // "Segurança" é o segundo fator da própria conta (tarefa 4.14). Não
+          // segue permissão, e sim o papel: a seção 8 oferece o fator ao
+          // administrador do cliente, e é a conta dele que ele administra —
+          // permissão descreve o que um papel faz sobre os dados da empresa.
+          ...(papel === 'CLIENTE_ADMIN' ? ['/central/seguranca'] : []),
         ],
         `navegação inesperada para ${papel}`,
       );

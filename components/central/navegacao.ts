@@ -1,4 +1,5 @@
 import { pode } from '@/lib/auth/rbac';
+import { PAPEIS_QUE_GERENCIAM_O_PROPRIO_FATOR } from '@/lib/central/seguranca-tipos';
 import type { Contexto } from '@/lib/tenant/contexto';
 import type { ItemCentral } from './MolduraCentral';
 
@@ -26,7 +27,11 @@ import type { ItemCentral } from './MolduraCentral';
  * Faturas, infraestrutura e chamados entram aqui nas tarefas que os
  * construírem, uma por uma.
  */
-export function navegacaoDaCentral(ctx: Contexto, caminhoAtual: string): ItemCentral[] {
+export function navegacaoDaCentral(
+  ctx: Contexto,
+  caminhoAtual: string,
+  extras: { temSegundoFator?: boolean } = {},
+): ItemCentral[] {
   const itens: ItemCentral[] = [{ rotulo: 'Início', href: '/central' }];
 
   if (pode(ctx, 'cadastro.ler')) {
@@ -77,6 +82,20 @@ export function navegacaoDaCentral(ctx: Contexto, caminhoAtual: string): ItemCen
   // para ser respondida.
   if (pode(ctx, 'acesso_produto.usar')) {
     itens.push({ rotulo: 'Acesso', href: '/central/acesso' });
+  }
+
+  // "Segurança" é o segundo fator da **própria** conta (seção 8, tarefa 4.14).
+  // Não tem permissão no catálogo, e não deveria ter: permissão é o que um
+  // papel pode fazer sobre os dados da empresa, e aqui a pessoa age só sobre a
+  // conta dela.
+  //
+  // Duas razões para o item, e a segunda não é detalhe: o papel pode **ativar**
+  // o fator, ou a conta já **tem** um fator ativo. Quem ativou como
+  // administrador e depois passou o bastão continua entrando com o segundo
+  // fator, e esta é a única tela que o desliga — sem a segunda razão, o item
+  // sumia justamente para quem mais precisa dele.
+  if (PAPEIS_QUE_GERENCIAM_O_PROPRIO_FATOR.includes(ctx.papel) || extras.temSegundoFator) {
+    itens.push({ rotulo: 'Segurança', href: '/central/seguranca' });
   }
 
   return itens.map((item) => ({

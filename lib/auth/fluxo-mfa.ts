@@ -84,7 +84,7 @@ export function iniciarInscricao(area: Area, dados: FormData): void {
  * por convite ou por outro administrador) é decisão de política, e está nas
  * "Pendências humanas" do progresso.
  */
-function avisarInscricao(db: Banco, userId: string): void {
+export function avisarInscricao(db: Banco, userId: string): void {
   const usuario = db.one<{ email: string; nome: string }>(
     'SELECT email, nome FROM users WHERE id = ?',
     [userId],

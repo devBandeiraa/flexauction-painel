@@ -41,6 +41,21 @@ import {
 } from './totp.ts';
 
 export const QUANTIDADE_CODIGOS_RECUPERACAO = 10;
+
+/**
+ * De onde veio o pedido, para a trilha (seção 8).
+ *
+ * Opcional e no fim da assinatura de propósito: o fluxo de login grava o que
+ * sabe e as chamadas antigas continuam valendo. Quando a borda sabe o IP, a
+ * sessão e a empresa — é o caso da tela da Central (tarefa 4.14) —, a linha da
+ * trilha passa a ter origem completa em vez de só a área.
+ */
+export type OrigemMfa = {
+  ip?: string | null;
+  userAgent?: string | null;
+  sessaoId?: string | null;
+  organizationId?: string | null;
+};
 const EMISSOR = 'FlexAuction';
 const VERSAO_CIFRA = 'v1';
 
@@ -127,6 +142,32 @@ export function mfaObrigatorioPara(db: Banco, userId: string): boolean {
     [userId],
   );
   return papeis.some((p) => papelExigeMfa(p.chave));
+}
+
+/** Existe segundo fator **confirmado** para este usuário? */
+export function temMfaConfirmado(db: Banco, userId: string): boolean {
+  const registro = db.one<{ confirmado_em: string | null }>(
+    'SELECT confirmado_em FROM mfa_secrets WHERE user_id = ?',
+    [userId],
+  );
+  return Boolean(registro?.confirmado_em);
+}
+
+/**
+ * A sessão deste login nasce com segundo fator pendente?
+ *
+ * Duas razões independentes, e é por isso que esta função existe separada de
+ * `mfaObrigatorioPara` (tarefa 4.14): o papel exige o fator, **ou** a pessoa
+ * escolheu ativá-lo. Sem o segundo caso, o MFA opcional do administrador do
+ * cliente não protegeria nada — a conta guardaria um segredo confirmado e o
+ * login continuaria pedindo só a senha, que é o contrário do que a pessoa
+ * pediu ao ativar.
+ *
+ * Quem desativa volta a entrar só com a senha, e isso é escolha dela: o
+ * registro deixa de existir e a trilha guarda quem desativou e quando.
+ */
+export function mfaExigidoNoLogin(db: Banco, userId: string): boolean {
+  return mfaObrigatorioPara(db, userId) || temMfaConfirmado(db, userId);
 }
 
 export function estadoMfa(db: Banco, userId: string): EstadoMfa {
@@ -227,6 +268,7 @@ export function confirmarInscricaoMfa(
   userId: string,
   codigo: string,
   agora = new Date(),
+  origem: OrigemMfa = {},
 ): ResultadoConfirmacao {
   const u = usuario(db, userId);
   const registro = db.one<{ id: string; segredo_cifrado: string; confirmado_em: string | null }>(
@@ -283,6 +325,7 @@ export function confirmarInscricaoMfa(
         userId,
         email: u.email,
         nome: u.nome,
+        ...origem,
         detalhe: { algoritmo: ALGORITMO_TOTP, codigosRecuperacao: codigos.length },
       },
       agora,
@@ -313,13 +356,22 @@ export function verificarMfa(
   userId: string,
   codigo: string,
   agora = new Date(),
+  origem: OrigemMfa = {},
 ): ResultadoVerificacaoMfa {
   const u = usuario(db, userId);
   const area = areaDoEscopo(u.escopo);
   const registrarFalha = (motivo: MotivoFalhaMfa) => {
     registrarAutenticacao(
       db,
-      { acao: ACAO.mfaFalha, area, userId, email: u.email, nome: u.nome, detalhe: { motivo } },
+      {
+        acao: ACAO.mfaFalha,
+        area,
+        userId,
+        email: u.email,
+        nome: u.nome,
+        ...origem,
+        detalhe: { motivo },
+      },
       agora,
     );
     log.warn('mfa.falha', { userId, motivo });
@@ -361,7 +413,15 @@ export function verificarMfa(
       if (alteradas !== 1) return false;
       registrarAutenticacao(
         db,
-        { acao: ACAO.mfaVerificado, area, userId, email: u.email, nome: u.nome, detalhe: { via: 'totp' } },
+        {
+          acao: ACAO.mfaVerificado,
+          area,
+          userId,
+          email: u.email,
+          nome: u.nome,
+          ...origem,
+          detalhe: { via: 'totp' },
+        },
         agora,
       );
       return true;
@@ -405,6 +465,7 @@ export function verificarMfa(
         userId,
         email: u.email,
         nome: u.nome,
+        ...origem,
         detalhe: { via: 'recuperacao', restantes: sobrando },
       },
       agora,
@@ -462,7 +523,13 @@ export function regerarCodigosRecuperacao(db: Banco, userId: string, agora = new
  * Desativa o MFA. Recusa quando o papel do usuário o torna obrigatório — a
  * equipe administrativa da Flex não escolhe ficar sem segundo fator.
  */
-export function desativarMfa(db: Banco, userId: string, agora = new Date()): void {
+export function desativarMfa(
+  db: Banco,
+  userId: string,
+  agora = new Date(),
+  origem: OrigemMfa = {},
+  motivo = 'desativado_pelo_usuario',
+): void {
   const u = usuario(db, userId);
   if (mfaObrigatorioPara(db, userId)) {
     throw new Error('O papel deste usuário exige MFA; não é possível desativar.');
@@ -478,7 +545,8 @@ export function desativarMfa(db: Banco, userId: string, agora = new Date()): voi
         userId,
         email: u.email,
         nome: u.nome,
-        detalhe: { motivo: 'desativado_pelo_usuario' },
+        ...origem,
+        detalhe: { motivo },
       },
       agora,
     );

@@ -78,7 +78,9 @@ export default function DocumentosDaEmpresaPage({
     <MolduraCentral
       empresa={identidade.empresa}
       usuario={{ nome: identidade.usuario.nome, papel: identidade.usuario.papel }}
-      navegacao={navegacaoDaCentral(ctx, ROTA_DOCUMENTOS_CENTRAL)}
+      navegacao={navegacaoDaCentral(ctx, ROTA_DOCUMENTOS_CENTRAL, {
+        temSegundoFator: identidade.temSegundoFator,
+      })}
       acaoSair={sairDaCentral}
       tokenCsrf={tokenCsrf}
     >
