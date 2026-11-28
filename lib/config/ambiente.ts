@@ -189,6 +189,22 @@ export const config = {
   get assinaturaEletronicaNivel() {
     return texto('ASSINATURA_ELETRONICA_NIVEL', 'ACEITE_ELETRONICO');
   },
+  get pagamentoAdaptador() {
+    return texto('PAGAMENTO_ADAPTADOR', 'dev');
+  },
+  /**
+   * A cobrança passa pelo gateway? Nasce desligada: nenhum fornecedor foi
+   * escolhido (seção 9 diz, por escrito, que a escolha ainda precisa ser
+   * definida), e ligar sem conta aprovada só produziria erro na hora de cobrar.
+   * Quem lê isto é `pagamentoAtivo()`, que também exige adaptador real.
+   */
+  get pagamentoAtiva() {
+    return booleano('PAGAMENTO_ATIVA', false);
+  },
+  /** Moeda das cobranças. Uma só hoje; existe para o código não presumir. */
+  get pagamentoMoeda() {
+    return texto('PAGAMENTO_MOEDA', 'BRL');
+  },
   get whatsappAdaptador() {
     return texto('WHATSAPP_ADAPTADOR', 'dev');
   },

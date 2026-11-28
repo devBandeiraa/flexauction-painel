@@ -1,0 +1,67 @@
+/**
+ * Escolha do adaptador de pagamento.
+ *
+ * Duas chaves, duas decisões: `PAGAMENTO_ADAPTADOR` diz qual fornecedor atende
+ * e `PAGAMENTO_ATIVA` diz se a cobrança passa por ele. A segunda existe porque
+ * ter adaptador escrito não é o mesmo que estar autorizado a cobrar: conta
+ * aprovada, chaves de produção e homologação fiscal são passos humanos, e até
+ * eles acontecerem a plataforma registra a fatura e **não** finge cobrança.
+ *
+ * Hoje existe só `dev`, e ele nasce desligado.
+ */
+import { config } from '../../config/ambiente.ts';
+import { AdaptadorDesconhecidoError } from '../porta.ts';
+import { criarPortaPagamentoDev, INTEGRACAO, VARIAVEL_ADAPTADOR } from './dev.ts';
+import { MOEDAS, type Moeda, type PortaPagamento } from './porta.ts';
+
+export * from './porta.ts';
+export { criarPortaPagamentoDev, type PortaPagamentoDev } from './dev.ts';
+
+/** A moeda em uso. Uma lista fechada para que erro de digitação apareça aqui. */
+export class MoedaDesconhecidaError extends Error {
+  constructor(valor: string) {
+    super(`Moeda "${valor}" não é uma das aceitas: ${MOEDAS.join(', ')}.`);
+    this.name = 'MoedaDesconhecidaError';
+  }
+}
+
+export function moedaConfigurada(): Moeda {
+  const valor = config.pagamentoMoeda;
+  if (!(MOEDAS as readonly string[]).includes(valor)) throw new MoedaDesconhecidaError(valor);
+  return valor as Moeda;
+}
+
+const ADAPTADORES: Record<string, () => PortaPagamento> = {
+  dev: () => criarPortaPagamentoDev({ moeda: moedaConfigurada() }),
+};
+
+let porta: PortaPagamento | null = null;
+
+export function portaPagamento(): PortaPagamento {
+  if (porta) return porta;
+  const escolhido = config.pagamentoAdaptador;
+  const criar = ADAPTADORES[escolhido];
+  if (!criar) {
+    throw new AdaptadorDesconhecidoError(INTEGRACAO, escolhido, Object.keys(ADAPTADORES));
+  }
+  porta = criar();
+  return porta;
+}
+
+/** Troca a porta do processo. Serve ao teste e ao arranque de um adaptador novo. */
+export function definirPortaPagamento(nova: PortaPagamento | null): void {
+  porta = nova;
+}
+
+/**
+ * A cobrança automática está ligada?
+ *
+ * Duas condições: a configuração manda ligar **e** o adaptador em uso realiza
+ * operação real. A segunda metade é o que impede `PAGAMENTO_ATIVA=1` com
+ * adaptador `dev` de fazer a plataforma anunciar cobrança que nunca saiu.
+ */
+export function pagamentoAtivo(): boolean {
+  return config.pagamentoAtiva && portaPagamento().realizaOperacaoReal;
+}
+
+export { VARIAVEL_ADAPTADOR, INTEGRACAO };

@@ -62,7 +62,15 @@ export type PrefixoId =
   // quando houver fornecedor contratado.
   | 'asn'
   // Ficha de acesso ao sistema de leilões (100_acesso_produto.sql, tarefa 4.13).
-  | 'pac';
+  | 'pac'
+  // Financeiro (021_financeiro.sql, tarefas 5.1 a 5.7): assinatura, fatura,
+  // item de fatura, pagamento, cartão tokenizado e tentativa de cobrança.
+  | 'sub'
+  | 'inv'
+  | 'iit'
+  | 'pay'
+  | 'pmt'
+  | 'cbt';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

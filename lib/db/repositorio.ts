@@ -71,6 +71,17 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   // empresa, e o recorte por tenant é o que impede uma empresa ler o endereço
   // do ambiente de outra.
   product_access: 'organization_id',
+  // Financeiro (021_financeiro.sql). As seis carregam o tenant, e nas filhas o
+  // banco o exige por chave estrangeira composta — o que não dispensa o filtro
+  // aqui: a FK garante a quem a linha pertence, não que a consulta tenha
+  // perguntado pela empresa certa. Dinheiro e dado de cartão de uma empresa
+  // nunca aparecem na consulta de outra.
+  subscriptions: 'organization_id',
+  invoices: 'organization_id',
+  invoice_itens: 'organization_id',
+  payments: 'organization_id',
+  payment_method_tokens: 'organization_id',
+  cobranca_tentativas: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {
