@@ -56,7 +56,11 @@ export type PrefixoId =
   // tarefa 4.4).
   | 'slc'
   // Convite de colaborador da empresa (019_convites.sql, tarefa 4.8).
-  | 'cvt';
+  | 'cvt'
+  // Envelope da porta de assinatura eletrônica (seções 5.4 e 9, tarefa 4.12).
+  // Não há tabela: o envelope vive no provedor, e o id passa a ser o dele
+  // quando houver fornecedor contratado.
+  | 'asn';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

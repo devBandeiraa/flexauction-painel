@@ -13,6 +13,7 @@ import { pode } from '@/lib/auth/rbac';
 import { identidadeDaCentral } from '@/lib/central/identidade';
 import { meuContrato, ROTA_CONTRATOS_CENTRAL } from '@/lib/central/contratos';
 import { DECLARACAO_ACEITE_CENTRAL } from '@/lib/contratos/aceite-central';
+import { avisoDeFormalizacaoAtual } from '@/lib/integracoes/assinatura-eletronica';
 import { ROTA_ARQUIVO_CONTRATO } from '@/lib/contratos/rotas-arquivo';
 import {
   eMotivoRecusaEntrega,
@@ -102,6 +103,7 @@ export default function ContratoDaCentralPage({
       <ContratoDaEmpresa
       ficha={ficha}
       declaracao={DECLARACAO_ACEITE_CENTRAL}
+      avisoFormalizacao={avisoDeFormalizacaoAtual()}
       rotaArquivo={ROTA_ARQUIVO_CONTRATO}
         acaoAceitar={aceitarContratoNaCentral}
         tokenCsrf={tokenCsrf}

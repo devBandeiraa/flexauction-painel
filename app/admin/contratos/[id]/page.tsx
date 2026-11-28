@@ -18,6 +18,7 @@ import { banco } from '@/lib/db/driver';
 import { pode } from '@/lib/auth/rbac';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { aceitantesPossiveis, visaoDoContrato } from '@/lib/contratos/visao-contrato';
+import { avisoDeFormalizacaoAtual } from '@/lib/integracoes/assinatura-eletronica';
 import { sairDoPainel } from '../../acoes';
 import {
   abrirVersaoNovaDoContrato,
@@ -165,6 +166,7 @@ export default function ContratoPage({ params }: { params: { id: string } }) {
               aceitantes={
                 podeEditar ? aceitantesPossiveis(db, ctx, visao.contrato.organization_id) : []
               }
+              avisoFormalizacao={avisoDeFormalizacaoAtual()}
               acoes={{
                 enviar: enviarContratoAEmpresa,
                 aceitar: registrarAceiteDoContrato,

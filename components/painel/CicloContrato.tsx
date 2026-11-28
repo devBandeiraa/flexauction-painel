@@ -76,12 +76,20 @@ export function CicloContrato({
   tokenCsrf,
   podeEditar,
   aceitantes,
+  avisoFormalizacao,
   acoes,
 }: {
   visao: VisaoContrato;
   tokenCsrf: string;
   /** `contrato.editar` **e** as leituras de proposta e preço. */
   podeEditar: boolean;
+  /**
+   * O que a formalização em uso é, nas palavras do nível configurado (tarefa
+   * 4.12). Vem do servidor, e não de constante aqui, porque é configuração:
+   * quem apresenta o contrato precisa saber o que o aceite prova antes de
+   * chamá-lo de assinatura ao telefone com o cliente.
+   */
+  avisoFormalizacao: string;
   aceitantes: readonly { id: string; nome: string; email: string }[];
   acoes: {
     enviar: AcaoContrato;
@@ -136,6 +144,12 @@ export function CicloContrato({
           </p>
         )}
 
+        {/* O que o aceite prova, e o que ele não prova. Fica ao pé do bloco,
+            em voz baixa e sempre visível: não depende de haver ato a fazer,
+            porque a frase vale também para quem só está lendo a evidência. */}
+        <p className="border-t border-line pt-3 text-xs leading-relaxed text-muted">
+          {avisoFormalizacao}
+        </p>
       </div>
     </Painel>
   );

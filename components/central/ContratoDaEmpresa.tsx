@@ -16,7 +16,7 @@ import {
   type EstadoAceiteContrato,
 } from '@/lib/central/contratos-tipos';
 import type { EvidenciaAceite, FichaContratoCentral } from '@/lib/central/contratos';
-import { AVISO_ACEITE_NAO_E_ASSINATURA, type StatusContrato } from '@/lib/dominio/contrato';
+import type { StatusContrato } from '@/lib/dominio/contrato';
 // Periodicidade e índice de reajuste são o mesmo vocabulário da proposta — o
 // contrato herda as condições dela, e um segundo mapa de rótulos divergiria do
 // primeiro no próximo ajuste.
@@ -31,6 +31,13 @@ export type ContratoDaEmpresaProps = {
   ficha: FichaContratoCentral;
   /** A frase que a pessoa confirma. Vem do servidor: é a que fica gravada. */
   declaracao: string;
+  /**
+   * O que a formalização em uso é, nas palavras do nível configurado (tarefa
+   * 4.12). Vem do servidor porque é configuração, e não constante de tela: se
+   * algum dia a formalização passar por provedor de assinatura, a frase muda
+   * sozinha e a tela para de afirmar o que não acontece mais.
+   */
+  avisoFormalizacao: string;
   /** Rota que entrega o instrumento e o comprovante. */
   rotaArquivo: string;
   acaoAceitar: (
@@ -142,6 +149,7 @@ function Evidencia({ aceite }: { aceite: EvidenciaAceite }) {
 export function ContratoDaEmpresa({
   ficha,
   declaracao,
+  avisoFormalizacao,
   rotaArquivo,
   acaoAceitar,
   tokenCsrf,
@@ -423,7 +431,7 @@ export function ContratoDaEmpresa({
             botão dizia a mesma frase duas vezes na mesma tela. */}
         {mostraFormulario ? null : (
           <p className="mt-5 max-w-[58ch] text-xs leading-relaxed text-muted">
-            {AVISO_ACEITE_NAO_E_ASSINATURA}
+            {avisoFormalizacao}
           </p>
         )}
       </Secao>

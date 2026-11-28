@@ -170,6 +170,25 @@ export const config = {
   get antivirusAdaptador() {
     return texto('ANTIVIRUS_ADAPTADOR', 'dev');
   },
+  get assinaturaEletronicaAdaptador() {
+    return texto('ASSINATURA_ELETRONICA_ADAPTADOR', 'dev');
+  },
+  /**
+   * A formalização passa por provedor de assinatura? Nasce desligada: sem
+   * fornecedor contratado, ligar a porta só produziria envelope que ninguém
+   * assina. O caminho de hoje é o aceite em tela, com evidência (seção 5.4).
+   */
+  get assinaturaEletronicaAtiva() {
+    return booleano('ASSINATURA_ELETRONICA_ATIVA', false);
+  },
+  /**
+   * Nível de formalização declarado, e o que a tela pode afirmar ao cliente:
+   * `ACEITE_ELETRONICO`, `ASSINATURA_AVANCADA` ou `ASSINATURA_QUALIFICADA`.
+   * Subir desse padrão é decisão humana, com fornecedor contratado.
+   */
+  get assinaturaEletronicaNivel() {
+    return texto('ASSINATURA_ELETRONICA_NIVEL', 'ACEITE_ELETRONICO');
+  },
   get whatsappAdaptador() {
     return texto('WHATSAPP_ADAPTADOR', 'dev');
   },
