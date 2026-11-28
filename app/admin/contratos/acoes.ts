@@ -3,6 +3,7 @@
 import {
   processarAberturaDeAditivo,
   processarAceiteDoContrato,
+  processarRetiradaDeVersao,
   processarEnvioDoContrato,
   type EstadoContrato,
 } from '@/lib/contratos/fluxo-contrato';
@@ -46,4 +47,12 @@ export async function abrirVersaoNovaDoContrato(
   dados: FormData,
 ): Promise<EstadoContrato> {
   return processarAberturaDeAditivo(dados);
+}
+
+/** Retira a versão apresentada que ficou sem resposta da empresa. */
+export async function retirarVersaoApresentada(
+  _anterior: EstadoContrato,
+  dados: FormData,
+): Promise<EstadoContrato> {
+  return processarRetiradaDeVersao(dados);
 }

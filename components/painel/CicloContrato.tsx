@@ -16,14 +16,15 @@ import {
   ROTULO_STATUS_CONTRATO,
   eStatusContrato,
 } from '@/lib/dominio/contrato';
-import { LIMITE_RESUMO_ALTERACAO } from '@/lib/contratos/aditivo';
 import {
   CAMPO_ACEITE,
   CAMPO_ADITIVO,
+  CAMPO_RETIRADA,
   CAMPO_CONTRATO,
   CAMPO_CONVERSAO,
   ESTADO_CONTRATO_INICIAL,
   type EstadoContrato,
+  LIMITE_RESUMO_ALTERACAO,
 } from '@/lib/contratos/estados-contrato';
 import type { VisaoContrato } from '@/lib/contratos/visao-contrato';
 
@@ -82,7 +83,12 @@ export function CicloContrato({
   /** `contrato.editar` **e** as leituras de proposta e preço. */
   podeEditar: boolean;
   aceitantes: readonly { id: string; nome: string; email: string }[];
-  acoes: { enviar: AcaoContrato; aceitar: AcaoContrato; abrirVersao: AcaoContrato };
+  acoes: {
+    enviar: AcaoContrato;
+    aceitar: AcaoContrato;
+    abrirVersao: AcaoContrato;
+    retirarVersao: AcaoContrato;
+  };
 }) {
   const { contrato, versao } = visao;
   // Os ramos leem a **versão**, não só o status do contrato: desde a tarefa
@@ -107,12 +113,19 @@ export function CicloContrato({
         ) : versaoEmRedacao ? (
           <Envio visao={visao} tokenCsrf={tokenCsrf} acao={acoes.enviar} />
         ) : esperaAceite ? (
-          <Aceite
-            visao={visao}
-            tokenCsrf={tokenCsrf}
-            acao={acoes.aceitar}
-            aceitantes={aceitantes}
-          />
+          <div className="space-y-2.5">
+            <Aceite
+              visao={visao}
+              tokenCsrf={tokenCsrf}
+              acao={acoes.aceitar}
+              aceitantes={aceitantes}
+            />
+            {/* A saída do contrato travado: só na versão que veio depois da
+                original, e só enquanto ela espera resposta (tarefa 4.11). */}
+            {versao && versao.numero > 1 ? (
+              <Retirada visao={visao} tokenCsrf={tokenCsrf} acao={acoes.retirarVersao} />
+            ) : null}
+          </div>
         ) : contrato.status === 'ATIVO' ? (
           <NovaVersao visao={visao} tokenCsrf={tokenCsrf} acao={acoes.abrirVersao} />
         ) : (
@@ -589,6 +602,94 @@ function Aceite({
  * — montar a proposta da alteração e registrar a resposta da empresa — em vez de
  * oferecer um seletor vazio que o servidor recusaria.
  */
+/**
+ * Retirar a versão apresentada que a empresa não respondeu (tarefa 4.11).
+ *
+ * Existe porque, sem ela, o aditivo apresentado e nunca aceito travava o
+ * contrato vigente: nenhuma versão nova se abria e a etapa contratual não
+ * liberava. Fica escondida atrás de um clique e abaixo do formulário de
+ * aceite, porque o caminho esperado é a empresa responder — retirar é a saída
+ * de quando a negociação morreu.
+ */
+function Retirada({
+  visao,
+  tokenCsrf,
+  acao,
+}: {
+  visao: VisaoContrato;
+  tokenCsrf: string;
+  acao: AcaoContrato;
+}) {
+  const { estado, enviando, formulario, enviar } = useEnvioContrato(
+    acao,
+    tokenCsrf,
+    CAMPO_RETIRADA.contrato,
+    visao.contrato.id,
+  );
+  const [aberto, setAberto] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!aberto) return;
+    formulario.current
+      ?.querySelector<HTMLTextAreaElement>(`[name="${CAMPO_RETIRADA.motivo}"]`)
+      ?.focus();
+  }, [aberto, formulario]);
+
+  return (
+    <FormaDeAcao
+      aoEnviar={(dados) => {
+        void enviar(dados).then((resposta) => {
+          if (resposta.salvo) setAberto(false);
+        });
+      }}
+      enviando={enviando}
+      formulario={formulario}
+    >
+      {aberto ? (
+        <fieldset
+          className="animate-fade-up space-y-2.5"
+          disabled={enviando}
+          onKeyDown={(evento) => {
+            if (evento.key === 'Escape') setAberto(false);
+          }}
+        >
+          <legend className="sr-only">Retirar a versão apresentada</legend>
+          <AreaTexto
+            id="contrato-retirada-motivo"
+            name={CAMPO_RETIRADA.motivo}
+            rotulo="Por que esta versão está sendo retirada"
+            rows={3}
+            limite={LIMITE_RESUMO_ALTERACAO}
+            ajuda="Fica no histórico do contrato. Retirar não apaga: a versão e o documento apresentado continuam lá."
+            erro={estado.campos?.[CAMPO_RETIRADA.motivo] ?? null}
+          />
+          <p className="text-[0.8125rem] leading-relaxed text-muted">
+            O contrato continua em vigor pelas condições da versão anterior, que volta a ser a
+            atual. Depois disso, um aditivo novo pode ser aberto.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Botao
+              type="submit"
+              variante="neutro"
+              carregando={enviando}
+              rotuloCarregando="Retirando a versão"
+            >
+              Retirar a versão
+            </Botao>
+            <Botao type="button" variante="fantasma" onClick={() => setAberto(false)}>
+              Cancelar
+            </Botao>
+          </div>
+        </fieldset>
+      ) : (
+        <Botao type="button" variante="fantasma" largura="cheia" onClick={() => setAberto(true)}>
+          A empresa não respondeu? Retirar esta versão
+        </Botao>
+      )}
+    </FormaDeAcao>
+  );
+}
+
 function NovaVersao({
   visao,
   tokenCsrf,
@@ -679,6 +780,7 @@ function NovaVersao({
               ajuda="Fica gravado na versão e aparece para a empresa. É o que responde “o que o aditivo 2 aditou?” sem comparar duas versões."
               erro={estado.campos?.[CAMPO_ADITIVO.resumo] ?? null}
             />
+            <input type="hidden" name={CAMPO_ADITIVO.exigeAceiteEnviado} value="1" />
             <Caixa id="contrato-exige-aceite" name={CAMPO_ADITIVO.exigeAceite} value="1" defaultChecked>
               Exigir aceite novo da empresa. Desmarque só quando a versão não muda obrigação —
               correção de redação, por exemplo.

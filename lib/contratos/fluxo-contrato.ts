@@ -40,6 +40,7 @@ import { abrirPorteiroDoPainel } from '../painel/porteiro.ts';
 import { propostaEOrganizacao } from '../propostas/visao-proposta.ts';
 import { contratoEOrganizacao } from './visao-contrato.ts';
 import { converterPropostaEmContrato, type MotivoFalhaConversao } from './conversao.ts';
+import { retirarVersaoDoContrato, type MotivoFalhaRetirada } from './aditivo.ts';
 import {
   enviarContrato,
   registrarAceitePeloPainel,
@@ -55,6 +56,7 @@ import {
 import {
   CAMPO_ACEITE,
   CAMPO_ADITIVO,
+  CAMPO_RETIRADA,
   CAMPO_CONTRATO,
   CAMPO_CONVERSAO,
   type EstadoContrato,
@@ -477,6 +479,8 @@ export function mensagemRecusaAditivo(motivo: MotivoFalhaAditivo): string {
       return 'A versão atual desta proposta não está congelada e aceita. Apresente a proposta e registre a resposta da empresa antes de abrir o aditivo.';
     case 'proposta_ja_usada':
       return 'Esta proposta já originou um instrumento: ela não pode valer duas vezes. Monte uma proposta nova para a alteração.';
+    case 'dispensa_indevida':
+      return 'Este aditivo muda condição do contrato, e condição nova só passa a valer com o "sim" da empresa. Dispensar o aceite é para o aditivo que não muda obrigação — correção de redação ou dado cadastral.';
     default:
       return 'Não foi possível abrir a versão nova. Recarregue a página e tente de novo.';
   }
@@ -487,6 +491,7 @@ const CAMPOS_DO_ADITIVO: Record<string, string> = {
   tipo: CAMPO_ADITIVO.tipo,
   alteracaoResumo: CAMPO_ADITIVO.resumo,
   propostaId: CAMPO_ADITIVO.proposta,
+  exigeAceite: CAMPO_ADITIVO.exigeAceite,
 };
 
 /**
@@ -515,9 +520,14 @@ export async function processarAberturaDeAditivo(
       tipo: texto(dados, CAMPO_ADITIVO.tipo),
       propostaId: texto(dados, CAMPO_ADITIVO.proposta),
       alteracaoResumo: texto(dados, CAMPO_ADITIVO.resumo),
-      // Caixa desmarcada chega ausente do formulário, e ausente é dispensa de
-      // aceite — a tela diz isso ao lado da caixa, e o padrão dela é marcada.
-      exigeAceite: dados.get(CAMPO_ADITIVO.exigeAceite) !== null,
+      // Caixa desmarcada chega **ausente** do formulário, e requisição montada
+      // à mão também. O campo oculto `exigeAceiteEnviado` separa os dois casos
+      // (achado 2 da revisão da 4.11): sem ele, a borda lia "não mandou nada"
+      // como "dispensa o aceite" — o avesso do padrão de `EntradaAditivo`.
+      exigeAceite:
+        dados.get(CAMPO_ADITIVO.exigeAceiteEnviado) === null
+          ? true
+          : dados.get(CAMPO_ADITIVO.exigeAceite) !== null,
     },
     aberta.contexto,
   );
@@ -537,5 +547,69 @@ export async function processarAberturaDeAditivo(
       `Versão ${resultado.numero} aberta, com as condições herdadas da proposta aceita. ` +
       'A empresa ainda não a vê: ela passa a ser o instrumento apresentado quando você clicar ' +
       'em “Apresentar à empresa”. Até o aceite da versão nova, o que vale é a versão anterior.',
+  };
+}
+
+/** Mensagem de recusa da retirada, no vocabulário de quem está na tela. */
+export function mensagemRecusaRetirada(motivo: MotivoFalhaRetirada): string {
+  switch (motivo) {
+    case 'contrato_inexistente':
+      return 'Este contrato não está mais ao seu alcance. Recarregue a página.';
+    case 'contrato_nao_vigente':
+      return 'Só se retira versão de contrato em vigor. Recarregue a página para ver em que estado ele está.';
+    case 'versao_original':
+      return 'A versão original do contrato não se retira: é ela que faz o contrato valer. O caminho para encerrar o contrato é a rescisão.';
+    case 'versao_ja_aceita':
+      return 'Esta versão já tem o aceite da empresa, e aceite é evidência: não se desfaz. Para mudar o que foi acordado, abra um aditivo novo.';
+    case 'motivo_ausente':
+      return 'Diga por que a versão está sendo retirada. O motivo fica no histórico, e é ele que explica a lacuna entre duas versões.';
+    case 'motivo_longo':
+      return 'O motivo da retirada ficou longo demais. Resuma em poucas linhas.';
+    case 'autoria_invalida':
+      return 'Não conseguimos confirmar quem está registrando este ato. Entre de novo e repita.';
+    default:
+      return 'Não foi possível retirar a versão. Recarregue a página e tente de novo.';
+  }
+}
+
+/**
+ * Retira a versão apresentada que ficou sem resposta, devolvendo a vigência à
+ * versão anterior (achado 3 da revisão da 4.11).
+ *
+ * É a saída do contrato travado: sem ela, aditivo apresentado e nunca aceito
+ * deixava o contrato vigente sem nenhum ato contratual possível.
+ */
+export async function processarRetiradaDeVersao(
+  dados: FormData,
+  tentativa = Date.now(),
+): Promise<EstadoContrato> {
+  const aberta = abrirContrato(dados, tentativa);
+  if (!aberta.ok) return aberta.estado;
+
+  const resultado = retirarVersaoDoContrato(
+    aberta.db,
+    aberta.ctx,
+    {
+      organizacao: aberta.organizacao,
+      contratoId: aberta.contratoId,
+      motivo: texto(dados, CAMPO_RETIRADA.motivo),
+    },
+    aberta.contexto,
+  );
+
+  if (!resultado.ok) {
+    const mensagem = mensagemRecusaRetirada(resultado.motivo);
+    if (resultado.campo !== 'motivo') return { erro: mensagem, tentativa };
+    return { campos: { [CAMPO_RETIRADA.motivo]: mensagem }, tentativa };
+  }
+
+  return {
+    salvo: true,
+    tentativa,
+    contratoId: resultado.contratoId,
+    observacao:
+      `Versão retirada. O contrato continua em vigor pelas condições da versão ` +
+      `${resultado.numeroVigente}, que volta a ser a atual. A versão retirada e o motivo ` +
+      'ficam no histórico — retirar não apaga o que foi apresentado.',
   };
 }

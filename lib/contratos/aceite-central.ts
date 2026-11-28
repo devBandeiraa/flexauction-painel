@@ -39,7 +39,6 @@ import { exigirEscopo, exigirTodas } from '../auth/rbac.ts';
 import type { Banco } from '../db/driver.ts';
 import { repositorio } from '../db/repositorio.ts';
 import { AVISO_ACEITE_NAO_E_ASSINATURA, type StatusContrato } from '../dominio/contrato.ts';
-import { dataDoDia } from '../dominio/formato.ts';
 import { novoId } from '../dominio/id.ts';
 import { instanteDoAto } from '../propostas/ciclo.ts';
 import { orgIdObrigatorio, type Contexto } from '../tenant/contexto.ts';

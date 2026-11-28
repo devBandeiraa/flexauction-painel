@@ -57,11 +57,12 @@ import {
 } from '../propostas/montagem.ts';
 import { instanteDoAto } from '../propostas/ciclo.ts';
 import { COLUNAS_HERDADAS } from './conversao.ts';
-import { contratoDaEquipe, type ContratoBruto } from './formalizacao.ts';
+import { autoriaDaSessao, contratoDaEquipe, type ContratoBruto } from './formalizacao.ts';
 
 /** Verbo da trilha, no padrão `entidade.acao` da auditoria. */
 export const ACAO_ADITIVO = {
   versaoAberta: 'contrato.versao.aberta',
+  versaoRetirada: 'contrato.versao.retirada',
 } as const;
 
 /**
@@ -72,8 +73,13 @@ export const ACAO_ADITIVO = {
  */
 export const VERSOES_MAXIMAS_POR_CONTRATO = 20;
 
-/** Teto do resumo da alteração. O `CHECK` da 014 só exige que não seja vazio. */
-export const LIMITE_RESUMO_ALTERACAO = 2000;
+/**
+ * Teto do resumo da alteração, reexportado de `estados-contrato.ts` — o módulo
+ * sem nenhum import, de onde o formulário `'use client'` pode lê-lo sem puxar
+ * `node:crypto` para o navegador (D-111). O servidor continua lendo-o daqui.
+ */
+export { LIMITE_RESUMO_ALTERACAO } from './estados-contrato.ts';
+import { LIMITE_RESUMO_ALTERACAO } from './estados-contrato.ts';
 
 /** Tipos que uma versão nova pode ter. `ORIGINAL` é só da conversão. */
 export const TIPOS_VERSAO_NOVA: readonly TipoVersaoContrato[] = ['ADITIVO', 'RENOVACAO'];
@@ -90,7 +96,27 @@ export type MotivoFalhaAditivo =
   | 'proposta_inexistente'
   | 'proposta_nao_aceita'
   | 'versao_nao_aceita'
-  | 'proposta_ja_usada';
+  | 'proposta_ja_usada'
+  | 'dispensa_indevida';
+
+export type MotivoFalhaRetirada =
+  | 'contrato_inexistente'
+  | 'contrato_nao_vigente'
+  | 'versao_original'
+  | 'versao_ja_aceita'
+  | 'motivo_ausente'
+  | 'motivo_longo'
+  | 'autoria_invalida';
+
+export type ResultadoRetirada =
+  | {
+      ok: true;
+      contratoId: string;
+      versaoRetiradaId: string;
+      versaoVigenteId: string;
+      numeroVigente: number;
+    }
+  | { ok: false; motivo: MotivoFalhaRetirada; campo?: string };
 
 export type ResultadoAditivo =
   | { ok: true; contratoId: string; versaoId: string; numero: number; tipo: TipoVersaoContrato }
@@ -337,7 +363,7 @@ export function abrirVersaoDoContrato(
   if (resumo.length > LIMITE_RESUMO_ALTERACAO) {
     return { ok: false, motivo: 'resumo_longo', campo: 'alteracaoResumo' };
   }
-  const exigeAceite = entrada.exigeAceite === false ? 0 : 1;
+  const dispensaPedida = entrada.exigeAceite === false;
 
   const versaoId = novoId('cvs');
 
@@ -419,6 +445,20 @@ export function abrirVersaoDoContrato(
       herdadas[coluna] = (origem as VersaoBruta)[coluna];
     }
 
+    // Dispensar o aceite é privilégio do aditivo que **não muda obrigação** —
+    // correção de redação, troca de dado cadastral. Quem decide isso é a
+    // comparação coluna por coluna com a versão anterior, não quem redige
+    // (achado 2 da revisão da 4.11): sem esta conferência, uma caixa
+    // desmarcada punha condições novas em vigor sem o "sim" da empresa, que é
+    // exatamente o que a seção 5.4 não admite.
+    const mudou = COLUNAS_HERDADAS.filter(
+      (coluna) => herdadas[coluna] !== (atual as unknown as VersaoBruta)[coluna],
+    );
+    if (dispensaPedida && mudou.length > 0) {
+      return { ok: false, motivo: 'dispensa_indevida', campo: 'exigeAceite' };
+    }
+    const exigeAceite = dispensaPedida ? 0 : 1;
+
     repo.inserir(
       'contrato_versoes',
       {
@@ -493,5 +533,151 @@ export function abrirVersaoDoContrato(
     );
 
     return { ok: true, contratoId: contrato.id, versaoId, numero, tipo };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Retirar a versão que ficou sem resposta
+// ---------------------------------------------------------------------------
+
+/**
+ * Retira a versão pendente de um contrato vigente, devolvendo a vigência à
+ * versão anterior (achado 3 da revisão da 4.11).
+ *
+ * Sem esta saída, o aditivo apresentado e não aceito travava o contrato para
+ * sempre: a versão congelada é imutável, `aceitePendenteDoContrato` fica
+ * verdadeiro e, com ele, nenhuma outra versão se abre e `etapaContratualLiberada`
+ * é falsa — o que a 4.13 vai ler como acesso ao produto bloqueado. Negociação
+ * que morre é fato comum; contrato vigente travado por ela não pode ser.
+ *
+ * **Retirar não apaga.** A versão fica onde está, congelada, com o documento
+ * apresentado, e ganha data, autor e motivo (seção 5.4, "mantendo histórico").
+ * O contrato não muda de estado: ele nunca deixou de vigorar pelas condições da
+ * versão anterior, que volta a ser a atual.
+ *
+ * A versão original (`numero = 1`) nunca se retira — retirá-la deixaria o
+ * contrato sem condição nenhuma em vigor —, e o gatilho da 020 recusa.
+ */
+export function retirarVersaoDoContrato(
+  db: Banco,
+  ctx: Contexto,
+  entrada: { organizacao: string | null; contratoId: string; motivo?: string | null },
+  contexto: ContextoMontagem,
+): ResultadoRetirada {
+  // Retirar o que a Flex apresentou é ato da Flex, com as mesmas permissões de
+  // abrir: quem não pode montar instrumento não desmonta.
+  exigirEscopo(ctx, 'FLEX');
+  exigirTodas(ctx, ['contrato.editar', 'contrato.ler', 'preco.ler']);
+  const organizacao = escopoDeDados(ctx, entrada.organizacao);
+  const relogio = contexto.agora ?? new Date();
+
+  const motivo = limpar(entrada.motivo);
+  if (!motivo) return { ok: false, motivo: 'motivo_ausente', campo: 'motivo' };
+  if (motivo.length > LIMITE_RESUMO_ALTERACAO) {
+    return { ok: false, motivo: 'motivo_longo', campo: 'motivo' };
+  }
+
+  // A autoria vem da sessão, como em toda escrita de instrumento: a retirada
+  // fica gravada com quem a lançou, e o nome não vem do pedido.
+  const autoria = autoriaDaSessao(db, ctx, contexto);
+  if (!autoria) return { ok: false, motivo: 'autoria_invalida' };
+
+  return db.transacao((): ResultadoRetirada => {
+    const contrato = contratoDaEquipe(db, ctx, entrada.contratoId, organizacao);
+    if (!contrato) return { ok: false, motivo: 'contrato_inexistente' };
+    if (contrato.status !== 'ATIVO') return { ok: false, motivo: 'contrato_nao_vigente' };
+
+    const atual = versaoCorrente(db, ctx, contrato.id, organizacao);
+    if (!atual) return { ok: false, motivo: 'contrato_inexistente' };
+    // A original não se retira: é a condição que faz o contrato vigorar.
+    if (atual.numero <= 1) return { ok: false, motivo: 'versao_original' };
+    // Versão já aceita é evidência do que a empresa confirmou, e evidência não
+    // se desfaz. Só se retira o que ainda espera resposta — apresentado sem
+    // aceite, ou ainda em redação.
+    if (!aceitePendenteDoContrato(db, ctx, contrato.id, organizacao) && atual.congelada_em) {
+      return { ok: false, motivo: 'versao_ja_aceita' };
+    }
+
+    const anterior = db.one<{ id: string; numero: number }>(
+      `SELECT id, numero FROM contrato_versoes
+        WHERE contrato_id = ? AND organization_id = ? AND numero < ?
+          AND retirada_em IS NULL
+        ORDER BY numero DESC LIMIT 1`,
+      [contrato.id, organizacao, atual.numero],
+    );
+    if (!anterior) return { ok: false, motivo: 'versao_original' };
+
+    const agora = instanteDoAto(contrato.status_em, relogio);
+    const iso = agora.toISOString();
+    const repo = repositorio(db, ctx);
+
+    // A ordem importa: a retirada da atual vem antes de promover a anterior,
+    // porque o índice único de `atual = 1` não admite duas ao mesmo tempo.
+    exigirUmaLinha(
+      repo.atualizar(
+        'contrato_versoes',
+        atual.id,
+        {
+          atual: 0,
+          retirada_em: iso,
+          retirada_por: autoria.userId,
+          retirada_motivo: motivo,
+          atualizado_em: iso,
+        },
+        organizacao,
+      ),
+      'contrato_versoes',
+      atual.id,
+    );
+    exigirUmaLinha(
+      repo.atualizar('contrato_versoes', anterior.id, { atual: 1, atualizado_em: iso }, organizacao),
+      'contrato_versoes',
+      anterior.id,
+    );
+
+    registrarEvento(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        acao: ACAO_ADITIVO.versaoRetirada,
+        entidade: 'contrato_versoes',
+        entidadeId: atual.id,
+        detalhe: {
+          numeroContrato: contrato.codigo,
+          contratoId: contrato.id,
+          numeroVersao: atual.numero,
+          tipo: atual.tipo,
+          versaoQueVoltaId: anterior.id,
+          numeroVersaoQueVolta: anterior.numero,
+          motivo,
+        },
+      },
+      agora,
+    );
+    registrarAlteracao(
+      db,
+      {
+        ator: contexto.ator,
+        origem: contexto.origem,
+        organizationId: organizacao,
+        acao: ACAO_ADITIVO.versaoRetirada,
+        entidade: 'contrato_versoes',
+        entidadeId: atual.id,
+        antes: { atual: 1, retirada_em: null },
+        depois: { atual: 0, retirada_em: iso },
+        campos: ['atual', 'retirada_em'],
+      },
+      agora,
+    );
+
+    return {
+      ok: true,
+      contratoId: contrato.id,
+      versaoRetiradaId: atual.id,
+      versaoVigenteId: anterior.id,
+      numeroVigente: anterior.numero,
+    };
   });
 }

@@ -35,9 +35,10 @@ import {
   propostasParaAditivo,
 } from '../../lib/contratos/aditivo.ts';
 import { diaSeguinte, fimDaVigencia } from '../../lib/contratos/vigencia.ts';
+import { retirarVersaoDoContrato } from '../../lib/contratos/aditivo.ts';
 import { enviarProposta, registrarDecisaoDaProposta } from '../../lib/propostas/ciclo.ts';
 import { adicionarItem, criarProposta, definirCondicoes } from '../../lib/propostas/montagem.ts';
-import { PermissaoNegadaError } from '../../lib/auth/rbac.ts';
+import { EscopoIncorretoError, PermissaoNegadaError } from '../../lib/auth/rbac.ts';
 import { AcessoCruzadoError } from '../../lib/tenant/contexto.ts';
 import { eventosDaEntidade } from '../ajuda/auditoria-bruta.ts';
 import { definirEscritor } from '../../lib/log.ts';
@@ -557,12 +558,14 @@ describe('o aceite pendente bloqueia a etapa contratual', () => {
     assert.deepEqual(segunda, { ok: false, motivo: 'aceite_pendente' });
   });
 
-  test('o aceite do aditivo pela Central não reescreve a vigência nem o estado', async () => {
+  test('o aceite do aditivo de mesmo prazo não reescreve a vigência nem o estado', async () => {
     const c = cenarioDuasEmpresas();
     comLead(c);
     const base = await contratoAtivo(c);
     const antes = contrato(c, base.contratoId);
-    const { resultado } = await aditivoAberto(c, base.contratoId);
+    // Mesmo prazo do original (24): o aditivo muda escopo, e escopo não tem
+    // efeito em vigência. Prazo diferente é outro teste — e muda o fim.
+    const { resultado } = await aditivoAberto(c, base.contratoId, { prazoMeses: 24 });
     assert.equal(resultado.ok, true);
     if (!resultado.ok) return;
     const envio = await enviarContrato(
@@ -587,7 +590,7 @@ describe('o aceite pendente bloqueia a etapa contratual', () => {
     assert.equal(aceite.versaoId, resultado.versaoId);
 
     const depois = contrato(c, base.contratoId);
-    assert.deepEqual(depois, antes, 'aditivo aceito não muda estado nem vigência');
+    assert.deepEqual(depois, antes, 'aditivo de mesmo prazo não muda estado nem vigência');
 
     const evidencia = c.db.one<{ origem: string; versao_id: string; ip: string | null }>(
       'SELECT origem, versao_id, ip FROM aceites WHERE id = ?',
@@ -789,5 +792,298 @@ describe('isolamento entre empresas e permissão', () => {
         ),
       PermissaoNegadaError,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Os três achados bloqueantes da revisão da 4.11
+// ---------------------------------------------------------------------------
+
+describe('achados da revisão da 4.11', () => {
+  test('aditivo que muda o prazo reconta a vigência desde o início do contrato', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoAtivo(c);
+    const antes = contrato(c, base.contratoId);
+    assert.ok(antes.vigencia_inicio_em);
+
+    // Original de 24 meses; o aditivo traz 60. Antes do conserto, a tela dizia
+    // 60 e o banco expirava em 24 — e é o banco que a fase 5 lê para cobrar.
+    const { resultado } = await aditivoAberto(c, base.contratoId, { prazoMeses: 60 });
+    assert.equal(resultado.ok, true);
+    if (!resultado.ok) return;
+    const envio = await enviarContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', contratoId: base.contratoId },
+      em(PASSO(70)),
+    );
+    assert.equal(envio.ok, true);
+    const aceite = registrarAceitePelaCentral(
+      c.db,
+      legalDaEmpresa(c),
+      { contratoId: base.contratoId, confirmado: true },
+      CTX_CENTRAL(PASSO(80)),
+    );
+    assert.equal(aceite.ok, true, JSON.stringify(aceite));
+
+    const depois = contrato(c, base.contratoId);
+    assert.equal(depois.status, 'ATIVO', 'o contrato já vigorava e continua vigorando');
+    assert.equal(depois.vigencia_inicio_em, antes.vigencia_inicio_em, 'o início não se move');
+    assert.equal(
+      depois.vigencia_fim_em,
+      fimDaVigencia(antes.vigencia_inicio_em, 60),
+      'o fim passa a contar os 60 meses da versão em vigor',
+    );
+    assert.notEqual(depois.vigencia_fim_em, antes.vigencia_fim_em);
+  });
+
+  test('aditivo que muda condição não dispensa o aceite da empresa', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoAtivo(c);
+    const propostaId = await propostaAceita(c, {
+      titulo: 'Alteração com dispensa indevida',
+      prazoMeses: 36,
+      escopo: 'Escopo bem diferente do que a empresa aceitou.',
+      quando: PASSO(50),
+    });
+    const recusa = abrirVersaoDoContrato(
+      c.db,
+      c.ctxFlex,
+      {
+        organizacao: 'org_a',
+        contratoId: base.contratoId,
+        tipo: 'ADITIVO',
+        propostaId,
+        alteracaoResumo: 'Prazo e escopo novos.',
+        exigeAceite: false,
+      },
+      em(PASSO(60)),
+    );
+    assert.deepEqual(recusa, {
+      ok: false,
+      motivo: 'dispensa_indevida',
+      campo: 'exigeAceite',
+    });
+    // E nada entrou: o contrato segue com uma versão só.
+    const quantas = c.db.one<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM contrato_versoes WHERE contrato_id = ?',
+      [base.contratoId],
+    );
+    assert.equal(quantas?.n, 1);
+  });
+
+  test('aditivo que não muda nenhuma condição pode dispensar o aceite', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoAtivo(c);
+    const atual = c.db.one<Record<string, string | number | null>>(
+      `SELECT ${COLUNAS_HERDADAS.join(', ')} FROM contrato_versoes
+        WHERE contrato_id = ? AND atual = 1`,
+      [base.contratoId],
+    );
+    assert.ok(atual);
+    // Proposta nova com exatamente as mesmas condições: é o aditivo de
+    // redação, o único caso em que dispensar o aceite é legítimo.
+    const propostaId = await propostaAceita(c, {
+      titulo: 'Correção de redação',
+      prazoMeses: Number(atual.prazo_meses),
+      escopo: String(atual.escopo),
+      quando: PASSO(50),
+    });
+    const aberta = abrirVersaoDoContrato(
+      c.db,
+      c.ctxFlex,
+      {
+        organizacao: 'org_a',
+        contratoId: base.contratoId,
+        tipo: 'ADITIVO',
+        propostaId,
+        alteracaoResumo: 'Correção de redação, sem mudança de obrigação.',
+        exigeAceite: false,
+      },
+      em(PASSO(60)),
+    );
+    assert.equal(aberta.ok, true, JSON.stringify(aberta));
+  });
+
+  test('aditivo sem resposta se retira, e a versão anterior volta a vigorar', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoAtivo(c);
+    const { resultado } = await aditivoAberto(c, base.contratoId);
+    assert.equal(resultado.ok, true);
+    if (!resultado.ok) return;
+    const envio = await enviarContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', contratoId: base.contratoId },
+      em(PASSO(70)),
+    );
+    assert.equal(envio.ok, true);
+    // Antes da retirada o contrato está travado: nada mais se abre.
+    assert.notEqual(aceitePendenteDoContrato(c.db, c.ctxFlex, base.contratoId, 'org_a'), null);
+    assert.equal(etapaContratualLiberada(c.db, c.ctxFlex, base.contratoId, 'org_a'), false);
+
+    const retirada = retirarVersaoDoContrato(
+      c.db,
+      c.ctxFlex,
+      {
+        organizacao: 'org_a',
+        contratoId: base.contratoId,
+        motivo: 'A empresa desistiu da alteração e pediu para seguir no contrato atual.',
+      },
+      em(PASSO(90)),
+    );
+    assert.equal(retirada.ok, true, JSON.stringify(retirada));
+    if (!retirada.ok) return;
+    assert.equal(retirada.versaoRetiradaId, resultado.versaoId);
+    assert.equal(retirada.numeroVigente, 1);
+
+    // A etapa contratual destrava e a versão 1 volta a ser a atual.
+    assert.equal(etapaContratualLiberada(c.db, c.ctxFlex, base.contratoId, 'org_a'), true);
+    assert.equal(aceitePendenteDoContrato(c.db, c.ctxFlex, base.contratoId, 'org_a'), null);
+    const atual = c.db.one<{ numero: number }>(
+      'SELECT numero FROM contrato_versoes WHERE contrato_id = ? AND atual = 1',
+      [base.contratoId],
+    );
+    assert.equal(atual?.numero, 1);
+
+    // Retirar não apaga: a versão 2 continua lá, com data, autor e motivo.
+    const retirado = c.db.one<{
+      retirada_em: string | null;
+      retirada_por: string | null;
+      retirada_motivo: string | null;
+      congelada_em: string | null;
+    }>(
+      `SELECT retirada_em, retirada_por, retirada_motivo, congelada_em
+         FROM contrato_versoes WHERE id = ?`,
+      [resultado.versaoId],
+    );
+    assert.ok(retirado?.retirada_em);
+    assert.ok(retirado?.retirada_por);
+    assert.ok(retirado?.congelada_em, 'o instrumento apresentado continua no histórico');
+    assert.match(String(retirado?.retirada_motivo), /desistiu da alteração/);
+
+    // E a trilha registra a retirada, na mesma transação da escrita.
+    const trilha = c.db.one<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM audit_log WHERE acao = ? AND entidade_id = ?',
+      [ACAO_ADITIVO.versaoRetirada, resultado.versaoId],
+    );
+    assert.ok((trilha?.n ?? 0) > 0);
+
+    // Destravado de verdade: um aditivo novo se abre depois da retirada.
+    const outra = await propostaAceita(c, {
+      titulo: 'Alteração renegociada',
+      quando: PASSO(100),
+    });
+    const segunda = abrirVersaoDoContrato(
+      c.db,
+      c.ctxFlex,
+      {
+        organizacao: 'org_a',
+        contratoId: base.contratoId,
+        tipo: 'ADITIVO',
+        propostaId: outra,
+        alteracaoResumo: 'Alteração renegociada depois da retirada.',
+      },
+      em(PASSO(110)),
+    );
+    assert.equal(segunda.ok, true, JSON.stringify(segunda));
+  });
+
+  test('a versão original não se retira, e aceite dado não se desfaz por retirada', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoAtivo(c);
+    const semVersaoNova = retirarVersaoDoContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', contratoId: base.contratoId, motivo: 'Tentativa indevida.' },
+      em(PASSO(90)),
+    );
+    assert.deepEqual(semVersaoNova, { ok: false, motivo: 'versao_original' });
+
+    // Aditivo já aceito: a evidência está dada, e retirar seria desfazê-la.
+    const { resultado } = await aditivoAberto(c, base.contratoId, { prazoMeses: 24 });
+    assert.equal(resultado.ok, true);
+    await enviarContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', contratoId: base.contratoId },
+      em(PASSO(70)),
+    );
+    const aceite = registrarAceitePelaCentral(
+      c.db,
+      legalDaEmpresa(c),
+      { contratoId: base.contratoId, confirmado: true },
+      CTX_CENTRAL(PASSO(80)),
+    );
+    assert.equal(aceite.ok, true, JSON.stringify(aceite));
+    const depoisDoAceite = retirarVersaoDoContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', contratoId: base.contratoId, motivo: 'Arrependimento da Flex.' },
+      em(PASSO(95)),
+    );
+    assert.deepEqual(depoisDoAceite, { ok: false, motivo: 'versao_ja_aceita' });
+  });
+
+  test('a retirada exige motivo, escopo da Flex e não atravessa empresa', async () => {
+    const c = cenarioDuasEmpresas();
+    comLead(c);
+    const base = await contratoAtivo(c);
+    await aditivoAberto(c, base.contratoId);
+    await enviarContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_a', contratoId: base.contratoId },
+      em(PASSO(70)),
+    );
+
+    assert.deepEqual(
+      retirarVersaoDoContrato(
+        c.db,
+        c.ctxFlex,
+        { organizacao: 'org_a', contratoId: base.contratoId, motivo: '   ' },
+        em(PASSO(90)),
+      ),
+      { ok: false, motivo: 'motivo_ausente', campo: 'motivo' },
+    );
+
+    // Cliente não retira instrumento: é ato da Flex.
+    assert.throws(
+      () =>
+        retirarVersaoDoContrato(
+          c.db,
+          legalDaEmpresa(c),
+          { organizacao: 'org_a', contratoId: base.contratoId, motivo: 'Não quero mais.' },
+          CTX_CENTRAL(PASSO(90)),
+        ),
+      // `exigirEscopo` barra antes das permissões: o cliente não entra na
+      // área da Flex, e é esse o erro que a guarda deve levantar.
+      EscopoIncorretoError,
+    );
+
+    // E o contrato da outra empresa não se alcança nem nomeando a organização:
+    // a sessão é a mesma da Flex, válida, e mesmo assim o contrato de `org_a`
+    // some quando o alvo é `org_b` — é o filtro por empresa no servidor.
+    const deOutra = retirarVersaoDoContrato(
+      c.db,
+      c.ctxFlex,
+      { organizacao: 'org_b', contratoId: base.contratoId, motivo: 'Tentativa cruzada.' },
+      em(PASSO(90)),
+    );
+    assert.deepEqual(deOutra, { ok: false, motivo: 'contrato_inexistente' });
+
+    // E a sessão que não é a do ator não lança ato nenhum (autoria pela sessão).
+    const semAutoria = retirarVersaoDoContrato(
+      c.db,
+      ctxComPapel(c.db, 'COMERCIAL', undefined),
+      { organizacao: 'org_a', contratoId: base.contratoId, motivo: 'Outra sessão.' },
+      em(PASSO(90)),
+    );
+    assert.deepEqual(semAutoria, { ok: false, motivo: 'autoria_invalida' });
   });
 });

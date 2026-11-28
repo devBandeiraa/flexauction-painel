@@ -839,7 +839,11 @@ describe('registrar o aceite da empresa, pela tela', () => {
     const estado = await agirNoContrato('aceitar', { op: base.op, contratoId: base.contratoId, campos });
 
     assert.equal(estado.salvo, undefined);
-    assert.equal(estado.erro, mensagemRecusaFormalizacao('contrato_nao_aguarda_aceite'));
+    // A recusa é da **versão**, não do estado do contrato: com o primeiro aceite
+    // o contrato passa a `ATIVO` — o estado legítimo de quem pode receber
+    // aditivo (tarefa 4.11) —, e quem barra a segunda tentativa é o aceite que
+    // já existe na versão atual. O que não se repete é a evidência.
+    assert.equal(estado.erro, mensagemRecusaFormalizacao('aceite_existente'));
     const n = banco().one<{ n: number }>('SELECT COUNT(*) AS n FROM aceites WHERE contrato_id = ?', [
       base.contratoId,
     ]);
