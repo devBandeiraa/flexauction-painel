@@ -34,6 +34,7 @@
  * relê a versão do banco (`entrega-contrato.ts`).
  */
 import { exigirEscopo, exigirPermissao, pode } from '../auth/rbac.ts';
+import { VERSOES_MAXIMAS_POR_CONTRATO as LIMITE_VERSOES_CONTRATO } from '../contratos/aditivo.ts';
 import type { ChavePermissao } from '../auth/permissoes.ts';
 import type { Banco } from '../db/driver.ts';
 import { dataBR, dataHoraBR } from '../dominio/formato.ts';
@@ -59,8 +60,15 @@ const PERMISSAO_LEITURA: ChavePermissao = 'contrato.ler';
 /** A chave do ato. Só o representante legal a tem (catálogo de `001_base.sql`). */
 export const PERMISSAO_ACEITE: ChavePermissao = 'contrato.aceitar';
 
-/** Quantas versões o histórico mostra. A tela diz o corte. */
-export const LIMITE_VERSOES_CONTRATO = 20;
+/**
+ * Quantas versões o histórico mostra. A tela diz o corte.
+ *
+ * É literalmente o teto de versões por contrato, não um numero igual por
+ * coincidência: eram dois `20` independentes, e o comentário que afirmava
+ * serem "o mesmo número" podia virar mentira na primeira vez que um deles
+ * mudasse (achado da revisão da 4.11).
+ */
+export { VERSOES_MAXIMAS_POR_CONTRATO as LIMITE_VERSOES_CONTRATO } from '../contratos/aditivo.ts';
 
 function guardar(ctx: Contexto): string {
   exigirEscopo(ctx, 'CLIENTE');

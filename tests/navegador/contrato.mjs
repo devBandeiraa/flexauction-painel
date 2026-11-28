@@ -44,6 +44,7 @@ const { converterPropostaEmContrato } = await import('../../lib/contratos/conver
 const { enviarContrato, registrarAceitePeloPainel } = await import(
   '../../lib/contratos/formalizacao.ts'
 );
+const { abrirVersaoDoContrato } = await import('../../lib/contratos/aditivo.ts');
 const { definirEscritor } = await import('../../lib/log.ts');
 const { abrirNavegador, novaAba } = await import('./cdp.mjs');
 
@@ -167,6 +168,16 @@ const ESCOPO =
 /** Proposta aceita: o ponto de partida de todo contrato. */
 async function propostaAceita({ sufixo, razao, cnpj, titulo, descricao, escopo, protocolo }) {
   const alvo = empresaComCadastro({ id: `org_verif314c_${sufixo}`, razao, cnpj, protocolo });
+  return propostaAceitaNaEmpresa(alvo, { titulo, descricao, escopo });
+}
+
+/**
+ * A mesma proposta aceita, numa empresa que **já existe** — é o que o aditivo
+ * precisa (tarefa 4.11): `empresaComCadastro` apaga a organização antes de
+ * criá-la, então semear a segunda proposta por `propostaAceita` levaria embora
+ * o contrato vigente de que o aditivo nasce.
+ */
+async function propostaAceitaNaEmpresa(alvo, { titulo, descricao, escopo }) {
   const criada = exigir(
     criarProposta(
       db,
@@ -337,6 +348,77 @@ exigir(
   'registrar o aceite do contrato',
 );
 
+// 4b. Aditivo (tarefa 4.11): empresa própria, com contrato vigente, que ganha
+// uma versão nova nascida de outra proposta aceita da **mesma** empresa. Fica
+// separada do cenário 4 de propósito: a tela do contrato ativo sem nada
+// pendente é um estado que precisa continuar visível por si.
+const comAditivo = await propostaAceita({
+  sufixo: 'aditivo',
+  razao: 'Martelo & Praça Leilões Ltda',
+  cnpj: '45777777000197',
+  titulo: 'Plano Martelo 2026',
+  descricao: 'Plataforma de leilões, plano Martelo',
+  escopo: ESCOPO,
+  protocolo: 'FX-314C-ADITIVO',
+});
+const contratoComAditivo = await converter(comAditivo);
+const legalAditivo = representanteLegal(comAditivo.organizacao, 'aditivo', 'Marina Castro Lemos');
+exigir(
+  await enviarContrato(
+    db,
+    ctx,
+    { organizacao: comAditivo.organizacao, contratoId: contratoComAditivo },
+    contextoEm(DEPOIS),
+  ),
+  'apresentar o contrato que receberá o aditivo',
+);
+exigir(
+  registrarAceitePeloPainel(
+    db,
+    ctx,
+    {
+      organizacao: comAditivo.organizacao,
+      contratoId: contratoComAditivo,
+      aceitanteUserId: legalAditivo,
+      declaracao: 'Contrato assinado em papel e conferido pela equipe comercial.',
+      vigenciaInicioEm: '2026-11-18',
+    },
+    contextoEm(DEPOIS),
+  ),
+  'ativar o contrato que receberá o aditivo',
+);
+const propostaDoAditivo = await propostaAceitaNaEmpresa(comAditivo, {
+  titulo: 'Plano Martelo 2026, segundo pregão',
+  descricao: 'Segundo pregão simultâneo e cadastro de lotes ampliado',
+  escopo: ESCOPO,
+});
+exigir(
+  abrirVersaoDoContrato(
+    db,
+    ctx,
+    {
+      organizacao: comAditivo.organizacao,
+      contratoId: contratoComAditivo,
+      tipo: 'ADITIVO',
+      propostaId: propostaDoAditivo.propostaId,
+      alteracaoResumo:
+        'Inclusão do segundo pregão simultâneo e ampliação do cadastro de lotes, ' +
+        'com o reajuste da mensalidade acordado na proposta.',
+    },
+    contextoEm(DEPOIS),
+  ),
+  'abrir o aditivo',
+);
+exigir(
+  await enviarContrato(
+    db,
+    ctx,
+    { organizacao: comAditivo.organizacao, contratoId: contratoComAditivo },
+    contextoEm(DEPOIS),
+  ),
+  'apresentar o aditivo',
+);
+
 // 5. Pior caso: texto que estoura coluna em todo lugar que aceita texto.
 const pior = await propostaAceita({
   sufixo: 'pior',
@@ -454,6 +536,7 @@ const telas = [
     ABRIR_ACEITE,
   ],
   ['3-14c-04-ativo-desktop', `/admin/contratos/${contratoAtivo}`, 1440, 1000, false],
+  ['3-14c-18-aditivo-pendente-desktop', `/admin/contratos/${contratoComAditivo}`, 1440, 1000, false],
   ['3-14c-05-pior-caso-desktop', `/admin/contratos/${contratoPior}`, 1440, 1000, false],
   ['3-14c-06-sem-aceitante-desktop', `/admin/contratos/${contratoSemAceitante}`, 1440, 1000, false],
   ['3-14c-07-converter-desktop', `/admin/propostas/${porConverter.propostaId}`, 1440, 1000, false],
@@ -468,10 +551,12 @@ const telas = [
     ABRIR_ACEITE,
   ],
   ['3-14c-11-ativo-celular', `/admin/contratos/${contratoAtivo}`, 390, 844, true],
+  ['3-14c-19-aditivo-pendente-celular', `/admin/contratos/${contratoComAditivo}`, 390, 844, true],
   ['3-14c-12-pior-caso-celular', `/admin/contratos/${contratoPior}`, 390, 844, true],
   ['3-14c-13-converter-celular', `/admin/propostas/${porConverter.propostaId}`, 390, 844, true],
   ['3-14c-14-aguardando-320', `/admin/contratos/${contratoAguardando}`, 320, 700, true],
   ['3-14c-15-aceite-aberto-320', `/admin/contratos/${contratoAguardando}`, 320, 700, true, ABRIR_ACEITE],
+  ['3-14c-20-aditivo-pendente-320', `/admin/contratos/${contratoComAditivo}`, 320, 720, true],
   ['3-14c-16-pior-caso-320', `/admin/contratos/${contratoPior}`, 320, 700, true],
   ['3-14c-17-converter-320', `/admin/propostas/${porConverter.propostaId}`, 320, 700, true],
 ];

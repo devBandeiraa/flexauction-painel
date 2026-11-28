@@ -21,6 +21,7 @@ import { aceitantesPossiveis, visaoDoContrato } from '@/lib/contratos/visao-cont
 import { sairDoPainel } from '../../acoes';
 import {
   abrirVersaoNovaDoContrato,
+  retirarVersaoApresentada,
   enviarContratoAEmpresa,
   registrarAceiteDoContrato,
 } from '../acoes';
@@ -168,6 +169,7 @@ export default function ContratoPage({ params }: { params: { id: string } }) {
                 enviar: enviarContratoAEmpresa,
                 aceitar: registrarAceiteDoContrato,
                 abrirVersao: abrirVersaoNovaDoContrato,
+                retirarVersao: retirarVersaoApresentada,
               }}
             />
             <VigenciaDoContrato visao={visao} />

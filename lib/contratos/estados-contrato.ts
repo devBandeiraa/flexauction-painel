@@ -51,8 +51,22 @@ export const CAMPO_ADITIVO = {
   proposta: 'propostaOrigemId',
   /** O que esta versão muda. Obrigatório. */
   resumo: 'alteracaoResumo',
-  /** Caixa marcada = exige aceite novo. Ausente = dispensa (e a tela avisa). */
+  /** Caixa marcada = exige aceite novo. Ver `exigeAceiteEnviado`. */
   exigeAceite: 'exigeAceite',
+  /**
+   * Campo oculto, sempre presente no formulário do aditivo. Sem ele, requisição
+   * **sem** o campo da caixa e caixa **desmarcada** eram a mesma coisa, e a
+   * borda invertia o padrão seguro do domínio (ausente ⇒ exige aceite). Com
+   * ele: companheiro ausente ⇒ exige; companheiro presente ⇒ vale a caixa.
+   */
+  exigeAceiteEnviado: 'exigeAceiteEnviado',
+} as const;
+
+/** Formulário da retirada da versão apresentada e não respondida. */
+export const CAMPO_RETIRADA = {
+  contrato: 'contratoId',
+  /** Por que a versão está sendo retirada. Obrigatório: vai para o histórico. */
+  motivo: 'retiradaMotivo',
 } as const;
 
 /** Formulário do aceite transcrito pelo Painel. */
@@ -93,3 +107,15 @@ export type EstadoContrato = {
 };
 
 export const ESTADO_CONTRATO_INICIAL: EstadoContrato = {};
+
+/**
+ * Teto do resumo da alteração do aditivo (tarefa 4.11). O `CHECK` da 014 só
+ * exige que não seja vazio; o teto é desta camada.
+ *
+ * Mora **aqui**, e não em `aditivo.ts`, pela regra do cabeçalho: o formulário
+ * que conta os caracteres é `'use client'`, e importá-lo de `aditivo.ts`
+ * arrastava `lib/dominio/id.ts` e `node:crypto` para o pacote do navegador —
+ * a página do contrato inteira respondia 500 (o mesmo D-111, de novo).
+ * `aditivo.ts` reexporta esta constante, então o servidor continua lendo-a de lá.
+ */
+export const LIMITE_RESUMO_ALTERACAO = 2000;

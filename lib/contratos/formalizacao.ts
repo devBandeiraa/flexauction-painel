@@ -181,7 +181,7 @@ export type ContratoBruto = {
  * isso que ele também tem de **concordar** com a sessão: trilha que nomeia uma
  * pessoa e evidência que nomeia outra, no mesmo ato, é pior que uma só.
  */
-function autoriaDaSessao(
+export function autoriaDaSessao(
   db: Banco,
   ctx: Contexto,
   contexto: ContextoMontagem,

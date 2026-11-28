@@ -110,8 +110,24 @@ export function efeitoDoAceiteNoContrato(
   }
 
   const fimAtual = contrato.vigencia_fim_em;
+  const inicioAtual = contrato.vigencia_inicio_em;
+  // `RENOVACAO` prorroga a partir do dia seguinte ao fim atual: é o que
+  // prorrogar significa.
   const prorroga = versao.tipo === 'RENOVACAO' && fimAtual !== null;
-  const fim = prorroga ? fimDaVigencia(diaSeguinte(fimAtual), versao.prazo_meses) : fimAtual;
+  // `ADITIVO` que muda o prazo **reconta a vigência desde o início do
+  // contrato** (achado 1 da revisão da 4.11). `prazo_meses` é coluna herdada,
+  // então o aditivo pode trazer um prazo diferente da versão anterior; deixar
+  // `vigencia_fim_em` como estava fazia a condição em vigor e o banco
+  // discordarem — a tela diria 60 meses e o contrato expiraria em 24, e é o
+  // `vigencia_fim_em` que a fase 5 lê para cobrar e a 4.13 lê como status
+  // contratual válido. O prazo conta do começo do contrato porque é isso que
+  // "prazo do contrato" quer dizer: prorrogação tem tipo próprio, `RENOVACAO`.
+  const reconta = versao.tipo === 'ADITIVO' && inicioAtual !== null;
+  const fim = prorroga
+    ? fimDaVigencia(diaSeguinte(fimAtual), versao.prazo_meses)
+    : reconta
+      ? fimDaVigencia(inicioAtual, versao.prazo_meses)
+      : fimAtual;
   const campos: Record<string, string | null> = { atualizado_em: opcoes.iso };
   if (fim !== fimAtual) campos.vigencia_fim_em = fim;
   return {
