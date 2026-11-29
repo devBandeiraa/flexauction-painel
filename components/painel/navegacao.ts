@@ -51,6 +51,13 @@ export function navegacaoDoPainel(ctx: Contexto, caminhoAtual: string): ItemNave
     itens.push({ rotulo: 'Infraestrutura', href: '/admin/infraestrutura' });
   }
 
+  // Implantação junto da infraestrutura, e logo depois dela: é o projeto de
+  // entrada em produção de cada cliente, e ele só anda quando o ambiente já
+  // está de pé. Mesma `infra.ler` da tela de ambientes, por D-B53.
+  if (pode(ctx, 'infra.ler')) {
+    itens.push({ rotulo: 'Implantação', href: '/admin/implantacao' });
+  }
+
   // Suporte depois da infraestrutura: o chamado chega de um cliente que já
   // opera, e é nessa ordem que o dia da equipe acontece. Atrás de
   // `suporte.ler`, que é permissão de área `AMBAS` — aqui a navegação é do

@@ -73,6 +73,8 @@ import {
 } from '../dominio/cliente-status.ts';
 import { dataHoraBR } from '../dominio/formato.ts';
 import { novoId } from '../dominio/id.ts';
+import { conferirEntradaEmProducao } from '../implantacao/producao.ts';
+import { PERMISSAO_EDICAO_PRODUCAO } from '../implantacao/permissoes.ts';
 import { orgIdObrigatorio, type Contexto } from '../tenant/contexto.ts';
 import {
   CAMPO_ACESSO_PRODUTO,
@@ -451,6 +453,7 @@ export type MotivoRecusaAcesso =
   | 'sem_permissao'
   | 'sem_empresa'
   | 'status_desconhecido'
+  | 'implantacao_pendente'
   | 'invalido';
 
 export const MENSAGEM_RECUSA_ACESSO: Record<MotivoRecusaAcesso, string> = {
@@ -458,6 +461,11 @@ export const MENSAGEM_RECUSA_ACESSO: Record<MotivoRecusaAcesso, string> = {
     'Cadastrar e liberar o acesso ao produto exige a permissão de editar infraestrutura, que o seu perfil não tem.',
   sem_empresa: 'Essa empresa não existe por aqui.',
   status_desconhecido: 'Esse estado de liberação não existe.',
+  // A frase genérica fica como reserva: a recusa por implantação pendente
+  // devolve o motivo exato em `detalhe`, porque "falta concluir o checklist"
+  // sem dizer qual item mandaria a pessoa procurar às cegas.
+  implantacao_pendente:
+    'A implantação desta empresa ainda não autoriza a entrada em produção.',
   invalido: 'Confira os campos marcados.',
 };
 
@@ -465,7 +473,13 @@ export type ErrosAcesso = Record<string, string>;
 
 export type ResultadoAcesso =
   | { ok: true; alterados: string[]; liberou: boolean; bloqueou: boolean }
-  | { ok: false; motivo: MotivoRecusaAcesso; erros?: ErrosAcesso };
+  | {
+      ok: false;
+      motivo: MotivoRecusaAcesso;
+      erros?: ErrosAcesso;
+      /** O que exatamente falta, quando a recusa é da implantação. */
+      detalhe?: string;
+    };
 
 export type ContextoDeEscritaAcesso = { ator: Ator; origem: Origem };
 
@@ -582,10 +596,39 @@ export function salvarAcessoAoProduto(
     const liberou = antes.liberacao_status !== 'LIBERADO' && liberacao === 'LIBERADO';
     const bloqueou = antes.liberacao_status === 'LIBERADO' && liberacao === 'BLOQUEADO';
 
+    // ---------------------------------------------------------------------
+    // A trava da seção 7: "acesso ao produto só é liberado quando autorizado"
+    // ---------------------------------------------------------------------
+    // Vale na **transição** para `LIBERADO`, dentro da transação e com a
+    // empresa já resolvida. Dentro da transação porque a leitura do estado da
+    // implantação tem de ser a mesma que a gravação enxerga: conferir antes do
+    // `BEGIN` deixaria a janela em que alguém reabre a implantação e a
+    // liberação passa com uma conferência velha.
+    //
+    // Só na transição, e não a cada gravação de `LIBERADO`: corrigir o endereço
+    // de uma empresa já liberada é trabalho rotineiro, e exigir que ela fosse
+    // bloqueada primeiro transformaria a trava em obstáculo ao conserto. A
+    // regressão da implantação derruba a liberação no mesmo instante, por outro
+    // caminho — `revogarLiberacaoPorImplantacao`, chamada por
+    // `mudarEstadoDaImplantacao` —, então "liberado" nunca fica de pé sobre uma
+    // implantação que deixou de autorizar.
+    const conferencia = liberou ? conferirEntradaEmProducao(db, ctx, orgId) : null;
+    if (conferencia && !conferencia.autorizada) {
+      return {
+        ok: false,
+        motivo: 'implantacao_pendente',
+        detalhe: conferencia.motivo ?? MENSAGEM_RECUSA_ACESSO.implantacao_pendente,
+      };
+    }
+
     const dados: Record<string, Parametro> = { ...depois, atualizado_em: iso };
     if (liberou) {
       dados.liberado_em = iso;
       dados.liberado_por_user_id = ctx.userId;
+      // A ficha passa a apontar para a implantação que autorizou a liberação:
+      // é a resposta auditável à pergunta "com base em quê este acesso foi
+      // aberto?", e o que dá sentido à coluna que a migração 100 deixou pronta.
+      dados.implantacao_id = conferencia?.implantacaoId ?? null;
     }
 
     let id: string;
@@ -634,4 +677,68 @@ export function salvarAcessoAoProduto(
 
     return { ok: true, alterados, liberou, bloqueou };
   });
+}
+
+/**
+ * Derruba a liberação quando a implantação deixa de autorizar a produção.
+ *
+ * Chamada por `mudarEstadoDaImplantacao` **dentro da transação dela**, e não
+ * por um processo à parte: se a implantação recua de `CONCLUIDA` e a liberação
+ * continua de pé, a Central segue entregando os endereços de um ambiente que a
+ * equipe acabou de declarar não pronto. As duas coisas mudam juntas ou não
+ * mudam.
+ *
+ * A guarda é própria, e não emprestada de quem chama (D-250, D-252): bloquear
+ * o acesso ao produto de um cliente e gravar trilha por isso é escrita de
+ * verdade, e exige escopo `FLEX` e `infra.editar` aqui dentro. Exige também a
+ * empresa, e a ausência dela não vira varredura em tabela inteira.
+ *
+ * Devolve `true` quando havia liberação para derrubar. O evento registrado é o
+ * mesmo `acesso_produto.bloqueado` de um bloqueio manual, com `detalhe`
+ * dizendo que a origem foi a implantação — o fato auditado é o mesmo, e quem lê
+ * a trilha não deveria precisar conhecer dois verbos para ele.
+ */
+export function revogarLiberacaoPorImplantacao(
+  db: Banco,
+  ctx: Contexto,
+  organizacaoId: string,
+  motivo: string,
+  { ator, origem }: ContextoDeEscritaAcesso,
+  agora: Date = new Date(),
+): boolean {
+  exigirEscopo(ctx, 'FLEX');
+  exigirPermissao(ctx, PERMISSAO_EDICAO_PRODUCAO);
+
+  const orgId = (organizacaoId ?? '').trim();
+  if (orgId === '') return false;
+
+  const atual = db.one<{ id: string }>(
+    `SELECT id FROM product_access
+      WHERE organization_id = ? AND excluido_em IS NULL AND liberacao_status = 'LIBERADO'
+      LIMIT 1`,
+    [orgId],
+  );
+  if (!atual) return false;
+
+  const iso = agora.toISOString();
+  db.run(
+    `UPDATE product_access SET liberacao_status = 'BLOQUEADO', atualizado_em = ?
+      WHERE id = ? AND organization_id = ?`,
+    [iso, atual.id, orgId],
+  );
+
+  registrarEvento(db, {
+    ator,
+    origem,
+    organizationId: orgId,
+    acao: ACAO_ACESSO.bloqueado,
+    entidade: ENTIDADE_ACESSO,
+    entidadeId: atual.id,
+    campo: 'liberacao_status',
+    valorAnterior: 'LIBERADO',
+    valorNovo: 'BLOQUEADO',
+    detalhe: { origem: 'implantacao', motivo },
+  });
+
+  return true;
 }

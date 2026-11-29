@@ -51,6 +51,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { cenarioDuasEmpresas, ctxComPapel, T0, type Cenario } from './ajuda/cenario.ts';
+import { comImplantacaoConcluida } from './ajuda/implantacao-pronta.ts';
 import type { Banco } from '../lib/db/driver.ts';
 import { contextoDaSessao, type Contexto } from '../lib/tenant/contexto.ts';
 import { criarSessao, lerSessao } from '../lib/auth/sessao.ts';
@@ -469,6 +470,10 @@ async function encher(c: Cenario, perfil: Perfil, admin: Contexto): Promise<Mass
 
   porEstado(db, org, 'EM_IMPLANTACAO', IMPLANTACAO);
   porEstado(db, org, 'ATIVO', ATIVACAO);
+  // A trava da tarefa 6.15: liberar o acesso ao produto exige implantação
+  // concluída com o checklist obrigatório inteiro. A empresa cheia deste
+  // apoio é uma empresa que já entrou em produção, então ela tem a sua.
+  comImplantacaoConcluida(c, org);
   const acesso = salvarAcessoAoProduto(
     db,
     c.ctxFlex,

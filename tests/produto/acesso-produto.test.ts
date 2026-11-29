@@ -38,6 +38,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarArmazenamentoLocal } from '../../lib/integracoes/armazenamento/index.ts';
 import { comContratoVigente } from '../ajuda/contrato-ativo.ts';
+import { comImplantacaoConcluida } from '../ajuda/implantacao-pronta.ts';
 
 definirEscritor(() => {});
 
@@ -130,8 +131,30 @@ async function comContaAtiva(c: Cenario, organizacao = 'org_a'): Promise<void> {
   porEstado(c, organizacao, 'ATIVO', ATIVACAO);
 }
 
+/**
+ * Deixa a empresa com a implantação que autoriza a entrada em produção.
+ *
+ * A tarefa 6.15 pôs uma trava no servidor: a transição para `LIBERADO` exige
+ * implantação `CONCLUIDA` com todo item obrigatório marcado. Os testes daqui
+ * tratam das três condições da seção 5.7, e não da implantação — mas liberam o
+ * acesso pelo caminho real, então a condição precisa existir de verdade,
+ * montada pelo ciclo real (ver `comImplantacaoConcluida`).
+ *
+ * Idempotente de propósito: o índice único da migração 106 só admite uma
+ * implantação viva por empresa, e um teste que libere duas vezes não deveria
+ * quebrar por causa do apoio.
+ */
+function prontaParaProducao(c: Cenario, organizacao: string): void {
+  const ja = c.db.one<{ n: number }>(
+    'SELECT count(*) AS n FROM implantacoes WHERE organization_id = ? AND excluido_em IS NULL',
+    [organizacao],
+  );
+  if ((ja?.n ?? 0) === 0) comImplantacaoConcluida(c, organizacao);
+}
+
 /** Libera o acesso pelo caminho real, que é o único que existe. */
 function liberar(c: Cenario, organizacao = 'org_a'): void {
+  prontaParaProducao(c, organizacao);
   const r = salvarAcessoAoProduto(
     c.db,
     c.ctxFlex,
@@ -496,6 +519,7 @@ describe('guardas', () => {
   test('o perfil técnico da Flex lê e edita: é quem provisiona', () => {
     const c = cenarioDuasEmpresas();
     const tecnico = ctxComPapel(c.db, 'TECNICO');
+    prontaParaProducao(c, "org_a");
 
     const r = salvarAcessoAoProduto(c.db, tecnico, entrada(), ESCRITA);
 
@@ -748,6 +772,9 @@ describe('auditoria', () => {
    */
   test('trilha que falha desfaz a gravação inteira: nada de ficha sem trilha', () => {
     const c = cenarioDuasEmpresas();
+    // A trava da tarefa 6.15 recusa antes de chegar à trilha: a implantação
+    // pronta é o que mantém este teste sobre o ramo que ele cobre.
+    prontaParaProducao(c, "org_a");
 
     assert.throws(
       () => salvarAcessoAoProduto(bancoComTrilhaQuebrada(c.db), c.ctxFlex, entrada(), ESCRITA),

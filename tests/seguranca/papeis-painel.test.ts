@@ -1132,6 +1132,7 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
       '/admin/clientes',
       '/admin/financeiro',
       '/admin/infraestrutura',
+      '/admin/implantacao',
       '/admin/suporte',
       '/admin/configuracoes/documentos',
     ],
@@ -1146,8 +1147,23 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
     // A fila de suporte entra para quem tem `suporte.ler` no Painel: os mesmos
     // três (tarefa 6.13). O comercial e o financeiro não a veem — item de menu
     // que leva a uma tela de "sem permissão" ensina errado o que o sistema faz.
-    SUPORTE: ['/admin/clientes', '/admin/infraestrutura', '/admin/suporte'],
-    TECNICO: ['/admin/clientes', '/admin/infraestrutura', '/admin/suporte'],
+    //
+    // A implantação entra junto da infraestrutura, e pelos mesmos três: ela
+    // reaproveita `infra.ler` (tarefa 6.15, D-B53), porque é provisionamento.
+    // Ver é uma coisa e mexer é outra — alterar exige `infra.editar`, que o
+    // suporte não tem, e a ficha dele é somente leitura.
+    SUPORTE: [
+      '/admin/clientes',
+      '/admin/infraestrutura',
+      '/admin/implantacao',
+      '/admin/suporte',
+    ],
+    TECNICO: [
+      '/admin/clientes',
+      '/admin/infraestrutura',
+      '/admin/implantacao',
+      '/admin/suporte',
+    ],
   };
 
   for (const papel of PAPEIS) {
