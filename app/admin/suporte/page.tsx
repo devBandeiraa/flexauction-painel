@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { FilaChamados } from '@/components/painel/FilaChamados';
+import { SuporteAbas } from '@/components/painel/SuporteAbas';
 import { Aviso } from '@/components/ui/Aviso';
 import { mensagemRecusaAnexo, type MotivoRecusaAbertura } from '@/lib/suporte/anexos';
 import { ROTA_FILA, filaDeChamados, filtroDaFila } from '@/lib/suporte/fila';
@@ -60,6 +61,7 @@ export default function FilaDeSuportePage({ searchParams }: Params) {
           {aviso}
         </Aviso>
       ) : null}
+      <SuporteAbas atual={CAMINHO} />
       <div className="space-y-1">
         <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
           Suporte

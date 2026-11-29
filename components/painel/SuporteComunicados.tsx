@@ -1,0 +1,379 @@
+'use client';
+
+import * as React from 'react';
+import { useRouter } from 'next/navigation';
+import { useFormState, useFormStatus } from 'react-dom';
+import { Megaphone } from 'lucide-react';
+import { AreaTexto } from '@/components/ui/AreaTexto';
+import { Aviso } from '@/components/ui/Aviso';
+import { Botao } from '@/components/ui/Botao';
+import { Campo } from '@/components/ui/Campo';
+import { Etiqueta, type TomEtiqueta } from '@/components/ui/Etiqueta';
+import { Selecao } from '@/components/ui/Selecao';
+import {
+  APOIO_TIPO_COMUNICADO,
+  CAMPOS_COMUNICADO,
+  ESTADO_CONTEUDO_INICIAL,
+  LIMITES_CONTEUDO,
+  PUBLICO_GERAL,
+  ROTULO_TIPO_COMUNICADO,
+  TIPOS_COMUNICADO,
+  type EstadoConteudo,
+  type SituacaoComunicado,
+} from '@/lib/suporte/conteudo-tipos';
+import type { ComunicadoDoPainel, EmpresaParaPublico, PainelDeComunicados } from '@/lib/suporte/conteudo';
+
+export type SuporteComunicadosProps = {
+  dados: PainelDeComunicados;
+  acaoGravar: (anterior: EstadoConteudo, dados: FormData) => Promise<EstadoConteudo>;
+  acaoPublicar: (anterior: EstadoConteudo, dados: FormData) => Promise<EstadoConteudo>;
+  tokenCsrf: string;
+};
+
+const TOM_SITUACAO: Record<SituacaoComunicado, TomEtiqueta> = {
+  RASCUNHO: 'neutro',
+  PROGRAMADO: 'informacao',
+  ATIVO: 'sucesso',
+  ENCERRADO: 'neutro',
+};
+
+const OPCOES_TIPO = TIPOS_COMUNICADO.map((chave) => ({
+  valor: chave,
+  rotulo: `${ROTULO_TIPO_COMUNICADO[chave]} — ${APOIO_TIPO_COMUNICADO[chave]}`,
+}));
+
+function opcoesDePublico(empresas: readonly EmpresaParaPublico[]) {
+  return [
+    { valor: PUBLICO_GERAL, rotulo: 'Todas as empresas' },
+    ...empresas.map((empresa) => ({ valor: empresa.id, rotulo: empresa.nome })),
+  ];
+}
+
+function BotaoDeEnvio({ children }: { children: React.ReactNode }) {
+  const { pending } = useFormStatus();
+  return (
+    <Botao type="submit" tamanho="md" carregando={pending}>
+      {children}
+    </Botao>
+  );
+}
+
+function BotaoNeutro({ children }: { children: React.ReactNode }) {
+  const { pending } = useFormStatus();
+  return (
+    <Botao type="submit" variante="neutro" tamanho="md" carregando={pending}>
+      {children}
+    </Botao>
+  );
+}
+
+/**
+ * O formulário do comunicado, usado para criar e para editar.
+ *
+ * Um formulário e não dois: os campos são os mesmos, e a segunda cópia é onde
+ * amanhã falta a validação que a primeira ganhou. O que muda é o campo oculto
+ * de id — vazio cria, preenchido edita — e isso o servidor decide, não a tela.
+ */
+function FormularioComunicado({
+  item,
+  empresas,
+  acaoGravar,
+  tokenCsrf,
+  idPrefixo,
+  rotuloEnvio,
+}: {
+  item?: ComunicadoDoPainel;
+  empresas: readonly EmpresaParaPublico[];
+  acaoGravar: (anterior: EstadoConteudo, dados: FormData) => Promise<EstadoConteudo>;
+  tokenCsrf: string;
+  idPrefixo: string;
+  rotuloEnvio: string;
+}) {
+  const [estado, gravar] = useFormState(acaoGravar, ESTADO_CONTEUDO_INICIAL);
+  const router = useRouter();
+  const formulario = React.useRef<HTMLFormElement>(null);
+
+  React.useEffect(() => {
+    if (estado.feito) router.refresh();
+  }, [estado.feito, estado.tentativa, router]);
+
+  React.useEffect(() => {
+    if (!estado.tentativa || !estado.campos) return;
+    formulario.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [estado.tentativa, estado.campos]);
+
+  const campos = estado.campos ?? {};
+  const valor = (nome: string, padrao: string) => estado.valores?.[nome] ?? padrao;
+
+  return (
+    <form ref={formulario} action={gravar} className="space-y-5" noValidate>
+      <input type="hidden" name="_csrf" value={tokenCsrf} />
+      <input type="hidden" name={CAMPOS_COMUNICADO.id} value={item?.id ?? ''} />
+
+      {estado.erro ? (
+        <Aviso tom="erro" urgente titulo="Não foi possível gravar">
+          <p>{estado.erro}</p>
+        </Aviso>
+      ) : null}
+      {estado.feito ? (
+        <Aviso tom="sucesso" urgente>
+          <p>{estado.feito}</p>
+        </Aviso>
+      ) : null}
+
+      <Selecao
+        id={`${idPrefixo}-tipo`}
+        name={CAMPOS_COMUNICADO.tipo}
+        rotulo="Tipo"
+        vazio="Escolha o tipo"
+        opcoes={OPCOES_TIPO}
+        defaultValue={valor(CAMPOS_COMUNICADO.tipo, item?.tipo ?? '')}
+        erro={campos[CAMPOS_COMUNICADO.tipo]}
+        required
+      />
+
+      <Campo
+        id={`${idPrefixo}-titulo`}
+        name={CAMPOS_COMUNICADO.titulo}
+        rotulo="Título"
+        ajuda="A linha que o cliente lê primeiro. Diga o que acontece e quando."
+        maxLength={LIMITES_CONTEUDO.tituloMax}
+        defaultValue={valor(CAMPOS_COMUNICADO.titulo, item?.titulo ?? '')}
+        erro={campos[CAMPOS_COMUNICADO.titulo]}
+        autoComplete="off"
+        required
+      />
+
+      <AreaTexto
+        id={`${idPrefixo}-corpo`}
+        name={CAMPOS_COMUNICADO.corpo}
+        rotulo="Comunicado"
+        ajuda="Texto puro, do jeito que o cliente vai ler. O que muda para ele, por quanto tempo, e o que ele deve fazer."
+        rows={6}
+        limite={LIMITES_CONTEUDO.corpoComunicadoMax}
+        maxLength={LIMITES_CONTEUDO.corpoComunicadoMax}
+        defaultValue={valor(CAMPOS_COMUNICADO.corpo, item?.corpo ?? '')}
+        erro={campos[CAMPOS_COMUNICADO.corpo]}
+        required
+      />
+
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Campo
+          id={`${idPrefixo}-inicio`}
+          name={CAMPOS_COMUNICADO.inicio}
+          type="date"
+          rotulo="Vigência: início"
+          ajuda="Antes desse dia ele fica como programado."
+          defaultValue={valor(CAMPOS_COMUNICADO.inicio, item?.inicio ?? '')}
+          erro={campos[CAMPOS_COMUNICADO.inicio]}
+          required
+        />
+        <Campo
+          id={`${idPrefixo}-fim`}
+          name={CAMPOS_COMUNICADO.fim}
+          type="date"
+          rotulo="Vigência: fim (opcional)"
+          ajuda="Em branco, o comunicado fica no ar até alguém recolher."
+          defaultValue={valor(CAMPOS_COMUNICADO.fim, item?.fim ?? '')}
+          erro={campos[CAMPOS_COMUNICADO.fim]}
+        />
+      </div>
+
+      <Selecao
+        id={`${idPrefixo}-publico`}
+        name={CAMPOS_COMUNICADO.publico}
+        rotulo="Público-alvo"
+        opcoes={opcoesDePublico(empresas)}
+        defaultValue={valor(CAMPOS_COMUNICADO.publico, item?.publico ?? PUBLICO_GERAL)}
+        erro={campos[CAMPOS_COMUNICADO.publico]}
+        ajuda="Uma empresa só, quando o aviso é do ambiente dela. “Todas” é o caso normal."
+      />
+
+      <div className="flex items-center gap-3 border-t border-line pt-5">
+        <BotaoDeEnvio>{rotuloEnvio}</BotaoDeEnvio>
+      </div>
+    </form>
+  );
+}
+
+/** Publicar e recolher. Ato separado do de gravar, com trilha própria. */
+function ControleDePublicacao({
+  item,
+  acaoPublicar,
+  tokenCsrf,
+}: {
+  item: ComunicadoDoPainel;
+  acaoPublicar: (anterior: EstadoConteudo, dados: FormData) => Promise<EstadoConteudo>;
+  tokenCsrf: string;
+}) {
+  const [estado, publicar] = useFormState(acaoPublicar, ESTADO_CONTEUDO_INICIAL);
+  const router = useRouter();
+  const publicado = item.situacao !== 'RASCUNHO';
+
+  React.useEffect(() => {
+    if (estado.feito) router.refresh();
+  }, [estado.feito, estado.tentativa, router]);
+
+  return (
+    <div className="space-y-2">
+      <form action={publicar}>
+        <input type="hidden" name="_csrf" value={tokenCsrf} />
+        <input type="hidden" name={CAMPOS_COMUNICADO.id} value={item.id} />
+        <input type="hidden" name={CAMPOS_COMUNICADO.publicar} value={publicado ? 'nao' : 'sim'} />
+        <BotaoNeutro>{publicado ? 'Recolher' : 'Publicar'}</BotaoNeutro>
+      </form>
+      {estado.erro ? (
+        <Aviso tom="erro" urgente>
+          <p>{estado.erro}</p>
+        </Aviso>
+      ) : null}
+      {estado.feito ? (
+        <Aviso tom="sucesso" urgente>
+          <p>{estado.feito}</p>
+        </Aviso>
+      ) : null}
+    </div>
+  );
+}
+
+function ItemComunicado({
+  item,
+  dados,
+  acaoGravar,
+  acaoPublicar,
+  tokenCsrf,
+}: {
+  item: ComunicadoDoPainel;
+  dados: PainelDeComunicados;
+  acaoGravar: SuporteComunicadosProps['acaoGravar'];
+  acaoPublicar: SuporteComunicadosProps['acaoPublicar'];
+  tokenCsrf: string;
+}) {
+  return (
+    <li className="py-5 first:pt-0 last:pb-0">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Etiqueta tom={TOM_SITUACAO[item.situacao]}>{item.situacaoRotulo}</Etiqueta>
+            <Etiqueta tom="neutro">{item.tipoRotulo}</Etiqueta>
+          </div>
+          <h2 className="text-[0.9375rem] font-medium text-ink [overflow-wrap:anywhere]">
+            {item.titulo}
+          </h2>
+          {/*
+            Resumo, e não o texto inteiro: a lista é para escolher qual
+            comunicado abrir. Um aviso de três mil caracteres aqui empurraria
+            os outros cinco para fora da tela. O texto completo está a um
+            clique, no formulário de edição logo abaixo.
+          */}
+          <p className="max-w-[72ch] text-sm leading-relaxed text-ink-soft [overflow-wrap:anywhere]">
+            {item.resumo}
+          </p>
+          <p className="text-xs text-muted [overflow-wrap:anywhere]">
+            {item.periodo} · {item.publicoRotulo}
+            {item.publicadoEm ? ` · publicado em ${item.publicadoEm}` : ''}
+          </p>
+        </div>
+
+        {dados.podeEditar ? (
+          <div className="shrink-0">
+            <ControleDePublicacao
+              item={item}
+              acaoPublicar={acaoPublicar}
+              tokenCsrf={tokenCsrf}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      {dados.podeEditar ? (
+        <details className="group mt-4">
+          <summary className="inline-flex cursor-pointer items-center rounded-md px-2 py-1 text-[0.8125rem] font-medium text-muted transition-colors duration-150 hover:bg-surface-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20">
+            Editar este comunicado
+          </summary>
+          <div className="mt-4 rounded-lg border border-line bg-surface-sunken/40 px-4 py-5">
+            <FormularioComunicado
+              item={item}
+              empresas={dados.empresas}
+              acaoGravar={acaoGravar}
+              tokenCsrf={tokenCsrf}
+              idPrefixo={`cmn-${item.id}`}
+              rotuloEnvio="Gravar alterações"
+            />
+          </div>
+        </details>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * Comunicados de manutenção, indisponibilidade e atualização (seção 6.8;
+ * tarefa 6.14).
+ *
+ * Gravar e publicar são dois atos, e a tela os mostra assim: o comunicado nasce
+ * rascunho, e publicar é um botão separado, com confirmação própria e linha
+ * própria na trilha. Um único "salvar e publicar" é como um aviso pela metade
+ * chega a todos os clientes de uma vez.
+ *
+ * O formulário de criação e os de edição ficam dentro de `<details>` — inline e
+ * não em diálogo. A lista é o contexto: quem escreve um comunicado novo quer
+ * ver o que já está no ar enquanto escreve.
+ */
+export function SuporteComunicados({
+  dados,
+  acaoGravar,
+  acaoPublicar,
+  tokenCsrf,
+}: SuporteComunicadosProps) {
+  return (
+    <div className="space-y-7">
+      {dados.podeEditar ? (
+        <details className="rounded-lg border border-line bg-surface">
+          <summary className="cursor-pointer px-4 py-3.5 text-[0.9375rem] font-medium text-ink transition-colors duration-150 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20">
+            Novo comunicado
+          </summary>
+          <div className="border-t border-line px-4 py-5">
+            <FormularioComunicado
+              empresas={dados.empresas}
+              acaoGravar={acaoGravar}
+              tokenCsrf={tokenCsrf}
+              idPrefixo="cmn-novo"
+              rotuloEnvio="Gravar rascunho"
+            />
+          </div>
+        </details>
+      ) : (
+        <Aviso tom="informacao">
+          Você vê os comunicados em leitura. Publicar e editar dependem da permissão de responder
+          no suporte.
+        </Aviso>
+      )}
+
+      {dados.itens.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-line-strong bg-surface-sunken/60 px-6 py-10 text-center">
+          <Megaphone className="mx-auto h-6 w-6 text-muted" aria-hidden="true" strokeWidth={1.5} />
+          <p className="mt-3 text-[0.9375rem] font-medium text-ink">Nenhum comunicado ainda</p>
+          <p className="mx-auto mt-1.5 max-w-[52ch] text-sm leading-relaxed text-muted">
+            Comunicado é o que a Central mostra à empresa antes de uma janela de manutenção, durante
+            uma indisponibilidade e quando sai uma versão. Grave como rascunho, revise o texto, e
+            publique quando a data estiver fechada.
+          </p>
+        </div>
+      ) : (
+        <ol className="divide-y divide-line">
+          {dados.itens.map((item) => (
+            <ItemComunicado
+              key={item.id}
+              item={item}
+              dados={dados}
+              acaoGravar={acaoGravar}
+              acaoPublicar={acaoPublicar}
+              tokenCsrf={tokenCsrf}
+            />
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}

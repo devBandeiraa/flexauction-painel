@@ -27,7 +27,17 @@ export type AberturaDaFila = {
   semPermissao: React.ReactElement | null;
 };
 
-export function abrirTelaDaFila(caminho: string): AberturaDaFila {
+/**
+ * O que a recusa diz, quando a tela não é a fila.
+ *
+ * As telas de conteúdo de ajuda (tarefa 6.14) exigem a mesma `suporte.ler` e
+ * abrem a mesma moldura, mas recusar com "você não acessa a fila de chamados"
+ * mandaria a pessoa pedir acesso à tela errada — o defeito que
+ * `lib/painel/porteiro.ts` documenta sobre mensagem genérica.
+ */
+export type RecusaDaTela = { titulo: string; texto: React.ReactNode };
+
+export function abrirTelaDaFila(caminho: string, recusa?: RecusaDaTela): AberturaDaFila {
   const { sessao, ctx } = exigirSessaoDaPagina('PAINEL', caminho);
   const db = banco();
 
@@ -50,12 +60,18 @@ export function abrirTelaDaFila(caminho: string): AberturaDaFila {
   const semPermissao = pode(ctx, PERMISSAO_LEITURA_FILA)
     ? null
     : moldura(
-        <Aviso tom="informacao" titulo="Você não acessa a fila de chamados">
-          O seu perfil ({nomeDoPapel}) não inclui a permissão de ver os chamados dos clientes. A
-          fila mostra o que cada empresa relatou à Flex, com anexo e comentário de equipe, então
-          ela fica com o time de suporte e com o administrador master. Para pedir acesso, fale com
-          um deles.
-        </Aviso>,
+        recusa ? (
+          <Aviso tom="informacao" titulo={recusa.titulo}>
+            {recusa.texto}
+          </Aviso>
+        ) : (
+          <Aviso tom="informacao" titulo="Você não acessa a fila de chamados">
+            O seu perfil ({nomeDoPapel}) não inclui a permissão de ver os chamados dos clientes. A
+            fila mostra o que cada empresa relatou à Flex, com anexo e comentário de equipe, então
+            ela fica com o time de suporte e com o administrador master. Para pedir acesso, fale
+            com um deles.
+          </Aviso>
+        ),
       );
 
   return { db, ctx, tokenCsrf, moldura, semPermissao };
