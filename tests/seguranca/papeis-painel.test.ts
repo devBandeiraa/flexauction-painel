@@ -1133,6 +1133,7 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
       '/admin/financeiro',
       '/admin/infraestrutura',
       '/admin/implantacao',
+      '/admin/releases',
       '/admin/suporte',
       '/admin/configuracoes/documentos',
     ],
@@ -1152,16 +1153,23 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
     // reaproveita `infra.ler` (tarefa 6.15, D-B53), porque é provisionamento.
     // Ver é uma coisa e mexer é outra — alterar exige `infra.editar`, que o
     // suporte não tem, e a ficha dele é somente leitura.
+    //
+    // As versões entram pela mesma `infra.ler` (tarefa 6.16): quem atende um
+    // chamado precisa saber em que versão o ambiente do cliente está.
+    // Cadastrar versão e agendar atualização exige `release.gerenciar`, que só
+    // o técnico e o administrador master têm.
     SUPORTE: [
       '/admin/clientes',
       '/admin/infraestrutura',
       '/admin/implantacao',
+      '/admin/releases',
       '/admin/suporte',
     ],
     TECNICO: [
       '/admin/clientes',
       '/admin/infraestrutura',
       '/admin/implantacao',
+      '/admin/releases',
       '/admin/suporte',
     ],
   };

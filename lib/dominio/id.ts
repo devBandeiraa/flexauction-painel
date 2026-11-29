@@ -106,7 +106,13 @@ export type PrefixoId =
   | 'chg'
   | 'mnt'
   // Ordem enviada à porta de provedor cloud (029_provisionamento.sql, tarefa 6.9).
-  | 'prv';
+  | 'prv'
+  // Versões, notas de versão e implantações de versão (105_releases.sql,
+  // tarefa 6.16): a versão do produto, cada nota dela e o registro de que um
+  // ambiente de um cliente recebeu aquela versão.
+  | 'rls'
+  | 'rln'
+  | 'dpl';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

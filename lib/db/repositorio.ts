@@ -141,6 +141,13 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   // Telemetria de consumo (026, tarefa 6.5). A amostra diz quanto um ambiente
   // de uma empresa está consumindo — dado de operação dela, e de ninguém mais.
   telemetria_amostras: 'organization_id',
+  // Implantação de versão num ambiente do cliente (105, tarefa 6.16). Só esta
+  // das três tabelas da `105` carrega tenant: `releases` e `release_notas` são
+  // o catálogo de versões do produto da Flex, igual para todas as empresas, e
+  // não têm coluna de organização — ficam de fora pelo mesmo motivo de
+  // `tipos_documento` e `motivos_perda`. Qual versão um cliente recebeu, em que
+  // ambiente e se ela falhou é dado de operação dele, e de ninguém mais.
+  deployments: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {
