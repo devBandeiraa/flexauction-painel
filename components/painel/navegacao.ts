@@ -58,6 +58,14 @@ export function navegacaoDoPainel(ctx: Contexto, caminhoAtual: string): ItemNave
     itens.push({ rotulo: 'Implantação', href: '/admin/implantacao' });
   }
 
+  // Versões junto da implantação: a atualização do ambiente é a continuação do
+  // provisionamento dele, e é a mesma `infra.ler` das duas telas acima — ver o
+  // cabeçalho de `lib/releases/permissoes.ts`. Quem só lê vê a tela sem os
+  // formulários; cadastrar e agendar exige `release.gerenciar`.
+  if (pode(ctx, 'infra.ler')) {
+    itens.push({ rotulo: 'Versões', href: '/admin/releases' });
+  }
+
   // Suporte depois da infraestrutura: o chamado chega de um cliente que já
   // opera, e é nessa ordem que o dia da equipe acontece. Atrás de
   // `suporte.ler`, que é permissão de área `AMBAS` — aqui a navegação é do

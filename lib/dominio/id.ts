@@ -100,7 +100,13 @@ export type PrefixoId =
   | 'imp'
   | 'imi'
   // Amostra de telemetria de consumo (026_telemetria.sql, tarefa 6.5).
-  | 'tlm';
+  | 'tlm'
+  // Versões, notas de versão e implantações de versão (105_releases.sql,
+  // tarefa 6.16): a versão do produto, cada nota dela e o registro de que um
+  // ambiente de um cliente recebeu aquela versão.
+  | 'rls'
+  | 'rln'
+  | 'dpl';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;
