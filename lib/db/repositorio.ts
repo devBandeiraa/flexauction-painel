@@ -127,6 +127,9 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   change_requests: 'organization_id',
   manutencoes: 'organization_id',
   incidentes: 'organization_id',
+  // Telemetria de consumo (026, tarefa 6.5). A amostra diz quanto um ambiente
+  // de uma empresa está consumindo — dado de operação dela, e de ninguém mais.
+  telemetria_amostras: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {

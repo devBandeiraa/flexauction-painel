@@ -1,8 +1,10 @@
-import { CalendarClock, Server } from 'lucide-react';
+import { CalendarClock, Gauge, Server } from 'lucide-react';
 import { Etiqueta } from '@/components/ui/Etiqueta';
 import { Aviso } from '@/components/ui/Aviso';
 import { tomDoEstadoAmbiente } from '@/components/painel/InfraTom';
 import { formatarReais } from '@/lib/dominio/dinheiro';
+import { cn } from '@/lib/utils';
+import type { ResumoDeConsumo, ResumoDeLimites } from '@/lib/infraestrutura/consumo-tipos';
 import type {
   AmbienteNaCentral,
   MinhaInfraestrutura,
@@ -242,7 +244,7 @@ function Ambiente({
 
       <div className="mt-5 border-t border-line pt-4">
         <h4 className="text-[0.8125rem] font-medium uppercase tracking-[0.04em] text-muted">
-          Recursos contratados
+          Recursos, limites e consumo
         </h4>
         {dados.recursos.length === 0 ? (
           <p className="mt-2 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted">
@@ -250,11 +252,15 @@ function Ambiente({
             memória, armazenamento e tráfego contratados, eles aparecem aqui.
           </p>
         ) : (
-          <ul className="mt-1">
-            {dados.recursos.map((recurso) => (
-              <Recurso key={recurso.id} dados={recurso} exibeValor={exibeValor} />
-            ))}
-          </ul>
+          <>
+            <FraseDeLimites resumo={dados.resumoLimites} />
+            <FraseDeConsumo resumo={dados.resumoConsumo} />
+            <ul className="mt-3">
+              {dados.recursos.map((recurso) => (
+                <Recurso key={recurso.id} dados={recurso} exibeValor={exibeValor} />
+              ))}
+            </ul>
+          </>
         )}
         {dados.recursosOmitidos > 0 ? (
           <p className="mt-2 text-[0.8125rem] leading-relaxed text-muted">
@@ -268,20 +274,207 @@ function Ambiente({
   );
 }
 
-function Recurso({ dados, exibeValor }: { dados: RecursoNaCentral; exibeValor: boolean }) {
+/**
+ * O que dizer da comparação entre contratado e provisionado, em uma frase
+ * (tarefa 6.6). Nomeia o que está fora; "tudo conforme" ganha uma linha curta,
+ * porque num ambiente em ordem a ausência de frase se lê como ausência de
+ * conferência.
+ */
+function FraseDeLimites({ resumo }: { resumo: ResumoDeLimites }) {
+  if (resumo.tipo === 'sem_recursos') return null;
+
+  if (resumo.tipo === 'sem_provisionado') {
+    return (
+      <p className="mt-2 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted">
+        A quantidade provisionada ainda não foi registrada neste ambiente, então não há comparação
+        com o contrato a mostrar. Os limites abaixo são os contratados.
+      </p>
+    );
+  }
+
+  if (resumo.tipo === 'conforme') {
+    return (
+      <p className="mt-2 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted">
+        O que está provisionado neste ambiente corresponde ao que está contratado.
+      </p>
+    );
+  }
+
+  const partes: string[] = [];
+  if (resumo.abaixo > 0) {
+    partes.push(
+      resumo.abaixo === 1
+        ? '1 recurso está provisionado abaixo do contratado'
+        : `${resumo.abaixo} recursos estão provisionados abaixo do contratado`,
+    );
+  }
+  if (resumo.acima > 0) {
+    partes.push(resumo.acima === 1 ? '1 está acima' : `${resumo.acima} estão acima`);
+  }
+  if (resumo.semProvisionado > 0) {
+    partes.push(
+      resumo.semProvisionado === 1
+        ? '1 ainda não teve o provisionado registrado'
+        : `${resumo.semProvisionado} ainda não tiveram o provisionado registrado`,
+    );
+  }
+
   return (
-    <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t border-line/70 py-2 first:border-t-0">
-      <span className="min-w-0 break-words text-[0.875rem] text-ink">{dados.rotulo}</span>
-      <span className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-[0.875rem]">
-        <span className="tabular-nums text-ink-soft">{dados.quantidade}</span>
-        {exibeValor ? (
-          <span className="tabular-nums font-medium text-ink">
-            {dados.custoMensal ?? (
-              <span className="font-normal text-muted">valor não informado</span>
-            )}
-          </span>
+    <p className="mt-2 max-w-[62ch] text-[0.8125rem] leading-relaxed text-ink-soft">
+      {partes.join('; ')}
+      {resumo.abaixo > 0 ? '. Vale conferir com a equipe da Flex antes de pedir expansão.' : '.'}
+    </p>
+  );
+}
+
+/**
+ * O que dizer do consumo medido, em uma frase (tarefa 6.5).
+ *
+ * **Sem telemetria confiável a tela diz isso com essas palavras**, e não deixa
+ * um espaço vazio onde um número deveria estar: a seção 5.6 só autoriza exibir
+ * consumo "quando houver telemetria confiável", e o cliente tem direito de
+ * saber que ninguém está medindo — é diferente de estar medindo e dar zero.
+ */
+function FraseDeConsumo({ resumo }: { resumo: ResumoDeConsumo }) {
+  if (resumo.tipo === 'sem_recursos') return null;
+
+  if (resumo.tipo === 'sem_telemetria') {
+    return (
+      <p className="mt-2 flex max-w-[62ch] items-start gap-2 text-[0.8125rem] leading-relaxed text-muted">
+        <Gauge className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>
+          Ainda não há medição de consumo confiável para este ambiente, então esta página não
+          mostra uso. Os números abaixo são limites, não consumo.
+        </span>
+      </p>
+    );
+  }
+
+  if (resumo.tipo === 'parcial') {
+    return (
+      <p className="mt-2 flex max-w-[62ch] items-start gap-2 text-[0.8125rem] leading-relaxed text-muted">
+        <Gauge className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>
+          O consumo é medido em {resumo.medidos} de {resumo.total} recursos deste ambiente. Onde
+          não há medição, o uso fica em branco em vez de aparecer como zero.
+        </span>
+      </p>
+    );
+  }
+
+  return (
+    <p className="mt-2 flex max-w-[62ch] items-start gap-2 text-[0.8125rem] leading-relaxed text-muted">
+      <Gauge className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>O consumo abaixo é a medição mais recente de cada recurso.</span>
+    </p>
+  );
+}
+
+/**
+ * Uma linha de recurso: o que está contratado, o que está de pé e quanto disso
+ * está em uso.
+ *
+ * Empilha em celular e abre em colunas a partir de `sm`, sem tabela: os
+ * rótulos acompanham cada número em toda largura, o que mantém a linha legível
+ * em 320 px sem rolagem horizontal e sem cabeçalho que se perde ao rolar.
+ *
+ * A barra de uso é a medição em escala, não enfeite: ela só existe quando há
+ * percentual, e o número ao lado é a informação — quem não vê a barra lê o
+ * mesmo dado.
+ */
+function Recurso({ dados, exibeValor }: { dados: RecursoNaCentral; exibeValor: boolean }) {
+  const atencao = dados.comparacao === 'ABAIXO' || dados.uso?.excede === true;
+
+  return (
+    <li className="border-t border-line/70 py-3 first:border-t-0 first:pt-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="min-w-0 break-words text-[0.875rem] font-medium text-ink">
+          {dados.rotulo}
+        </span>
+        {dados.comparacao === 'ABAIXO' || dados.comparacao === 'ACIMA' ? (
+          <Etiqueta
+            tom={dados.comparacao === 'ABAIXO' ? 'alerta' : 'informacao'}
+            descricao={dados.descricaoComparacao}
+          >
+            {dados.rotuloComparacao}
+          </Etiqueta>
         ) : null}
-      </span>
+        {dados.uso?.excede ? (
+          <Etiqueta tom="erro" descricao="O consumo medido passou do limite em vigor.">
+            Consumo acima do limite
+          </Etiqueta>
+        ) : null}
+      </div>
+
+      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+        <Medida rotulo="Contratado" valor={dados.quantidade} />
+        <Medida rotulo="Provisionado" valor={dados.provisionado} ausente="não informado" />
+        <Medida
+          rotulo="Em uso"
+          valor={dados.uso ? dados.uso.valor : null}
+          ausente="sem medição"
+          destaque={atencao}
+        />
+        {exibeValor ? (
+          <Medida rotulo="Por mês" valor={dados.custoMensal} ausente="valor não informado" />
+        ) : null}
+      </dl>
+
+      {dados.uso && dados.uso.percentual !== null ? (
+        <div className="mt-3">
+          {/* Largura limitada de propósito: uma barra de ponta a ponta do card
+              se lê como régua divisória entre os recursos, não como medida
+              daquele recurso. */}
+          <div
+            className="h-1.5 w-full max-w-[18rem] overflow-hidden rounded-full bg-surface-sunken"
+            aria-hidden="true"
+          >
+            <div
+              className={cn(
+                'h-full rounded-full',
+                dados.uso.excede
+                  ? 'bg-danger'
+                  : dados.uso.percentual >= 85
+                    ? 'bg-warning'
+                    : 'bg-ink-soft',
+              )}
+              style={{ width: `${Math.min(100, Math.max(2, dados.uso.percentual))}%` }}
+            />
+          </div>
+          <p className="mt-1 text-[0.75rem] leading-relaxed text-muted">
+            {dados.uso.percentual}% do{' '}
+            {dados.uso.base === 'PROVISIONADO' ? 'provisionado' : 'contratado'}, medido em{' '}
+            {dados.uso.medidoEm}
+          </p>
+        </div>
+      ) : null}
     </li>
+  );
+}
+
+/** Um número com o seu rótulo. Ausência tem palavra, nunca traço solto. */
+function Medida({
+  rotulo,
+  valor,
+  ausente,
+  destaque,
+}: {
+  rotulo: string;
+  valor: string | null;
+  ausente?: string;
+  destaque?: boolean;
+}) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[0.75rem] text-muted">{rotulo}</dt>
+      <dd
+        className={cn(
+          'mt-0.5 break-words text-[0.875rem] tabular-nums',
+          valor === null ? 'text-muted' : destaque ? 'font-medium text-ink' : 'text-ink-soft',
+        )}
+      >
+        {valor ?? ausente ?? 'não informado'}
+      </dd>
+    </div>
   );
 }

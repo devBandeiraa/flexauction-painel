@@ -1,13 +1,15 @@
 /**
- * Verificação no navegador da infraestrutura contratada na Central (tarefa 6.4).
+ * Verificação no navegador da infraestrutura contratada na Central (tarefas 6.4,
+ * 6.5 e 6.6).
  *
  *     CHROMIUM_BIN=<chromium> node tests/navegador/central-infraestrutura.mjs
  *
  * Um comando, três larguras, cinco contas, e **falha** quando o console tem
  * erro, quando a página rola na horizontal, quando a tela afirma valor da Flex
  * numa infraestrutura paga direto ao provedor, quando um ambiente da conta não
- * aparece, quando o estado vazio não se explica ou quando um perfil sem
- * `infra.ler` chega ao conteúdo.
+ * aparece, quando o estado vazio não se explica, quando um perfil sem
+ * `infra.ler` chega ao conteúdo **ou quando a tela mostra consumo sem
+ * telemetria confiável** (tarefa 6.5).
  *
  * As cinco contas são os quatro desenhos possíveis da página:
  *
@@ -84,9 +86,13 @@ const CONTAS = [
         regiao: 'sa-east-1',
         dominio: 'alfa.flexauction.test',
         janela: 'domingo, 2h às 5h',
+        // Telemetria real e recente nos dois: um em uso folgado e um acima do
+        // limite em vigor, que é o caso em que a tela tem de gritar.
         recursos: [
-          { id: 'res_verif64_a1', rotulo: 'vCPU', tipo: 'VCPU', unidade: 'vCPU', qtd: 8, custo: 45000 },
-          { id: 'res_verif64_a2', rotulo: 'Memória', tipo: 'RAM', unidade: 'GB', qtd: 32, custo: 30000 },
+          { id: 'res_verif64_a1', rotulo: 'vCPU', tipo: 'VCPU', unidade: 'vCPU', qtd: 8, prov: 8, custo: 45000,
+            amostra: { unidade: 'vCPU', valorMilesimos: 6000, horas: 1, real: true } },
+          { id: 'res_verif64_a2', rotulo: 'Memória', tipo: 'RAM', unidade: 'GB', qtd: 32, prov: 16, custo: 30000,
+            amostra: { unidade: 'GB', valorMilesimos: 20_000, horas: 2, real: true } },
         ],
       },
       {
@@ -99,8 +105,10 @@ const CONTAS = [
         dominio: null,
         janela: null,
         // Sem valor informado: a soma do mês passa a ser parcial, e a tela diz.
+        // Sem provisionado e sem amostra: é o ambiente que a tela tem de
+        // declarar sem medição, em vez de mostrar zero.
         recursos: [
-          { id: 'res_verif64_a3', rotulo: 'vCPU de homologação', tipo: 'VCPU', unidade: 'vCPU', qtd: 2, custo: null },
+          { id: 'res_verif64_a3', rotulo: 'vCPU de homologação', tipo: 'VCPU', unidade: 'vCPU', qtd: 2, prov: null, custo: null },
         ],
       },
     ],
@@ -108,6 +116,7 @@ const CONTAS = [
     esperaSomaParcial: true,
     ambientesEsperados: ['Produção', 'Homologação'],
     semPermissao: false,
+    esperaConsumo: true,
   },
   {
     rotulo: 'provedor',
@@ -135,9 +144,14 @@ const CONTAS = [
         regiao: 'sa-vinhedo-1',
         dominio: DOMINIO_LONGO,
         janela: JANELA_LONGA,
+        // As duas amostras existem e **nenhuma** pode aparecer: uma veio do
+        // adaptador que simula, a outra é de duas semanas atrás. É a condição
+        // da seção 5.6 vista de fora.
         recursos: [
-          { id: 'res_verif64_b1', rotulo: RECURSO_LONGO, tipo: 'OUTRO', unidade: 'TB', qtd: 12, custo: null },
-          { id: 'res_verif64_b2', rotulo: 'Tráfego de saída', tipo: 'TRAFEGO', unidade: 'TB/mês', qtd: 3, custo: null },
+          { id: 'res_verif64_b1', rotulo: RECURSO_LONGO, tipo: 'OUTRO', unidade: 'TB', qtd: 12, prov: 24, custo: null,
+            amostra: { unidade: 'TB', valorMilesimos: 9000, horas: 1, real: false } },
+          { id: 'res_verif64_b2', rotulo: 'Tráfego de saída', tipo: 'TRAFEGO', unidade: 'TB/mês', qtd: 3, prov: 3, custo: null,
+            amostra: { unidade: 'TB/mês', valorMilesimos: 2000, horas: 336, real: true } },
         ],
       },
     ],
@@ -145,6 +159,10 @@ const CONTAS = [
     esperaSomaParcial: false,
     ambientesEsperados: [NOME_AMBIENTE_LONGO],
     semPermissao: false,
+    esperaConsumo: false,
+    // Há amostra simulada e amostra vencida no banco desta conta: a tela tem
+    // de declarar a ausência de telemetria confiável, e não mostrar número.
+    esperaSemTelemetria: true,
   },
   {
     rotulo: 'vazia',
@@ -237,6 +255,7 @@ const CONTAS = [
 
 function limpar() {
   for (const c of CONTAS) {
+    db.run('DELETE FROM telemetria_amostras WHERE organization_id = ?', [c.org]);
     for (const a of c.ambientes) {
       for (const r of a.recursos) db.run('DELETE FROM resources WHERE id = ?', [r.id]);
       db.run('DELETE FROM environments WHERE id = ?', [a.id]);
@@ -314,9 +333,41 @@ function criarMassa() {
         db.run(
           `INSERT INTO resources
              (id, organization_id, environment_id, tipo, rotulo, unidade,
-              quantidade_contratada, custo_mensal_centavos, criado_em, atualizado_em)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [r.id, c.org, a.id, r.tipo, r.rotulo, r.unidade, r.qtd, r.custo, ts, ts],
+              quantidade_contratada, quantidade_provisionada, custo_mensal_centavos,
+              criado_em, atualizado_em)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            r.id,
+            c.org,
+            a.id,
+            r.tipo,
+            r.rotulo,
+            r.unidade,
+            r.qtd,
+            r.prov === undefined ? null : r.prov,
+            r.custo,
+            ts,
+            ts,
+          ],
+        );
+        if (!r.amostra) continue;
+        db.run(
+          `INSERT INTO telemetria_amostras
+             (id, organization_id, environment_id, resource_id, metrica, unidade,
+              valor_milesimos, coletado_em, fonte, adaptador_real, criado_em)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'verificacao', ?, ?)`,
+          [
+            `tlm_${r.id}`,
+            c.org,
+            a.id,
+            r.id,
+            r.tipo,
+            r.amostra.unidade,
+            r.amostra.valorMilesimos,
+            new Date(Date.now() - r.amostra.horas * 3600 * 1000).toISOString(),
+            r.amostra.real ? 1 : 0,
+            ts,
+          ],
         );
       }
     }
@@ -485,6 +536,45 @@ try {
       if (!conta.esperaSomaParcial && conta.esperaValores) {
         if (/Soma dos itens com valor informado/i.test(m.corpoTexto)) {
           problemas.push(`${nome}: a tela diz que a soma é parcial sem item faltando`);
+        }
+      }
+
+      // Consumo e limites (tarefas 6.5 e 6.6).
+      const mostraConsumo = /% do (provisionado|contratado)/.test(m.corpoTexto);
+      if (mostraConsumo !== Boolean(conta.esperaConsumo)) {
+        problemas.push(
+          `${nome}: consumo medido ${mostraConsumo ? 'aparece' : 'falta'} contra o esperado`,
+        );
+      }
+      if (conta.esperaConsumo) {
+        if (!/75% do provisionado/.test(m.corpoTexto)) {
+          problemas.push(`${nome}: o percentual de uso do vCPU não aparece como 75%`);
+        }
+        if (!/Consumo acima do limite/i.test(m.corpoTexto)) {
+          problemas.push(`${nome}: consumo acima do limite não é marcado`);
+        }
+        if (!/Abaixo do contratado/i.test(m.corpoTexto)) {
+          problemas.push(`${nome}: recurso provisionado abaixo do contratado não é marcado`);
+        }
+        // O ambiente de homologação não tem medição: a tela tem de dizer.
+        if (!/Ainda não há medição de consumo confiável/i.test(m.corpoTexto)) {
+          problemas.push(`${nome}: ambiente sem medição não declara a ausência de telemetria`);
+        }
+        if (!/sem medição/i.test(m.corpoTexto)) {
+          problemas.push(`${nome}: recurso sem medição não diz "sem medição"`);
+        }
+      } else if (conta.esperaSemTelemetria) {
+        // Amostra simulada e amostra velha existem no banco desta conta, e
+        // nenhuma pode virar número na tela. Ambiente **sem recurso** não entra
+        // aqui: sem item contratado não há consumo a declarar, e o bloco de
+        // recursos já diz que nada foi registrado.
+        if (!/Ainda não há medição de consumo confiável/i.test(m.corpoTexto)) {
+          problemas.push(
+            `${nome}: a tela não declara a ausência de telemetria confiável`,
+          );
+        }
+        if (/9 TB|2 TB\/mês/.test(m.corpoTexto)) {
+          problemas.push(`${nome}: a tela mostra medição simulada ou vencida como consumo`);
         }
       }
 

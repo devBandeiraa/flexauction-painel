@@ -4,11 +4,16 @@
  * ---------------------------------------------------------------------------
  * O que esta leitura entrega
  * ---------------------------------------------------------------------------
- * Os cinco primeiros pontos da seção 5.6: configuração atual, data de vigência,
- * provedor, ambientes associados e recursos contratados. Consumo e telemetria
- * são a tarefa 6.5 e **não** aparecem aqui — a seção manda mostrá-los "somente
- * quando houver telemetria confiável", e hoje não há; comparar contratado com
- * provisionado é a 6.6; pedir upgrade é a 6.7 e a 6.8.
+ * Os sete primeiros pontos da seção 5.6: configuração atual, data de vigência,
+ * provedor, ambientes associados, recursos contratados, consumo atual **quando
+ * houver telemetria confiável** (tarefa 6.5) e a comparação entre limite
+ * contratado e recurso provisionado (tarefa 6.6). Pedir upgrade é a 6.7 e a 6.8.
+ *
+ * O consumo atravessa duas peneiras antes de chegar à tela, e as duas moram
+ * fora desta leitura: `amostrasConfiaveisPorRecurso` descarta amostra simulada
+ * e amostra velha (`consumo-tipos.ts`), e o que sobra vira percentual por
+ * `calcularUso`. Sem monitoramento contratado nada sobra, e a tela diz "sem
+ * telemetria" — que é a verdade, e é o que a seção 5.6 manda.
  *
  * O que a empresa pode cobrar da Flex, e o que não, sai de
  * `apresentacaoFinanceira` (tarefa 6.2): no modelo `CLIENTE_DIRETO` nenhum valor
@@ -33,14 +38,17 @@
  * `dominio` é o endereço de acesso ao produto, que tem portão próprio na seção
  * 5.7 (`lib/produto/acesso-produto.ts`) e só aparece depois da liberação — esta
  * tela não tem esse portão, então não imprime o endereço.
- * Os quatro status de serviço também ficam fora: são telemetria, e a tarefa 6.5
- * decide quando eles passam a ser confiáveis.
+ * Os quatro status de serviço (aplicação, banco, backup, monitoramento)
+ * continuam fora mesmo depois da tarefa 6.5: a seção 5.6 não os pede na
+ * Central, a 6.7 os pede no Painel, e todos valem `SEM_DADO` enquanto não
+ * houver monitoramento contratado. O consumo, que a 5.6 pede, entra — com a
+ * peneira de confiabilidade descrita acima.
  */
 import { exigirEscopo, exigirPermissao, pode } from '../auth/rbac.ts';
 import type { ChavePermissao } from '../auth/permissoes.ts';
 import type { Banco } from '../db/driver.ts';
 import { formatarReais } from '../dominio/dinheiro.ts';
-import { dataBR } from '../dominio/formato.ts';
+import { dataBR, dataHoraBR } from '../dominio/formato.ts';
 import {
   eStatusAmbiente,
   eTipoAmbiente,
@@ -51,6 +59,23 @@ import {
   type StatusAmbiente,
   type TipoAmbiente,
 } from '../infraestrutura/inventario-tipos.ts';
+import {
+  calcularUso,
+  compararLimite,
+  formatarQuantidade,
+  resumoDeConsumo,
+  resumoDeLimites,
+  ROTULO_COMPARACAO,
+  DESCRICAO_COMPARACAO,
+  type Comparacao,
+  type ResumoDeConsumo,
+  type ResumoDeLimites,
+  type UsoMedido,
+} from '../infraestrutura/consumo-tipos.ts';
+import {
+  amostrasConfiaveisPorRecurso,
+  amostrasRecentesDosRecursos,
+} from '../infraestrutura/telemetria.ts';
 import {
   apresentacaoFinanceira,
   type ApresentacaoFinanceira,
@@ -115,6 +140,19 @@ export type RecursoNaCentral = {
   quantidade: string;
   /** Valor mensal cobrado pela Flex, ou `null` quando ela não fatura este item. */
   custoMensal: string | null;
+  /** Quanto está de pé, quando registrado (tarefa 6.6). */
+  quantidadeProvisionada: number | null;
+  /** "4 vCPU", ou `null` quando ninguém registrou o provisionado. */
+  provisionado: string | null;
+  comparacao: Comparacao;
+  rotuloComparacao: string;
+  descricaoComparacao: string;
+  /**
+   * Consumo medido, só quando a telemetria é confiável (tarefa 6.5).
+   * `medidoEm` é a hora da medição em pt-BR, para a tela dizer de quando é o
+   * número em vez de o apresentar como se fosse deste instante.
+   */
+  uso: (UsoMedido & { medidoEm: string }) | null;
 };
 
 export type AmbienteNaCentral = {
@@ -134,6 +172,10 @@ export type AmbienteNaCentral = {
   recursos: RecursoNaCentral[];
   /** Recursos deste ambiente que o teto da leitura não trouxe. */
   recursosOmitidos: number;
+  /** O que dizer da telemetria deste ambiente, em uma frase. */
+  resumoConsumo: ResumoDeConsumo;
+  /** O que dizer da comparação de limites deste ambiente, em uma frase. */
+  resumoLimites: ResumoDeLimites;
 };
 
 export type MinhaInfraestrutura = {
@@ -186,7 +228,12 @@ type LinhaRecurso = {
  * `null` não é erro: empresa em implantação ainda não tem infraestrutura
  * registrada, e a tela diz isso em vez de desenhar uma configuração vazia.
  */
-export function minhaInfraestrutura(db: Banco, ctx: Contexto): MinhaInfraestrutura | null {
+export function minhaInfraestrutura(
+  db: Banco,
+  ctx: Contexto,
+  /** Injetado para o teste não depender do relógio; é o corte de idade da amostra. */
+  agora: Date = new Date(),
+): MinhaInfraestrutura | null {
   exigirLeituraDaInfraestrutura(ctx);
   const organizationId = orgIdObrigatorio(ctx);
 
@@ -280,12 +327,25 @@ export function minhaInfraestrutura(db: Banco, ctx: Contexto): MinhaInfraestrutu
   const recursosOmitidos = Math.max(0, Number(totalRecursos) - itens.length);
   const apresentacao = apresentacaoFinanceira(modelo, itens, recursosOmitidos);
 
+  // Telemetria: uma consulta para todos os ambientes da página, e as duas
+  // peneiras da seção 5.6 (simulada e velha) aplicadas antes de qualquer conta.
+  // A leitura tem guarda própria e recorta pela empresa por conta dela; os ids
+  // que entram já vêm da consulta recortada acima.
+  const amostras = amostrasRecentesDosRecursos(
+    db,
+    ctx,
+    linhasAmbiente.map((l) => l.id),
+  );
+  const consumoPorRecurso = amostrasConfiaveisPorRecurso(amostras, agora);
+
   const ambienteDoRecurso = new Map(linhasRecurso.map((l) => [l.id, l.environment_id]));
   const porAmbiente = new Map<string, RecursoNaCentral[]>();
   for (const item of apresentacao.itens) {
     const ambienteId = ambienteDoRecurso.get(item.id);
     if (ambienteId === undefined) continue;
     const lista = porAmbiente.get(ambienteId) ?? [];
+    const comparacao = compararLimite(item.quantidadeContratada, item.quantidadeProvisionada);
+    const amostra = consumoPorRecurso.get(item.id);
     lista.push({
       id: item.id,
       rotulo: item.rotulo,
@@ -293,9 +353,41 @@ export function minhaInfraestrutura(db: Banco, ctx: Contexto): MinhaInfraestrutu
       quantidadeContratada: item.quantidadeContratada,
       // Separador de milhar: o número do limite fica ao lado de um valor em
       // reais já formatado, e "1000000 GB" ao lado de "R$ 1.000,00" se lê pior.
-      quantidade: `${item.quantidadeContratada.toLocaleString('pt-BR')} ${item.unidade}`,
+      quantidade: formatarQuantidade(item.quantidadeContratada, item.unidade),
       custoMensal:
         item.custoMensalCentavos === null ? null : formatarReais(item.custoMensalCentavos),
+      quantidadeProvisionada: item.quantidadeProvisionada,
+      provisionado:
+        item.quantidadeProvisionada === null
+          ? null
+          : formatarQuantidade(item.quantidadeProvisionada, item.unidade),
+      comparacao,
+      rotuloComparacao: ROTULO_COMPARACAO[comparacao],
+      descricaoComparacao: DESCRICAO_COMPARACAO[comparacao],
+      // A unidade do uso é a do recurso, não a que veio na amostra: fonte que
+      // devolve MB onde o contrato fala em GB compararia número com número de
+      // grandeza diferente. Quando as unidades não batem, o número não é
+      // exibido — é a mesma regra de não afirmar o que não se sabe.
+      uso:
+        amostra && amostra.unidade.trim().toLocaleLowerCase('pt-BR') ===
+          item.unidade.trim().toLocaleLowerCase('pt-BR')
+          ? {
+              ...calcularUso(
+                {
+                  valorMilesimos: amostra.valorMilesimos,
+                  unidade: item.unidade,
+                  coletadoEm: amostra.coletadoEm,
+                },
+                {
+                  quantidadeContratada: item.quantidadeContratada,
+                  quantidadeProvisionada: item.quantidadeProvisionada,
+                },
+              ),
+              // Dia **e** hora: consumo é dado que envelhece em horas, e
+              // "28/11/2026" não diz se o número é de agora ou de ontem à noite.
+              medidoEm: dataHoraBR(amostra.coletadoEm),
+            }
+          : null,
     });
     porAmbiente.set(ambienteId, lista);
   }
@@ -348,6 +440,11 @@ export function minhaInfraestrutura(db: Banco, ctx: Contexto): MinhaInfraestrutu
       janelaManutencao: l.janela_manutencao,
       recursos,
       recursosOmitidos: Math.max(0, total - recursos.length),
+      // Os resumos olham só os recursos que a tela mostra. Resumir sobre os
+      // omitidos seria afirmar sobre o que não está lá; o aviso de corte já diz
+      // que a lista é parcial.
+      resumoConsumo: resumoDeConsumo(recursos),
+      resumoLimites: resumoDeLimites(recursos),
     };
   });
 
