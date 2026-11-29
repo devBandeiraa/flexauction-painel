@@ -13,11 +13,13 @@ import {
   ROTA_PAGAMENTOS_CENTRAL,
 } from '@/lib/central/pagamentos';
 import { minhasFaturas } from '@/lib/central/faturas';
+import { minhasCobrancas } from '@/lib/central/cobrancas';
 import { meusCartoes } from '@/lib/financeiro/cartoes';
 import { banco } from '@/lib/db/driver';
 import { sairDaCentral } from '../acoes';
 import {
   cadastrarCartaoDaEmpresa,
+  pagarFaturaDaEmpresa,
   removerCartaoDaEmpresa,
   tornarCartaoPrincipal,
 } from './acoes';
@@ -66,13 +68,14 @@ export default function PagamentosPage() {
   }
 
   const contratacao = minhaContratacao(db, ctx);
+  const meios = meusCartoes(db, ctx);
 
   return (
     <MolduraCentral {...moldura}>
       <div className="space-y-6">
         <ContratacaoDaConta dados={contratacao} />
         <CartoesDaConta
-          dados={meusCartoes(db, ctx)}
+          dados={meios}
           tokenCsrf={moldura.tokenCsrf}
           acaoCadastrar={cadastrarCartaoDaEmpresa}
           acaoPrincipal={tornarCartaoPrincipal}
@@ -81,6 +84,11 @@ export default function PagamentosPage() {
         <FaturasDaConta
           faturas={minhasFaturas(db, ctx)}
           temContratacao={contratacao.contratacoes.length > 0}
+          cobrancas={minhasCobrancas(db, ctx)}
+          gatewayAtivo={meios.gatewayAtivo}
+          cartaoQueCobra={meios.cartoes[0]?.mascara ?? null}
+          tokenCsrf={moldura.tokenCsrf}
+          acaoPagar={pagarFaturaDaEmpresa}
         />
       </div>
     </MolduraCentral>

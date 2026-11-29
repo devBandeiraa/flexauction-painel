@@ -53,10 +53,12 @@ const { emitirFaturaDoCiclo, mudarStatusDaFatura } = await import(
 const { nomeCookieCsrf, vinculoDe } = await import('../../lib/seguranca/csrf-comum.ts');
 const { gerarTokenCsrf } = await import('../../lib/seguranca/csrf.ts');
 const { CAMPO_CARTAO } = await import('../../lib/financeiro/cartoes-tipos.ts');
+const { CAMPO_PAGAMENTO } = await import('../../lib/financeiro/pagamento-tipos.ts');
 const { abrirNavegador, novaAba } = await import('./cdp.mjs');
 
 /** Nome do campo do token de checkout, lido do próprio vocabulário da tela. */
 const CAMPO_CARTAO_TOKEN = CAMPO_CARTAO.tokenDeCheckout;
+const CAMPO_PAGAMENTO_FATURA = CAMPO_PAGAMENTO.fatura;
 
 const BASE = process.env.APP_URL ?? process.env.VERIF_BASE ?? 'http://localhost:3001';
 const DESTINO = process.argv[2] ?? 'docs/relatorios/capturas/fase-5';
@@ -794,6 +796,18 @@ try {
             break;
           }
         }
+        // A confirmação ("cartão ···· 4242 cadastrado") chega antes de a lista
+        // revalidada voltar do servidor: a tela já afirma o cadastro enquanto o
+        // `revalidatePath` está em voo. Sem esta segunda leitura, o passo
+        // acusava "o cartão não aparece mascarado" num cadastro que deu certo —
+        // e a página ficou mais pesada com o bloco de pagamento da 5.7, o que
+        // tornou a corrida frequente.
+        if (depois.mascaras.length === 0 && /cadastrado\./.test(depois.textoDaSecao)) {
+          for (let i = 0; i < 10 && depois.mascaras.length === 0; i += 1) {
+            await new Promise((r) => setTimeout(r, 500));
+            depois = JSON.parse(await aba.avaliar(MEDIR_CARTAO));
+          }
+        }
         const rolagem = await aba.avaliar('document.documentElement.scrollWidth');
         const janela = await aba.avaliar('window.innerWidth');
         const arquivo = await aba.capturar(`${DESTINO}/5-5-cartao-${rotulo}.png`, true);
@@ -851,6 +865,162 @@ try {
     }
   }
 
+
+  // -------------------------------------------------------------------------
+  // Pagar uma fatura pela Central (tarefa 5.7)
+  // -------------------------------------------------------------------------
+  //
+  // Depende do gateway de desenvolvimento ligado (`PAGAMENTO_ATIVA=1`) e de um
+  // cartão cadastrado — o bloco acima deixa dois. Sem gateway, o que a tela
+  // deve mostrar é a frase honesta, e é isso que se confere.
+  {
+    const conta = CONTAS.find((c) => c.rotulo === 'financeiro');
+    const cookies = cookiesDeEscrita(conta);
+    await aba.cookie(NOME_COOKIE.CLIENTE, cookies.sessao, '/central');
+    await aba.cookie(cookies.csrf.nome, cookies.csrf.valor, '/');
+
+    const LER_PAGAMENTO = `(() => {
+      const secao = [...document.querySelectorAll('section')].find((s) =>
+        /^Faturas$/i.test(s.querySelector('h2')?.textContent?.trim() ?? ''),
+      );
+      if (!secao) return JSON.stringify({ temSecao: false });
+      const linhas = [...secao.querySelectorAll('li')];
+      return JSON.stringify({
+        temSecao: true,
+        texto: secao.innerText,
+        botoesPagar: [...secao.querySelectorAll('button')]
+          .map((b) => b.textContent.trim())
+          .filter((t) => /pagar/i.test(t)),
+        recolhiveis: secao.querySelectorAll('details').length,
+        linhas: linhas.length,
+      });
+    })()`;
+
+    // A cobrança é disparada **uma vez** (a primeira largura): tentativa de
+    // cobrança é append-only no banco (`trg_cobranca_tentativas_*`), e desfazer
+    // para repetir o clique em cada largura seria apagar histórico de dinheiro.
+    // As larguras seguintes conferem o desenho do estado que ela deixou.
+    let jaPagou = false;
+    let faturaCobrada = null;
+
+    for (const [rotulo, largura, altura, celular] of LARGURAS) {
+      const nome = `5-7-pagar-${rotulo}`;
+      await aba.tamanho(largura, altura, celular);
+      await aba.ir(`${BASE}${ROTA}`, 1500);
+
+      const antes = JSON.parse(await aba.avaliar(LER_PAGAMENTO));
+      if (!antes.temSecao) {
+        problemas.push(`${nome}: a seção de faturas não aparece`);
+        continue;
+      }
+
+      if (antes.botoesPagar.length === 0 && !jaPagou) {
+        // Sem botão só é aceitável se a tela explicar por quê.
+        if (
+          !/ainda não está disponível|Cadastre um cartão|não administra o pagamento/i.test(
+            antes.texto,
+          )
+        ) {
+          problemas.push(`${nome}: sem botão de pagar e sem frase que explique por que`);
+        }
+        const arquivo = await aba.capturar(`${DESTINO}/${nome}.png`, true);
+        console.log(`${nome} | sem pagamento disponível | ${arquivo}`);
+        continue;
+      }
+
+      if (!jaPagou) {
+        // O clique guarda **qual** fatura foi cobrada: é nela que a proteção
+        // contra segunda cobrança é conferida adiante. Clicar em "a próxima que
+        // tiver botão" cobraria a outra fatura da conta e não provaria nada.
+        const clicou = await aba.avaliar(`(() => {
+          const formulario = [...document.querySelectorAll('form')].find((f) =>
+            [...f.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Pagar agora'),
+          );
+          if (!formulario) return 'sem botão de pagar';
+          const campo = formulario.querySelector('input[name="${CAMPO_PAGAMENTO_FATURA}"]');
+          if (!campo) return 'formulário de pagar sem a fatura';
+          [...formulario.querySelectorAll('button')]
+            .find((b) => b.textContent.trim() === 'Pagar agora')
+            .click();
+          return campo.value;
+        })()`);
+        if (/^(sem botão|formulário)/.test(clicou)) {
+          problemas.push(`${nome}: ${clicou}`);
+          continue;
+        }
+        faturaCobrada = clicou;
+        await new Promise((r) => setTimeout(r, 2500));
+        jaPagou = true;
+      }
+
+      const depois = JSON.parse(await aba.avaliar(LER_PAGAMENTO));
+      const rolagem = await aba.avaliar('document.documentElement.scrollWidth');
+      const janela = await aba.avaliar('window.innerWidth');
+      const arquivo = await aba.capturar(`${DESTINO}/${nome}.png`, true);
+      console.log(
+        `${nome} | recolhiveis=${depois.recolhiveis} | largura=${rolagem}/${janela} | ${arquivo}`,
+      );
+
+      if (rolagem > janela + 1) {
+        problemas.push(`${nome}: a página rola na horizontal (${rolagem} > ${janela})`);
+      }
+      // O adaptador `dev` aceita a cobrança e **não** a confirma: o desfecho
+      // honesto é "em processamento", nunca "pago".
+      if (!/processamento/i.test(depois.texto)) {
+        problemas.push(`${nome}: a tela não diz que a cobrança ficou em processamento`);
+      }
+      if (/Pagamento de .* confirmado/i.test(depois.texto)) {
+        problemas.push(`${nome}: a tela afirma pagamento confirmado que o gateway não confirmou`);
+      }
+      if (depois.recolhiveis < 1) {
+        problemas.push(`${nome}: o histórico de cobranças da fatura não aparece`);
+      }
+      if (!/tentativa/i.test(depois.texto)) {
+        problemas.push(`${nome}: a tentativa de cobrança não aparece no histórico`);
+      }
+
+      // E o banco: tentativa registrada, nenhum pagamento — dinheiro que não
+      // entrou não entra na conta.
+      const tentativas = db.query(
+        'SELECT resultado FROM cobranca_tentativas WHERE organization_id = ?',
+        [conta.org],
+      );
+      // Escopo na **fatura** cobrada, não na empresa: pagamento antigo de
+      // outra fatura da mesma org reprovaria o passo por motivo alheio.
+      const pagos = faturaCobrada
+        ? db.query('SELECT id FROM payments WHERE organization_id = ? AND invoice_id = ?', [
+            conta.org,
+            faturaCobrada,
+          ])
+        : [];
+      if (tentativas.length === 0) {
+        problemas.push(`${nome}: a tentativa não foi registrada no banco`);
+      }
+      if (tentativas.some((t) => t.resultado === 'SUCESSO')) {
+        problemas.push(`${nome}: tentativa marcada como sucesso sem confirmação do gateway`);
+      }
+      if (pagos.length > 0) {
+        problemas.push(`${nome}: pagamento registrado sem o gateway ter confirmado`);
+      }
+
+      // A fatura cobrada não oferece **segunda** cobrança: ela está em
+      // processamento, e a tela não pode convidar a pagar de novo o que já foi
+      // enviado ao banco do cartão. A proteção do serviço é testada em
+      // `tests/financeiro/pagamento-fatura.test.ts`; aqui o que se prova é que
+      // a tela não oferece o ato que o serviço recusaria.
+      if (faturaCobrada) {
+        const estadoDaLinha = await aba.avaliar(`(() => {
+          const campo = document.querySelector(
+            'input[name="${CAMPO_PAGAMENTO_FATURA}"][value="${faturaCobrada}"]',
+          );
+          return campo ? 'ainda oferece pagar' : 'sem botão para a fatura cobrada';
+        })()`);
+        if (estadoDaLinha === 'ainda oferece pagar') {
+          problemas.push(`${nome}: a fatura em processamento continua oferecendo "Pagar agora"`);
+        }
+      }
+    }
+  }
   // -------------------------------------------------------------------------
   // O bloco de faturas no Painel, na tela do contrato
   // -------------------------------------------------------------------------
