@@ -11,13 +11,21 @@ import type { ItemNavegacao } from './MolduraPainel';
  * o que o sistema faz.
  *
  * A lista cresce com as fases, e cada item só entra quando a tela existe de
- * verdade. Hoje são seis no máximo: fila, funil, carteira, financeiro,
- * infraestrutura e configuração — e quem não tem a permissão de uma delas não
- * vê o item. Nenhum papel vê os seis: o administrador master vê todos, e os
- * demais, a sua fatia.
+ * verdade: visão executiva, fila, funil, carteira, financeiro, infraestrutura,
+ * implantação, versões, suporte e configuração — e quem não tem a permissão de
+ * uma delas não vê o item. Nenhum papel vê todas: o administrador master vê, e
+ * os demais, a sua fatia.
  */
 export function navegacaoDoPainel(ctx: Contexto, caminhoAtual: string): ItemNavegacao[] {
   const itens: ItemNavegacao[] = [];
+
+  // A visão executiva primeiro, e só para quem lê relatório: ela é a leitura de
+  // cima da operação inteira, e quem a tem costuma abrir o Painel por ela. Fica
+  // na frente também por um motivo prático de 320 px — a faixa rola, e o item
+  // que some é o do fim, nunca o primeiro.
+  if (pode(ctx, 'relatorio.ler')) {
+    itens.push({ rotulo: 'Visão executiva', href: '/admin/dashboard' });
+  }
 
   if (pode(ctx, 'lead.ler')) {
     // A fila primeiro: é onde o trabalho acontece. O funil é a leitura de cima,

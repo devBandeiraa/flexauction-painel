@@ -1125,8 +1125,13 @@ describe('preço e documento sensível: recortar, não recusar (seção 6.6)', (
 });
 
 describe('a navegação do Painel não oferece o que o papel não abre', () => {
+  // A visão executiva abre a lista de quem tem `relatorio.ler`: administrador
+  // master, comercial e financeiro (seed de `001`, tarefa 7.1). Técnico e
+  // suporte não a veem — a rota existe e os recusa com uma frase, e um item de
+  // menu que leva a "sem permissão" ensina errado o que o sistema faz.
   const esperado: Record<Papel, string[]> = {
     ADMIN_MASTER: [
+      '/admin/dashboard',
       '/admin/interessados',
       '/admin/funil',
       '/admin/clientes',
@@ -1137,10 +1142,10 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
       '/admin/suporte',
       '/admin/configuracoes/documentos',
     ],
-    COMERCIAL: ['/admin/interessados', '/admin/funil', '/admin/clientes'],
+    COMERCIAL: ['/admin/dashboard', '/admin/interessados', '/admin/funil', '/admin/clientes'],
     // O financeiro entra para quem tem `financeiro.ler`: o papel financeiro e
     // o administrador master (tarefa 5.10).
-    FINANCEIRO: ['/admin/clientes', '/admin/financeiro'],
+    FINANCEIRO: ['/admin/dashboard', '/admin/clientes', '/admin/financeiro'],
     // A infraestrutura entra para quem tem `infra.ler`: técnico, suporte e
     // administrador master (migração `001`, tarefa 6.1). O suporte a vê porque
     // atender chamado sem saber se o ambiente está no ar é atender às cegas.
