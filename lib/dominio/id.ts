@@ -78,7 +78,10 @@ export type PrefixoId =
   // Documento da porta de emissão fiscal (seções 6.5 e 9, tarefa 5.13). Não há
   // tabela: a nota vive no emissor, e o id passa a ser o dele quando houver
   // fornecedor contratado.
-  | 'nf';
+  | 'nf'
+  // Política de suspensão por inadimplência (101_politica_inadimplencia.sql,
+  // tarefa 5.14). A linha padrão da Flex tem id fixo, posto pela migração.
+  | 'pin';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

@@ -90,6 +90,11 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   // aparece na Central: leitura sem filtro mostraria a uma empresa para qual
   // endereço a outra foi avisada.
   cobranca_alertas: 'organization_id',
+  // Política de inadimplência (101). A coluna é anulável: a linha de
+  // `organization_id` nulo é o padrão da Flex, que não é dado de cliente. A
+  // leitura dela é a única daqui que não passa pelo recorte por empresa, e
+  // passa pela permissão — ver `politicaPadraoDaFlex`.
+  politicas_inadimplencia: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {
