@@ -11,8 +11,10 @@ import type { ItemNavegacao } from './MolduraPainel';
  * o que o sistema faz.
  *
  * A lista cresce com as fases, e cada item só entra quando a tela existe de
- * verdade. Hoje são quatro no máximo: fila, funil, carteira e configuração — e
- * quem não tem a permissão de uma delas não vê o item.
+ * verdade. Hoje são seis no máximo: fila, funil, carteira, financeiro,
+ * infraestrutura e configuração — e quem não tem a permissão de uma delas não
+ * vê o item. Nenhum papel vê os seis: o administrador master vê todos, e os
+ * demais, a sua fatia.
  */
 export function navegacaoDoPainel(ctx: Contexto, caminhoAtual: string): ItemNavegacao[] {
   const itens: ItemNavegacao[] = [];
@@ -39,6 +41,14 @@ export function navegacaoDoPainel(ctx: Contexto, caminhoAtual: string): ItemNave
   // editar papéis.
   if (pode(ctx, 'financeiro.ler')) {
     itens.push({ rotulo: 'Financeiro', href: '/admin/financeiro' });
+  }
+
+  // Infraestrutura depois do financeiro: o ambiente só existe depois de
+  // contrato e provisionamento, e é nessa ordem que a operação trabalha. Atrás
+  // de `infra.ler`, que o técnico e o administrador master têm — a permissão é
+  // conferida, e não presumida, porque a seção 6.6 deixa a Flex editar papéis.
+  if (pode(ctx, 'infra.ler')) {
+    itens.push({ rotulo: 'Infraestrutura', href: '/admin/infraestrutura' });
   }
 
   // Configuração vem depois do trabalho, e só para quem configura: hoje é o
