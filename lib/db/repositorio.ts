@@ -95,6 +95,11 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   // leitura dela é a única daqui que não passa pelo recorte por empresa, e
   // passa pela permissão — ver `politicaPadraoDaFlex`.
   politicas_inadimplencia: 'organization_id',
+  // Dados de cobrança e contato financeiro da empresa (102, tarefa 5.9). Uma
+  // linha por empresa, com endereço, CNPJ de faturamento e a referência ao
+  // contato financeiro: tudo dado pessoal ou de faturamento, e leitura sem
+  // filtro mostraria a uma empresa para onde a nota da outra é emitida.
+  dados_cobranca: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {

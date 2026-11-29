@@ -81,7 +81,11 @@ export type PrefixoId =
   | 'nf'
   // Política de suspensão por inadimplência (101_politica_inadimplencia.sql,
   // tarefa 5.14). A linha padrão da Flex tem id fixo, posto pela migração.
-  | 'pin';
+  | 'pin'
+  // Dados de cobrança e contato financeiro da empresa (102_dados_cobranca.sql,
+  // tarefa 5.9). A migração derivou o id das linhas que já existiam do id da
+  // organização; este prefixo é para a empresa admitida depois dela.
+  | 'dco';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;
