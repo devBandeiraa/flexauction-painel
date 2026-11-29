@@ -1140,6 +1140,10 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
       '/admin/implantacao',
       '/admin/releases',
       '/admin/suporte',
+      // A auditoria é do administrador master e de mais ninguém: `auditoria.ler`
+      // é de área `PAINEL`, e ele é o único papel que recebe todas elas na
+      // migração `001` (tarefa 7.5).
+      '/admin/auditoria',
       '/admin/configuracoes/documentos',
     ],
     COMERCIAL: ['/admin/dashboard', '/admin/interessados', '/admin/funil', '/admin/clientes'],

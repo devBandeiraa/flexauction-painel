@@ -82,6 +82,14 @@ export function navegacaoDoPainel(ctx: Contexto, caminhoAtual: string): ItemNave
     itens.push({ rotulo: 'Suporte', href: '/admin/suporte' });
   }
 
+  // A auditoria depois do trabalho e antes da configuração: ela não é uma área
+  // de operação, e sim a leitura do que já aconteceu em todas elas. Atrás de
+  // `auditoria.ler`, que hoje só o administrador master tem — ele é o único
+  // papel que recebe todas as permissões de área `PAINEL` na migração `001`.
+  if (pode(ctx, 'auditoria.ler')) {
+    itens.push({ rotulo: 'Auditoria', href: '/admin/auditoria' });
+  }
+
   // Configuração vem depois do trabalho, e só para quem configura: hoje é o
   // administrador master, o único papel com `catalogo_documento.gerenciar`
   // (migração `010`). Quem não tem a permissão não vê o item, porque menu que
