@@ -269,6 +269,22 @@ describe('a porta de provedor cloud (regra que não se negocia)', () => {
     assert.equal(provedorContratado(), false);
     definirPortaCloud(null);
   });
+
+  it('porta que se recusa a subir responde "sem provedor", não derruba a tela', () => {
+    definirPortaCloud(null);
+    const ambiente = process.env as Record<string, string | undefined>;
+    const antes = ambiente['NODE_ENV'];
+    ambiente['NODE_ENV'] = 'production';
+    try {
+      // A fila da 6.8 chama isto na renderização: exceção aqui era 500 em
+      // qualquer ambiente que não fosse localhost.
+      assert.equal(provedorContratado(), false);
+    } finally {
+      if (antes === undefined) delete ambiente['NODE_ENV'];
+      else ambiente['NODE_ENV'] = antes;
+      definirPortaCloud(null);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

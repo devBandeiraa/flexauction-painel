@@ -187,8 +187,16 @@ export function ultimasOrdensDaFila(
 
 /** O provedor está contratado e aplica de verdade? A tela pergunta para não mentir. */
 export function provedorContratado(): boolean {
-  const porta = portaCloud();
-  return porta.ativo && porta.realizaOperacaoReal;
+  // A porta recusa subir fora do desenvolvimento local e com adaptador
+  // desconhecido, e isso é resposta, não falha da tela: sem porta de pé não há
+  // provedor contratado. Sem este laço a fila da 6.8 respondia 500 em qualquer
+  // ambiente que não fosse localhost (achado do portão da fase 6).
+  try {
+    const porta = portaCloud();
+    return porta.ativo && porta.realizaOperacaoReal;
+  } catch {
+    return false;
+  }
 }
 
 type LinhaAmbiente = {

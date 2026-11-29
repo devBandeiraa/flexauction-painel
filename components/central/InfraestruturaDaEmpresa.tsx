@@ -85,8 +85,11 @@ function Configuracao({ dados }: { dados: MinhaInfraestrutura }) {
     apresentacao.totalMensalCentavos === null || apresentacao.itens.length === 0
       ? null
       : formatarReais(apresentacao.totalMensalCentavos);
+  // Vale tanto para configuração sem recurso quanto para configuração em que
+  // nenhum recurso tem valor informado: nos dois casos não há soma, e mostrar
+  // "R$ 0,00" diria que a infraestrutura não custa nada.
   const semValorAindaASomar =
-    apresentacao.exibeCobrancaDaFlex && apresentacao.itens.length === 0;
+    apresentacao.exibeCobrancaDaFlex && apresentacao.totalMensalCentavos === null;
 
   return (
     <div className="space-y-6">
@@ -111,12 +114,13 @@ function Configuracao({ dados }: { dados: MinhaInfraestrutura }) {
 
         {semValorAindaASomar ? (
           <p className="mt-4 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted">
-            Nenhum recurso foi registrado nesta configuração ainda, então não há valor a somar
-            aqui. A sua fatura é o valor que vale.
+            {apresentacao.itens.length === 0
+              ? 'Nenhum recurso foi registrado nesta configuração ainda, então não há valor a somar aqui. A sua fatura é o valor que vale.'
+              : 'Nenhum recurso desta configuração tem valor informado ainda, então não há soma a mostrar aqui. A sua fatura é o valor que vale.'}
           </p>
         ) : null}
 
-        {apresentacao.totalParcial ? (
+        {apresentacao.totalParcial && !semValorAindaASomar ? (
           <p className="mt-2 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted">
             {apresentacao.itensSemValor > 0
               ? `${apresentacao.itensSemValor === 1 ? 'Um recurso ainda não tem' : `${apresentacao.itensSemValor} recursos ainda não têm`} valor informado, então esta soma é menor que a cobrança do mês. A sua fatura é o valor que vale.`

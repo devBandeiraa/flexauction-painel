@@ -164,7 +164,10 @@ export function apresentacaoFinanceira(
     ...base,
     exibeCobrancaDaFlex: true,
     itens: itens.map((item) => ({ ...item })),
-    totalMensalCentavos: total,
+    // Nenhum item com valor informado não é "R$ 0,00": é ausência de valor.
+    // Mostrar zero afirmaria que a Flex não cobra pela infraestrutura, a mesma
+    // mentira que a lista vazia já evita — achado no portão da fase 6.
+    totalMensalCentavos: comValor.length === 0 ? null : total,
     itensSemValor: semValor,
     itensOmitidos,
     totalParcial: semValor > 0 || itensOmitidos > 0,

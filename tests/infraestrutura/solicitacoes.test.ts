@@ -776,6 +776,21 @@ describe('aceitarValor', () => {
     );
     assert.equal(quantas?.n, 1);
   });
+
+  it('pedir o aceite de novo, por requisição direta, é recusado depois do aceite', () => {
+    const { c, codigo } = cenario({ preco: 20_000 });
+    const id = pedir(c, codigo);
+    assert.ok(decidir(c, id, 'analisar').ok);
+    assert.ok(decidir(c, id, 'validar').ok);
+    assert.ok(decidir(c, id, 'aprovar').ok);
+    assert.ok(aceitarValor(c.db, c.ctxClienteA, id, escritaCliente(c)).ok);
+
+    // A tela já esconde o botão; a regra tem de estar no servidor, senão a
+    // Central volta a dizer "falta o seu aceite" sobre valor já aceito.
+    const resultado = decidir(c, id, 'cobrar');
+    assert.equal(resultado.ok, false);
+    assert.equal(minhaMudanca(c.db, c.ctxClienteA, id)?.status, 'APROVADA');
+  });
 });
 
 // ---------------------------------------------------------------------------

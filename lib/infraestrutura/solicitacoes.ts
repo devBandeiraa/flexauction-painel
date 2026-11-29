@@ -757,6 +757,17 @@ export function decidirMudanca(
         : 'Este pedido não tem valor da Flex a ser aceito.',
     };
   }
+  // A outra metade da condição de `acoesDisponiveis`: pedido já aceito não
+  // volta a "aguardando pagamento", senão a Central diria "falta o seu aceite"
+  // sobre um valor que o cliente já aceitou — e o aceite é idempotente, então
+  // ele não teria como desfazer a frase (achado do portão da fase 6).
+  if (acao === 'cobrar' && atual.aceitoEm !== null) {
+    return {
+      ok: false,
+      motivo: 'requisitos',
+      frase: 'O cliente já aceitou o valor deste pedido.',
+    };
+  }
   const destino = definicao.destino;
   if (destino !== null && !eTransicaoValida(atual.status, destino)) {
     return { ok: false, motivo: 'transicao', frase: 'Esta transição não é permitida.' };

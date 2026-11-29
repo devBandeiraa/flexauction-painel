@@ -419,8 +419,24 @@ describe('estados vazios e lista cortada', () => {
     // Sem recurso nenhum não há soma: a tela trata lista vazia como "ainda não
     // há valor a somar", e não como "a sua infraestrutura custa R$ 0,00".
     assert.deepEqual(infra.apresentacao.itens, []);
-    assert.equal(infra.apresentacao.totalMensalCentavos, 0);
+    assert.equal(infra.apresentacao.totalMensalCentavos, null);
     assert.equal(infra.apresentacao.totalParcial, false);
+  });
+
+  test('configuração só com recurso sem valor informado não vira "R$ 0,00"', () => {
+    const c = cenarioDuasEmpresas();
+    criarInfra(c, 'inf_a', 'org_a', 'FATURADO_FLEX');
+    criarAmbiente(c, 'env_a', 'org_a', 'inf_a', 'Produção');
+    criarRecurso(c, 'res_1', 'org_a', 'env_a', { rotulo: 'vCPU', custo: null });
+    criarRecurso(c, 'res_2', 'org_a', 'env_a', { rotulo: 'Memória', custo: null });
+
+    const infra = minhaInfraestrutura(c.db, c.ctxClienteA);
+    assert.ok(infra);
+    assert.equal(infra.apresentacao.itens.length, 2);
+    // Dois recursos cadastrados e nenhum valor informado é ausência de valor,
+    // não cobrança de zero: a tela não pode escrever "R$ 0,00 por mês".
+    assert.equal(infra.apresentacao.totalMensalCentavos, null);
+    assert.equal(infra.apresentacao.itensSemValor, 2);
   });
 
   test('ambiente sem recurso diz que não há recurso detalhado', () => {

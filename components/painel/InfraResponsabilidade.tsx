@@ -137,7 +137,12 @@ function Itens({ configuracao }: { configuracao: ConfiguracaoFinanceira }) {
                     : 'Total mensal cobrado pela Flex'}
                 </td>
                 <td className="px-4 py-2.5 text-right font-medium tabular-nums text-navy">
-                  {formatarReais(apresentacao.totalMensalCentavos ?? 0)}
+                  {/* Total nulo é ausência de valor informado, não zero. */}
+                  {apresentacao.totalMensalCentavos === null ? (
+                    <span className="font-normal text-muted">sem valor informado</span>
+                  ) : (
+                    formatarReais(apresentacao.totalMensalCentavos)
+                  )}
                 </td>
               </tr>
             </tfoot>
