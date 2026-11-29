@@ -29,6 +29,7 @@ import {
   TIPOS_AMBIENTE,
   resumoDeServicos,
 } from '@/lib/infraestrutura/inventario-tipos';
+import { ROTA_RESPONSABILIDADE } from '@/lib/infraestrutura/responsabilidade';
 import { tomDoEstadoAmbiente, tomDoServico } from './InfraTom';
 
 export type InfraInventarioProps = {
@@ -106,7 +107,16 @@ function Empresa({ linha }: { linha: LinhaInventario }) {
         ) : (
           'CNPJ não informado'
         )}
-        <span> · {linha.rotuloResponsabilidade}</span>
+        {' · '}
+        {/* Quem paga o provedor é decidido na tela da tarefa 6.2, e o rótulo
+            leva até lá já com a empresa escolhida: o caminho de volta do dado
+            é o próprio dado. */}
+        <Link
+          href={`${ROTA_RESPONSABILIDADE}?empresa=${encodeURIComponent(linha.organizationId)}`}
+          className="rounded underline-offset-4 transition-colors duration-150 hover:text-ink hover:underline"
+        >
+          {linha.rotuloResponsabilidade}
+        </Link>
       </p>
     </div>
   );

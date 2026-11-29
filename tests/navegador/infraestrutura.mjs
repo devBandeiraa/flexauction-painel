@@ -330,6 +330,7 @@ const ROTAS_PERMITIDAS = [
   '/admin/clientes',
   '/admin/financeiro',
   '/admin/configuracoes/documentos',
+  '/admin/infraestrutura/responsabilidade',
   '/admin/login',
   ROTA,
   // A ficha de cada empresa com ambiente, que é o único link das linhas.

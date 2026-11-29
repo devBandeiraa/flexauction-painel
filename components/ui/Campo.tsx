@@ -50,14 +50,14 @@ export function Campo({
   return (
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={id} className="text-[0.8125rem] font-medium text-ink-soft">
+        <label htmlFor={id} className="min-w-0 [overflow-wrap:anywhere] text-[0.8125rem] font-medium text-ink-soft">
           {rotulo}
         </label>
         {acessorio}
       </div>
 
       {ajuda ? (
-        <p id={idAjuda} className="text-xs text-muted">
+        <p id={idAjuda} className="[overflow-wrap:anywhere] text-xs text-muted">
           {ajuda}
         </p>
       ) : null}
