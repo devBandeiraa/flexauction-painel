@@ -205,6 +205,18 @@ export const config = {
   get pagamentoMoeda() {
     return texto('PAGAMENTO_MOEDA', 'BRL');
   },
+  /**
+   * Segredo que valida a assinatura do webhook do gateway (tarefa 5.6).
+   *
+   * Sem padrão, nem o de desenvolvimento: este segredo é **compartilhado com o
+   * fornecedor**, e inventar um valor aqui não produziria assinatura que
+   * confere com a de ninguém — produziria uma rota que aceita evento de
+   * dinheiro validado contra uma chave deste repositório. Vazio significa "não
+   * sei conferir", e a rota recusa todo evento nesse estado.
+   */
+  get pagamentoWebhookSegredo() {
+    return texto('PAGAMENTO_WEBHOOK_SEGREDO', '');
+  },
   get whatsappAdaptador() {
     return texto('WHATSAPP_ADAPTADOR', 'dev');
   },

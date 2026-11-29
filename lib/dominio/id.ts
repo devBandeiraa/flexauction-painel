@@ -70,7 +70,9 @@ export type PrefixoId =
   | 'iit'
   | 'pay'
   | 'pmt'
-  | 'cbt';
+  | 'cbt'
+  // Evento de webhook do gateway (022_webhook_pagamento.sql, tarefa 5.6).
+  | 'gwe';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

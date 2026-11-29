@@ -13,9 +13,18 @@ import { config } from '../../config/ambiente.ts';
 import { AdaptadorDesconhecidoError } from '../porta.ts';
 import { criarPortaPagamentoDev, INTEGRACAO, VARIAVEL_ADAPTADOR } from './dev.ts';
 import { MOEDAS, type Moeda, type PortaPagamento } from './porta.ts';
+import { criarPortaWebhookDev, INTEGRACAO_WEBHOOK } from './webhook-dev.ts';
+import type { PortaWebhookPagamento } from './webhook-porta.ts';
 
 export * from './porta.ts';
+export * from './webhook-porta.ts';
 export { criarPortaPagamentoDev, type PortaPagamentoDev } from './dev.ts';
+export {
+  criarPortaWebhookDev,
+  CABECALHO_ASSINATURA,
+  CABECALHO_INSTANTE,
+  JANELA_SEGUNDOS,
+} from './webhook-dev.ts';
 
 /** A moeda em uso. Uma lista fechada para que erro de digitação apareça aqui. */
 export class MoedaDesconhecidaError extends Error {
@@ -67,4 +76,36 @@ export function pagamentoAtivo(): boolean {
   return config.pagamentoAtiva && portaPagamento().realizaOperacaoReal;
 }
 
-export { VARIAVEL_ADAPTADOR, INTEGRACAO };
+// ---------------------------------------------------------------------------
+// A porta que **recebe** (tarefa 5.6)
+// ---------------------------------------------------------------------------
+// Mesma chave de adaptador (`PAGAMENTO_ADAPTADOR`): quem valida o evento é o
+// fornecedor que cobra, e manter duas chaves permitiria a combinação absurda de
+// validar evento de um gateway e cobrar por outro.
+const ADAPTADORES_WEBHOOK: Record<string, () => PortaWebhookPagamento> = {
+  dev: () => criarPortaWebhookDev(),
+};
+
+let portaWebhook: PortaWebhookPagamento | null = null;
+
+export function portaWebhookPagamento(): PortaWebhookPagamento {
+  if (portaWebhook) return portaWebhook;
+  const escolhido = config.pagamentoAdaptador;
+  const criar = ADAPTADORES_WEBHOOK[escolhido];
+  if (!criar) {
+    throw new AdaptadorDesconhecidoError(
+      INTEGRACAO_WEBHOOK,
+      escolhido,
+      Object.keys(ADAPTADORES_WEBHOOK),
+    );
+  }
+  portaWebhook = criar();
+  return portaWebhook;
+}
+
+/** Troca a porta de webhook do processo. Serve ao teste e ao adaptador novo. */
+export function definirPortaWebhookPagamento(nova: PortaWebhookPagamento | null): void {
+  portaWebhook = nova;
+}
+
+export { VARIAVEL_ADAPTADOR, INTEGRACAO, INTEGRACAO_WEBHOOK };

@@ -82,6 +82,10 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   payments: 'organization_id',
   payment_method_tokens: 'organization_id',
   cobranca_tentativas: 'organization_id',
+  // Evento de webhook do gateway (022). A coluna é anulável — evento órfão não
+  // pertence a empresa nenhuma —, e por isso toda leitura dela filtra por
+  // empresa explicitamente, como as demais.
+  gateway_eventos: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {

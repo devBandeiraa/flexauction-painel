@@ -110,8 +110,17 @@ const CAMPOS_PROIBIDOS =
  * Nestes campos a conferência é a de formato, feita por quem valida o dado
  * (`validarClienteParaGateway` exige 14 dígitos exatos no CNPJ) — a varredura
  * por conteúdo continua valendo em todo o resto, que é onde texto livre entra.
+ *
+ * Os identificadores do fornecedor entram na lista pelo mesmo motivo, e o
+ * achado é da revisão da tarefa 5.6: id de gateway costuma ser numérico — um
+ * epoch em milissegundos tem **exatamente** treze dígitos —, e a varredura por
+ * conteúdo recusava evento de pagamento legítimo como se fosse cartão. Perder
+ * confirmação de dinheiro por causa disso é pior do que o risco que a varredura
+ * cobre nesses campos: identificador não é texto livre, e o PAN continua
+ * barrado em todo campo que seja.
  */
-const CAMPOS_NUMERICOS_LEGITIMOS = /^(cnpj|telefone|cep)$/i;
+const CAMPOS_NUMERICOS_LEGITIMOS =
+  /^(cnpj|telefone|cep|id|evento_?id|cobranca_?id|pagamento_?id|estorno_?id|eventoId|cobrancaId|pagamentoId|estornoId)$/i;
 
 /**
  * Recusa qualquer entrada que traga dado sensível de cartão, por nome de campo
