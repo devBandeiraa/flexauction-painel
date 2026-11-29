@@ -105,6 +105,9 @@ export type PrefixoId =
   // execução dela exige (024_infraestrutura.sql, tarefa 6.8).
   | 'chg'
   | 'mnt'
+  // Incidente de infraestrutura (024_infraestrutura.sql, tarefa 6.10): a falha
+  // não planejada, com causa raiz, impacto e resolução.
+  | 'inc'
   // Ordem enviada à porta de provedor cloud (029_provisionamento.sql, tarefa 6.9).
   | 'prv'
   // Versões, notas de versão e implantações de versão (105_releases.sql,

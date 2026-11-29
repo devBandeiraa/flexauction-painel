@@ -1,5 +1,10 @@
 import type { TomEtiqueta } from '@/components/ui/Etiqueta';
 import type { StatusAmbiente, StatusServico } from '@/lib/infraestrutura/inventario-tipos';
+import type {
+  SeveridadeIncidente,
+  StatusIncidente,
+  StatusManutencao,
+} from '@/lib/infraestrutura/historico-tipos';
 
 /**
  * Tom da etiqueta de estado do ambiente — um mapa só, para as telas que vierem.
@@ -34,5 +39,40 @@ export function tomDoServico(status: StatusServico): TomEtiqueta {
   if (status === 'OK') return 'sucesso';
   if (status === 'ALERTA') return 'alerta';
   if (status === 'FALHA') return 'erro';
+  return 'neutro';
+}
+
+/**
+ * Tom do estado de uma janela de manutenção (tarefa 6.10).
+ *
+ * `CONCLUIDA` é verde porque é o fim bom: a janela aconteceu e passou.
+ * `EM_ANDAMENTO` é alerta — é o único estado em que alguém pode estar sem o
+ * ambiente agora. Planejada é informação, cancelada é histórico.
+ */
+export function tomDaManutencao(estado: StatusManutencao): TomEtiqueta {
+  if (estado === 'CONCLUIDA') return 'sucesso';
+  if (estado === 'EM_ANDAMENTO') return 'alerta';
+  if (estado === 'PLANEJADA') return 'informacao';
+  return 'neutro';
+}
+
+/**
+ * Tom do estado de um incidente.
+ *
+ * Aberto é erro porque é o estado que pede ação agora; em análise e mitigado
+ * seguem alerta, porque o cliente ainda sente alguma coisa; resolvido é verde,
+ * e é o único que a seção 6.8 deixa fechar com a história escrita.
+ */
+export function tomDoIncidente(estado: StatusIncidente): TomEtiqueta {
+  if (estado === 'RESOLVIDO') return 'sucesso';
+  if (estado === 'ABERTO') return 'erro';
+  return 'alerta';
+}
+
+/** Severidade: só `CRITICA` e `ALTA` ganham cor de urgência. */
+export function tomDaSeveridade(severidade: SeveridadeIncidente): TomEtiqueta {
+  if (severidade === 'CRITICA') return 'erro';
+  if (severidade === 'ALTA') return 'alerta';
+  if (severidade === 'MEDIA') return 'informacao';
   return 'neutro';
 }

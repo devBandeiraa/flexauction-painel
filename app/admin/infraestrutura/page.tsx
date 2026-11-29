@@ -13,6 +13,7 @@ import {
   filtroDoInventario,
   inventarioDeAmbientes,
 } from '@/lib/infraestrutura/inventario';
+import { ROTA_HISTORICO } from '@/lib/infraestrutura/historico';
 import { ROTA_FILA_MUDANCAS, podeDecidirMudanca } from '@/lib/infraestrutura/solicitacoes';
 import { sairDoPainel } from '../acoes';
 
@@ -96,16 +97,24 @@ export default function InfraestruturaPage({ searchParams }: Params) {
           {/* A fila de mudanças é outra permissão (`infra.aprovar`, tarefa
               6.8): quem só lê o inventário não vê o atalho, porque ele levaria
               a uma tela de "sem permissão". */}
-          {podeDecidirMudanca(ctx) ? (
-            <p className="pt-1">
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
+            {podeDecidirMudanca(ctx) ? (
               <Link
                 href={ROTA_FILA_MUDANCAS}
                 className="rounded text-[0.8125rem] font-medium text-coral-text underline decoration-coral/35 decoration-1 underline-offset-[3px] transition-colors duration-150 ease-out hover:decoration-coral focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/15"
               >
                 Solicitações de mudança
               </Link>
-            </p>
-          ) : null}
+            ) : null}
+            {/* O histórico é a mesma `infra.ler` desta tela, então o atalho
+                vale para quem já está aqui (tarefa 6.10). */}
+            <Link
+              href={ROTA_HISTORICO}
+              className="rounded text-[0.8125rem] font-medium text-coral-text underline decoration-coral/35 decoration-1 underline-offset-[3px] transition-colors duration-150 ease-out hover:decoration-coral focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/15"
+            >
+              Histórico, manutenções e incidentes
+            </Link>
+          </p>
         </div>
 
         <OrdenarInventarioPor filtro={filtro} caminho={CAMINHO} />
