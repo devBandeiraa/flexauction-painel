@@ -3,6 +3,7 @@ import { PAPEIS_QUE_GERENCIAM_O_PROPRIO_FATOR } from '@/lib/central/seguranca-ti
 import { podeVerPagamentos, ROTA_PAGAMENTOS_CENTRAL } from '@/lib/central/pagamentos';
 import { podeVerDadosDeCobranca, ROTA_COBRANCA_CENTRAL } from '@/lib/central/dados-cobranca';
 import { ROTA_SUPORTE_CENTRAL } from '@/lib/suporte/chamados';
+import { podeVerInfraestrutura, ROTA_INFRA_CENTRAL } from '@/lib/central/infraestrutura';
 import type { Contexto } from '@/lib/tenant/contexto';
 import type { ItemCentral } from './MolduraCentral';
 
@@ -113,6 +114,20 @@ export function navegacaoDaCentral(
   // justamente o que ela faz por essa pessoa.
   if (podeVerDadosDeCobranca(ctx)) {
     itens.push({ rotulo: 'Dados de cobrança', href: ROTA_COBRANCA_CENTRAL });
+  }
+
+  // "Infraestrutura" é a configuração dos ambientes da empresa (seção 5.6,
+  // tarefa 6.4), com permissão própria: `infra.ler`, a mesma chave que a
+  // leitura exige. Fora do bloco do cadastro de propósito — o técnico da
+  // empresa olha ambiente e não edita cadastro, e o item seguiria o perfil
+  // errado se acompanhasse `cadastro.ler`.
+  //
+  // O item aparece mesmo sem configuração registrada: a página é onde a empresa
+  // descobre que a infraestrutura ainda não foi provisionada e o que isso quer
+  // dizer, e esconder o item deixaria a pergunta "onde o meu sistema roda?" sem
+  // lugar para ser respondida.
+  if (podeVerInfraestrutura(ctx)) {
+    itens.push({ rotulo: 'Infraestrutura', href: ROTA_INFRA_CENTRAL });
   }
 
   // "Chamados" é o atendimento da empresa no suporte da Flex (seção 5.8, tarefa

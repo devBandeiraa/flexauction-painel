@@ -1,0 +1,287 @@
+import { CalendarClock, Server } from 'lucide-react';
+import { Etiqueta } from '@/components/ui/Etiqueta';
+import { Aviso } from '@/components/ui/Aviso';
+import { tomDoEstadoAmbiente } from '@/components/painel/InfraTom';
+import { formatarReais } from '@/lib/dominio/dinheiro';
+import type {
+  AmbienteNaCentral,
+  MinhaInfraestrutura,
+  RecursoNaCentral,
+} from '@/lib/central/infraestrutura';
+
+/**
+ * A infraestrutura contratada, na Central (seção 5.6; tarefa 6.4).
+ *
+ * Componente de servidor: é leitura, sem formulário e sem estado. Solicitar
+ * upgrade é a tarefa 6.8, e é ali que entra o primeiro `'use client'` desta
+ * página.
+ *
+ * ---------------------------------------------------------------------------
+ * A ordem da leitura
+ * ---------------------------------------------------------------------------
+ * Primeiro **de quem é a conta** — a frase do modelo de responsabilidade, que
+ * muda o significado de tudo o que vem depois —, então **o que está contratado**
+ * (provedor, desde quando, quantos ambientes) e só então **cada ambiente** com
+ * os seus recursos. Quem abre esta tela quer saber se a nuvem é cobrança da Flex
+ * ou do provedor antes de olhar número nenhum; inverter a ordem faria a pessoa
+ * ler valores sem saber de quem eles são.
+ *
+ * O total mensal é o único número grande da tela, e ele só existe no modelo em
+ * que a Flex fatura. No outro, `apresentacaoFinanceira` não entrega valor
+ * nenhum, e esta tela não tem como inventar um: é a regra da seção 5.6 chegando
+ * à interface pela mesma porta que o servidor usa.
+ *
+ * **Estado vazio honesto**: sem configuração, a tela diz que ainda não há
+ * ambiente registrado e o que isso quer dizer, sem prometer data.
+ */
+export type InfraestruturaDaEmpresaProps = {
+  dados: MinhaInfraestrutura | null;
+};
+
+export function InfraestruturaDaEmpresa({ dados }: InfraestruturaDaEmpresaProps) {
+  return (
+    <div className="space-y-6">
+      <header className="space-y-1.5">
+        <h1 className="text-xl font-semibold tracking-[-0.011em] text-ink">Infraestrutura</h1>
+        <p className="max-w-[62ch] text-sm leading-relaxed text-muted">
+          {dados === null
+            ? 'Aqui aparecem os ambientes da sua empresa e o que está contratado em cada um.'
+            : 'Esta é a configuração que vale hoje: onde os seus ambientes rodam e quais recursos estão contratados em cada um.'}
+        </p>
+      </header>
+
+      {dados === null ? <SemConfiguracao /> : <Configuracao dados={dados} />}
+    </div>
+  );
+}
+
+function SemConfiguracao() {
+  return (
+    <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5">
+      <h2 className="text-[0.9375rem] font-semibold text-ink">
+        Nenhum ambiente registrado por enquanto
+      </h2>
+      <p className="mt-1 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted">
+        A sua empresa ainda não tem infraestrutura registrada aqui. Isso é esperado antes da
+        implantação: os ambientes aparecem nesta página quando a equipe da Flex os provisiona, com
+        o provedor, a vigência e os recursos contratados.
+      </p>
+      <p className="mt-2 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted">
+        Se você espera encontrar um ambiente aqui, fale com a equipe da Flex Auction pelo contato
+        que acompanha a sua conta.
+      </p>
+    </section>
+  );
+}
+
+function Configuracao({ dados }: { dados: MinhaInfraestrutura }) {
+  const { apresentacao } = dados;
+  // Sem recurso registrado não há soma a mostrar: "R$ 0,00" ao lado da frase
+  // "na sua fatura" afirmaria que a infraestrutura da empresa não custa nada,
+  // que é a mentira sobre dinheiro que a tarefa 6.2 existe para impedir.
+  const total =
+    apresentacao.totalMensalCentavos === null || apresentacao.itens.length === 0
+      ? null
+      : formatarReais(apresentacao.totalMensalCentavos);
+  const semValorAindaASomar =
+    apresentacao.exibeCobrancaDaFlex && apresentacao.itens.length === 0;
+
+  return (
+    <div className="space-y-6">
+      <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5">
+        <h2 className="text-[0.9375rem] font-semibold text-ink">{apresentacao.titulo}</h2>
+        <p className="mt-1 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted">
+          {apresentacao.explicacao}
+        </p>
+
+        {total === null ? null : (
+          <p className="mt-4">
+            <span className="block text-[0.8125rem] text-muted">
+              {apresentacao.totalParcial
+                ? 'Soma dos itens com valor informado, por mês'
+                : 'Infraestrutura na sua fatura, por mês'}
+            </span>
+            <strong className="block text-2xl font-semibold tabular-nums tracking-[-0.015em] text-ink">
+              {total}
+            </strong>
+          </p>
+        )}
+
+        {semValorAindaASomar ? (
+          <p className="mt-4 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted">
+            Nenhum recurso foi registrado nesta configuração ainda, então não há valor a somar
+            aqui. A sua fatura é o valor que vale.
+          </p>
+        ) : null}
+
+        {apresentacao.totalParcial ? (
+          <p className="mt-2 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted">
+            {apresentacao.itensSemValor > 0
+              ? `${apresentacao.itensSemValor === 1 ? 'Um recurso ainda não tem' : `${apresentacao.itensSemValor} recursos ainda não têm`} valor informado, então esta soma é menor que a cobrança do mês. A sua fatura é o valor que vale.`
+              : 'Esta página mostra parte dos recursos, então a soma é menor que a cobrança do mês. A sua fatura é o valor que vale.'}
+          </p>
+        ) : null}
+
+        <dl className="mt-5 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+          <Dado rotulo="Provedor" valor={dados.provedor} />
+          <Dado rotulo="Em vigor desde" valor={dados.vigenciaDesde} />
+          {/* A contagem é a de verdade, somando os que o teto cortou: dizer
+              "2 ambientes" logo acima de um aviso de que há mais seria a tela
+              se contradizendo. */}
+          <Dado rotulo="Ambientes" valor={contagemDeAmbientes(dados)} />
+          {dados.responsavelNome ? (
+            <Dado rotulo="Responsável na Flex" valor={dados.responsavelNome} />
+          ) : null}
+        </dl>
+
+        <p className="mt-4 max-w-[62ch] border-t border-line pt-4 text-[0.8125rem] leading-relaxed text-muted">
+          {apresentacao.explicacaoUpgrade}
+        </p>
+      </section>
+
+      {dados.ambientesOmitidos > 0 ? (
+        <Aviso tom="informacao" titulo="Esta página mostra parte dos ambientes">
+          A sua empresa tem {dados.ambientesOmitidos}{' '}
+          {dados.ambientesOmitidos === 1 ? 'ambiente' : 'ambientes'} além dos listados aqui. Peça a
+          lista completa à equipe da Flex pelo contato que acompanha a sua conta.
+        </Aviso>
+      ) : null}
+
+      {dados.ambientes.length === 0 ? (
+        <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5">
+          <h2 className="text-[0.9375rem] font-semibold text-ink">Nenhum ambiente nesta configuração</h2>
+          <p className="mt-1 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted">
+            A configuração existe, mas nenhum ambiente foi provisionado nela ainda. Os ambientes
+            aparecem aqui conforme a equipe da Flex os cria.
+          </p>
+        </section>
+      ) : (
+        <div className="space-y-4">
+          <h2 className="text-[0.8125rem] font-medium uppercase tracking-[0.04em] text-muted">
+            Ambientes
+          </h2>
+          {dados.ambientes.map((ambiente) => (
+            <Ambiente
+              key={ambiente.id}
+              dados={ambiente}
+              exibeValor={apresentacao.exibeCobrancaDaFlex}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function contagemDeAmbientes(dados: MinhaInfraestrutura): string {
+  const total = dados.ambientes.length + dados.ambientesOmitidos;
+  return total === 1 ? '1 ambiente' : `${total} ambientes`;
+}
+
+function Dado({ rotulo, valor }: { rotulo: string; valor: string }) {
+  return (
+    <div>
+      <dt className="text-[0.8125rem] text-muted">{rotulo}</dt>
+      <dd className="mt-0.5 break-words text-[0.9375rem] font-medium text-ink">{valor}</dd>
+    </div>
+  );
+}
+
+function Ambiente({
+  dados,
+  exibeValor,
+}: {
+  dados: AmbienteNaCentral;
+  /** No modelo do provedor não há coluna de valor nenhuma a desenhar. */
+  exibeValor: boolean;
+}) {
+  const metadados: Array<{ rotulo: string; valor: string }> = [];
+  if (dados.provedor) metadados.push({ rotulo: 'Provedor', valor: dados.provedor });
+  if (dados.regiao) metadados.push({ rotulo: 'Região', valor: dados.regiao });
+  if (dados.versaoSistema) metadados.push({ rotulo: 'Versão', valor: dados.versaoSistema });
+  if (dados.atualizadoSistemaEm) {
+    metadados.push({ rotulo: 'Atualizado em', valor: dados.atualizadoSistemaEm });
+  }
+
+  return (
+    <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <h3 className="flex min-w-0 items-start gap-2 text-[0.9375rem] font-semibold text-ink">
+          <Server className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+          <span className="break-words">{dados.nome}</span>
+        </h3>
+        {/* O tipo só entra quando acrescenta algo: "Produção · Produção" é a
+            tela se repetindo, e é a mesma regra que o inventário do Painel usa
+            para compor o nome do ambiente. */}
+        {dados.rotuloTipo.toLocaleLowerCase('pt-BR') !==
+        dados.nome.trim().toLocaleLowerCase('pt-BR') ? (
+          <span className="text-[0.8125rem] text-muted">{dados.rotuloTipo}</span>
+        ) : null}
+        <Etiqueta tom={tomDoEstadoAmbiente(dados.status)} descricao={dados.descricaoStatus}>
+          {dados.rotuloStatus}
+        </Etiqueta>
+      </div>
+
+      {metadados.length > 0 ? (
+        <dl className="mt-4 grid gap-4 sm:grid-cols-2">
+          {metadados.map((item) => (
+            <Dado key={item.rotulo} rotulo={item.rotulo} valor={item.valor} />
+          ))}
+        </dl>
+      ) : null}
+
+      {dados.janelaManutencao ? (
+        <p className="mt-4 flex max-w-[62ch] items-start gap-2 text-[0.8125rem] leading-relaxed text-muted">
+          <CalendarClock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            <span className="font-medium text-ink">Janela de manutenção combinada:</span>{' '}
+            {dados.janelaManutencao}
+          </span>
+        </p>
+      ) : null}
+
+      <div className="mt-5 border-t border-line pt-4">
+        <h4 className="text-[0.8125rem] font-medium uppercase tracking-[0.04em] text-muted">
+          Recursos contratados
+        </h4>
+        {dados.recursos.length === 0 ? (
+          <p className="mt-2 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted">
+            Nenhum recurso detalhado neste ambiente. Quando a equipe da Flex registrar CPU,
+            memória, armazenamento e tráfego contratados, eles aparecem aqui.
+          </p>
+        ) : (
+          <ul className="mt-1">
+            {dados.recursos.map((recurso) => (
+              <Recurso key={recurso.id} dados={recurso} exibeValor={exibeValor} />
+            ))}
+          </ul>
+        )}
+        {dados.recursosOmitidos > 0 ? (
+          <p className="mt-2 text-[0.8125rem] leading-relaxed text-muted">
+            Há {dados.recursosOmitidos}{' '}
+            {dados.recursosOmitidos === 1 ? 'outro recurso' : 'outros recursos'} neste ambiente
+            fora desta lista.
+          </p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function Recurso({ dados, exibeValor }: { dados: RecursoNaCentral; exibeValor: boolean }) {
+  return (
+    <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t border-line/70 py-2 first:border-t-0">
+      <span className="min-w-0 break-words text-[0.875rem] text-ink">{dados.rotulo}</span>
+      <span className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-[0.875rem]">
+        <span className="tabular-nums text-ink-soft">{dados.quantidade}</span>
+        {exibeValor ? (
+          <span className="tabular-nums font-medium text-ink">
+            {dados.custoMensal ?? (
+              <span className="font-normal text-muted">valor não informado</span>
+            )}
+          </span>
+        ) : null}
+      </span>
+    </li>
+  );
+}
