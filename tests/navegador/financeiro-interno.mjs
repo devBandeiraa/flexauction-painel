@@ -37,6 +37,7 @@ const BASE = process.env.APP_URL ?? process.env.VERIF_BASE ?? 'http://localhost:
 const DESTINO = process.argv[2] ?? 'docs/relatorios/capturas/fase-5';
 const ROTA = '/admin/financeiro';
 const ROTA_AVULSA = '/admin/financeiro/avulsa';
+const ROTA_CONCILIACAO = '/admin/financeiro/conciliacao';
 const db = abrirBanco('var/flex-dev.sqlite');
 const ts = new Date().toISOString();
 const hoje = ts.slice(0, 10);
@@ -378,6 +379,7 @@ const ROTAS_PERMITIDAS = [
   '/admin/login',
   ROTA,
   ROTA_AVULSA,
+  ROTA_CONCILIACAO,
 ];
 
 function escrever(seletor, valor) {
@@ -701,6 +703,239 @@ try {
     problemas.push('avulsa: a fatura emitida não aparece nas contas a receber');
   }
 
+  // -------------------------------------------------------------------------
+  // Conciliação (tarefa 5.11)
+  // -------------------------------------------------------------------------
+
+  // A fatura estornada da massa tem pagamento que ainda abate nela: é a
+  // divergência interna que a seção de achados tem de apontar, e ela existe na
+  // massa da 5.10 porque o estorno real não chegou a mexer no pagamento.
+  for (const conta of CONTAS) {
+    const cookies = cookiesDe(conta);
+    await aba.cookie(NOME_COOKIE.FLEX, cookies.sessao, '/admin');
+    await aba.cookie(cookies.csrf.nome, cookies.csrf.valor, '/');
+
+    for (const [rotulo, largura, altura, celular] of LARGURAS) {
+      await aba.tamanho(largura, altura, celular);
+      const nome = `5-11-conciliacao-${conta.rotulo}-${rotulo}`;
+      const m = await medir(nome, `${BASE}${ROTA_CONCILIACAO}`);
+
+      if (!m.tituloDaAba.includes('Conciliação')) {
+        problemas.push(`${nome}: o título da aba não é o da tela ("${m.tituloDaAba}")`);
+      }
+
+      if (!conta.le) {
+        if (!/não tem acesso ao financeiro/i.test(m.corpoTexto)) {
+          problemas.push(`${nome}: a tela não diz que falta a permissão`);
+        }
+        if (/R\$/.test(m.corpoTexto)) {
+          problemas.push(`${nome}: a tela sem permissão mostra valor em reais`);
+        }
+        continue;
+      }
+
+      if (m.h1 !== 'Conciliação') problemas.push(`${nome}: a manchete é "${m.h1}"`);
+
+      // Estado vazio honesto: com o adaptador `dev`, a tela diz que **não
+      // houve conferência**, e não que está tudo certo.
+      if (!/Nenhuma conferência foi feita/i.test(m.corpoTexto)) {
+        problemas.push(`${nome}: a seção do gateway não declara que nada foi confrontado`);
+      }
+      if (!/Adaptador em uso: dev/i.test(m.corpoTexto)) {
+        problemas.push(`${nome}: a tela não nomeia o adaptador em uso`);
+      }
+      if (/divergências do gateway|0 divergências/i.test(m.corpoTexto)) {
+        problemas.push(`${nome}: a tela insinua conferência de gateway que não aconteceu`);
+      }
+      if (!/Divergências nos nossos registros/i.test(m.corpoTexto)) {
+        problemas.push(`${nome}: falta a seção de divergências internas`);
+      }
+      // A fatura estornada com pagamento que abate: o achado tem de aparecer.
+      if (!/cancelada ou estornada/i.test(m.corpoTexto)) {
+        problemas.push(`${nome}: a divergência da fatura estornada não aparece`);
+      }
+      if (!/Fila de conciliação/i.test(m.corpoTexto)) {
+        problemas.push(`${nome}: falta a fila de conciliação`);
+      }
+      // Fatura quitada não é fila.
+      if (m.corpoTexto.includes('VF-2026-900004')) {
+        problemas.push(`${nome}: fatura já quitada aparece na fila`);
+      }
+
+      const temAcao = m.corpoTexto.includes('Lançar pagamento');
+      if (conta.emite && !temAcao) {
+        problemas.push(`${nome}: quem lança não vê a ação de lançar`);
+      }
+      if (!conta.emite && temAcao) {
+        problemas.push(`${nome}: quem só lê vê a ação de lançar`);
+      }
+    }
+  }
+
+  // Estado vazio do recorte: empresa sem fatura em aberto.
+  await aba.cookie(NOME_COOKIE.FLEX, cookiesFinanceiro.sessao, '/admin');
+  await aba.cookie(cookiesFinanceiro.csrf.nome, cookiesFinanceiro.csrf.valor, '/');
+  await aba.tamanho(1440, 900, false);
+  const vazia = await medir(
+    '5-11-conciliacao-recorte-vazio-1440',
+    `${BASE}${ROTA_CONCILIACAO}?cliente=org_verif510_b&competencia=2026-02`,
+  );
+  if (!/Nada a conciliar neste recorte/i.test(vazia.corpoTexto)) {
+    problemas.push('conciliação: o recorte sem saldo não mostra estado vazio honesto');
+  }
+
+  // O formulário do lançamento, na fatura parcial e atrasada (saldo R$ 3.000,00).
+  const ALVO = 'inv_verif510_2';
+  for (const [rotulo, largura, altura, celular] of LARGURAS) {
+    await aba.tamanho(largura, altura, celular);
+    const m = await medir(
+      `5-11-lancamento-${rotulo}`,
+      `${BASE}${ROTA_CONCILIACAO}?fatura=${ALVO}`,
+    );
+    for (const campo of ['valor', 'meio', 'recebido_em', 'justificativa']) {
+      if (!m.campos.includes(campo)) {
+        problemas.push(`lançamento (${rotulo}): falta o campo "${campo}"`);
+      }
+    }
+    if (!m.corpoTexto.includes('R$ 3.000,00')) {
+      problemas.push(`lançamento (${rotulo}): a tela não mostra o saldo de R$ 3.000,00`);
+    }
+    if (!/Registrado não se edita nem se apaga/i.test(m.corpoTexto)) {
+      problemas.push(`lançamento (${rotulo}): a tela não avisa que o lançamento é definitivo`);
+    }
+    // Cartão passa pelo gateway: não é meio de lançamento manual.
+    if (/>\s*Cartão\s*</.test(m.corpoTexto)) {
+      problemas.push(`lançamento (${rotulo}): o seletor de meio oferece cartão`);
+    }
+  }
+
+  // Recusa 1: sem justificativa.
+  await aba.tamanho(1440, 900, false);
+  await aba.ir(`${BASE}${ROTA_CONCILIACAO}?fatura=${ALVO}`, 1800);
+  await aba.avaliar(escrever('input[name="valor"]', '500,00'));
+  await aba.avaliar(escrever('select[name="meio"]', 'PIX'));
+  await aba.avaliar(clicar('Registrar pagamento'));
+  await esperar(3500);
+
+  const semJustificativa = JSON.parse(await aba.avaliar(MEDIR));
+  await aba.capturar(`${DESTINO}/5-11-lancamento-sem-justificativa-1440.png`, true);
+  console.log(`5-11-lancamento-sem-justificativa | avisos=${JSON.stringify(semJustificativa.avisos)}`);
+  if (!/justificativa é obrigatória/i.test(semJustificativa.corpoTexto)) {
+    problemas.push('lançamento: a falta de justificativa não foi recusada com a frase do campo');
+  }
+
+  // Recusa 2: acima do saldo, e a recusa diz quanto falta.
+  await aba.ir(`${BASE}${ROTA_CONCILIACAO}?fatura=${ALVO}`, 1800);
+  await aba.avaliar(escrever('input[name="valor"]', '9.999,00'));
+  await aba.avaliar(escrever('select[name="meio"]', 'TRANSFERENCIA'));
+  await aba.avaliar(
+    escrever('textarea[name="justificativa"]', 'Transferência conferida no extrato de hoje.'),
+  );
+  await aba.avaliar(clicar('Registrar pagamento'));
+  await esperar(3500);
+
+  const acimaDoSaldo = JSON.parse(await aba.avaliar(MEDIR));
+  await aba.capturar(`${DESTINO}/5-11-lancamento-acima-do-saldo-1440.png`, true);
+  if (!/Falta R\$ 3\.000,00/i.test(acimaDoSaldo.corpoTexto)) {
+    problemas.push('lançamento: a recusa acima do saldo não diz quanto falta');
+  }
+  const pagamentosAntes = Number(
+    db.one('SELECT COUNT(*) AS n FROM payments WHERE invoice_id = ?', [ALVO])?.n ?? 0,
+  );
+  if (pagamentosAntes !== 1) {
+    problemas.push(`lançamento: as recusas deixaram ${pagamentosAntes} pagamentos na fatura`);
+  }
+
+  // O lançamento de verdade: parcial, R$ 1.000,00 do saldo de R$ 3.000,00.
+  await aba.ir(`${BASE}${ROTA_CONCILIACAO}?fatura=${ALVO}`, 1800);
+  await aba.avaliar(escrever('input[name="valor"]', '1.000,00'));
+  await aba.avaliar(escrever('select[name="meio"]', 'PIX'));
+  await aba.avaliar(
+    escrever(
+      'textarea[name="justificativa"]',
+      'Pix recebido na conta da Flex, comprovante no e-mail do cliente.',
+    ),
+  );
+  await aba.avaliar(clicar('Registrar pagamento'));
+  await esperar(4000);
+
+  const lancado = JSON.parse(await aba.avaliar(MEDIR));
+  await aba.capturar(`${DESTINO}/5-11-lancamento-registrado-1440.png`, true);
+  console.log(`5-11-lancamento-registrado | avisos=${JSON.stringify(lancado.avisos)}`);
+  if (!/Pagamento registrado/i.test(lancado.corpoTexto)) {
+    problemas.push('lançamento: a tela não confirma o registro');
+  }
+  if (!/Faltam R\$ 2\.000,00/i.test(lancado.corpoTexto)) {
+    problemas.push('lançamento: a tela não diz quanto ainda falta depois do parcial');
+  }
+
+  const noBanco = db.one(
+    `SELECT p.status, p.origem, p.meio, p.justificativa, p.conciliado_em,
+            p.registrado_por_user_id AS autor, i.valor_pago_centavos AS pago, i.status AS fatura
+       FROM payments p JOIN invoices i ON i.id = p.invoice_id
+      WHERE p.invoice_id = ? AND p.origem = 'MANUAL' AND p.conciliado_em IS NOT NULL
+      ORDER BY p.criado_em DESC LIMIT 1`,
+    [ALVO],
+  );
+  if (!noBanco) {
+    problemas.push('lançamento: nenhum pagamento conciliado foi gravado');
+  } else {
+    if (noBanco.status !== 'PARCIAL') {
+      problemas.push(`lançamento: o pagamento ficou ${noBanco.status} em vez de PARCIAL`);
+    }
+    if (Number(noBanco.pago) !== 300_000) {
+      problemas.push(`lançamento: a soma da fatura ficou ${noBanco.pago}, não 300000`);
+    }
+    if (noBanco.fatura !== 'ABERTA') {
+      problemas.push(`lançamento: a fatura virou ${noBanco.fatura} com pagamento parcial`);
+    }
+    if (noBanco.autor !== CONTAS[0].usuario) {
+      problemas.push(`lançamento: o autor gravado foi ${noBanco.autor}`);
+    }
+  }
+
+  const trilhaLancamento = db.query(
+    `SELECT entidade, campo, valor_anterior, valor_novo, ator_user_id, origem_area
+       FROM audit_log WHERE acao = 'pagamento.lancado_manual' AND organization_id = ?`,
+    ['org_verif510_a'],
+  );
+  if (trilhaLancamento.length !== 2) {
+    problemas.push(
+      `lançamento: a trilha tem ${trilhaLancamento.length} eventos (esperados 2: pagamento e soma)`,
+    );
+  }
+  const somaNaTrilha = trilhaLancamento.find((e) => e.campo === 'valor_pago_centavos');
+  if (!somaNaTrilha || somaNaTrilha.valor_anterior !== '200000' || somaNaTrilha.valor_novo !== '300000') {
+    problemas.push(`lançamento: a trilha da soma ficou ${JSON.stringify(somaNaTrilha)}`);
+  }
+
+  // Quitar o resto: a fatura sai da fila e vira PAGA.
+  await aba.ir(`${BASE}${ROTA_CONCILIACAO}?fatura=${ALVO}`, 1800);
+  await aba.avaliar(escrever('input[name="valor"]', '2.000,00'));
+  await aba.avaliar(escrever('select[name="meio"]', 'BOLETO'));
+  await aba.avaliar(
+    escrever('textarea[name="justificativa"]', 'Boleto liquidado, baixa confirmada no banco.'),
+  );
+  await aba.avaliar(clicar('Registrar pagamento'));
+  await esperar(4000);
+
+  const quitada = JSON.parse(await aba.avaliar(MEDIR));
+  await aba.capturar(`${DESTINO}/5-11-lancamento-quitada-1440.png`, true);
+  if (!/está quitada/i.test(quitada.corpoTexto)) {
+    problemas.push('lançamento: a tela não confirma a quitação');
+  }
+  const depoisDeQuitar = db.one('SELECT status, valor_pago_centavos AS pago FROM invoices WHERE id = ?', [
+    ALVO,
+  ]);
+  if (depoisDeQuitar?.status !== 'PAGA' || Number(depoisDeQuitar?.pago) !== 500_000) {
+    problemas.push(`lançamento: depois de quitar a fatura ficou ${JSON.stringify(depoisDeQuitar)}`);
+  }
+
+  const filaDepois = await medir('5-11-conciliacao-depois-do-lancamento-1440', `${BASE}${ROTA_CONCILIACAO}`);
+  if (filaDepois.corpoTexto.includes('VF-2026-900002')) {
+    problemas.push('conciliação: a fatura quitada continua na fila');
+  }
+
   const erros = [
     ...aba.falhas,
     ...aba.console.filter((l) => l.tipo === 'error').map((l) => l.texto),
@@ -719,4 +954,4 @@ if (problemas.length > 0) {
   for (const p of problemas) console.error(` - ${p}`);
   process.exit(1);
 }
-console.log('\nSem problemas: contas a receber e cobrança avulsa verificadas.');
+console.log('\nSem problemas: contas a receber, cobrança avulsa e conciliação verificadas.');
