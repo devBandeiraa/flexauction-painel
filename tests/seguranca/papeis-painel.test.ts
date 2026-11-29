@@ -1132,6 +1132,7 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
       '/admin/clientes',
       '/admin/financeiro',
       '/admin/infraestrutura',
+      '/admin/suporte',
       '/admin/configuracoes/documentos',
     ],
     COMERCIAL: ['/admin/interessados', '/admin/funil', '/admin/clientes'],
@@ -1141,8 +1142,12 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
     // A infraestrutura entra para quem tem `infra.ler`: técnico, suporte e
     // administrador master (migração `001`, tarefa 6.1). O suporte a vê porque
     // atender chamado sem saber se o ambiente está no ar é atender às cegas.
-    SUPORTE: ['/admin/clientes', '/admin/infraestrutura'],
-    TECNICO: ['/admin/clientes', '/admin/infraestrutura'],
+    //
+    // A fila de suporte entra para quem tem `suporte.ler` no Painel: os mesmos
+    // três (tarefa 6.13). O comercial e o financeiro não a veem — item de menu
+    // que leva a uma tela de "sem permissão" ensina errado o que o sistema faz.
+    SUPORTE: ['/admin/clientes', '/admin/infraestrutura', '/admin/suporte'],
+    TECNICO: ['/admin/clientes', '/admin/infraestrutura', '/admin/suporte'],
   };
 
   for (const papel of PAPEIS) {

@@ -98,9 +98,13 @@ export function SuporteChamados({ dados }: SuporteChamadosProps) {
               : `${esperando.length} chamados aguardam a sua resposta`
           }
         >
-          <p>
-            Enquanto a resposta não chega, o atendimento fica parado — o relógio do prazo também.
-          </p>
+          {/* A frase anterior dizia "o relógio do prazo também [fica parado]".
+              Era verdade enquanto não havia relógio nenhum; com o SLA da
+              tarefa 6.13, o prazo corre da abertura, sem pausa (D-B42), e a
+              frase passou a afirmar à empresa o contrário do que o Painel
+              mostra à equipe. Agora ela diz o que é verdade: sem a resposta, o
+              atendimento não anda. */}
+          <p>Enquanto a sua resposta não chega, o atendimento deste chamado não anda.</p>
           <ul className="mt-2 space-y-1">
             {esperando.map((chamado) => (
               <li key={chamado.id}>

@@ -51,6 +51,14 @@ export function navegacaoDoPainel(ctx: Contexto, caminhoAtual: string): ItemNave
     itens.push({ rotulo: 'Infraestrutura', href: '/admin/infraestrutura' });
   }
 
+  // Suporte depois da infraestrutura: o chamado chega de um cliente que já
+  // opera, e é nessa ordem que o dia da equipe acontece. Atrás de
+  // `suporte.ler`, que é permissão de área `AMBAS` — aqui a navegação é do
+  // Painel, e o escopo `FLEX` já é dado pela sessão desta área.
+  if (pode(ctx, 'suporte.ler')) {
+    itens.push({ rotulo: 'Suporte', href: '/admin/suporte' });
+  }
+
   // Configuração vem depois do trabalho, e só para quem configura: hoje é o
   // administrador master, o único papel com `catalogo_documento.gerenciar`
   // (migração `010`). Quem não tem a permissão não vê o item, porque menu que
