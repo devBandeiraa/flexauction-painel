@@ -386,6 +386,9 @@ const ROTAS_PERMITIDAS = [
   ROTA_CONCILIACAO,
   ROTA_RELATORIOS,
   ROTA_EXPORTAR,
+  // A tela da política (tarefa 5.14) ganhou atalho nas contas a receber: sem
+  // ela aqui, o próprio atalho seria acusado de levar a rota inexistente.
+  '/admin/financeiro/politica',
 ];
 
 function escrever(seletor, valor) {

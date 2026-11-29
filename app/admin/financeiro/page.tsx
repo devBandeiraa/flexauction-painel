@@ -16,6 +16,7 @@ import {
 } from '@/lib/financeiro/interno/contas-a-receber';
 import { ROTA_CONCILIACAO } from '@/lib/financeiro/interno/conciliacao';
 import { ROTA_RELATORIOS } from '@/lib/financeiro/interno/relatorios';
+import { ROTA_POLITICA } from '@/lib/financeiro/interno/politica-inadimplencia';
 import {
   FONTES_DE_CONTAS,
   PERMISSAO_EXPORTACAO,
@@ -123,6 +124,15 @@ export default function FinanceiroPage({
                 Relatórios
               </Link>
             ) : null}
+            {/* A política é leitura antes de ser escrita, como a conciliação:
+                quem só lê precisa saber qual é a régua de corte, então o atalho
+                não depende de `financeiro.editar`. */}
+            <Link
+              href={ROTA_POLITICA}
+              className="inline-flex h-10 items-center rounded-md border border-line-strong bg-surface px-4 text-[0.875rem] font-medium text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
+            >
+              Política de inadimplência
+            </Link>
             {podeEditar ? (
             <Link
               href={`${CAMINHO}/avulsa`}

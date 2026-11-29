@@ -86,6 +86,11 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   // pertence a empresa nenhuma —, e por isso toda leitura dela filtra por
   // empresa explicitamente, como as demais.
   gateway_eventos: 'organization_id',
+  // Política de inadimplência (101). A coluna é anulável: a linha de
+  // `organization_id` nulo é o padrão da Flex, que não é dado de cliente. A
+  // leitura dela é a única daqui que não passa pelo recorte por empresa, e
+  // passa pela permissão — ver `politicaPadraoDaFlex`.
+  politicas_inadimplencia: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {

@@ -8,6 +8,10 @@ import {
   processarLancamentoManual,
   type EstadoLancamento,
 } from '@/lib/financeiro/interno/fluxo-lancamento';
+import {
+  processarPolitica,
+  type EstadoPolitica,
+} from '@/lib/financeiro/interno/fluxo-politica';
 
 /**
  * Emite a cobrança avulsa (tarefa 5.10, seção 6.5).
@@ -42,4 +46,22 @@ export async function lancarPagamento(
   dados: FormData,
 ): Promise<EstadoLancamento> {
   return processarLancamentoManual(dados);
+}
+
+/**
+ * Grava a política de suspensão por inadimplência (tarefa 5.14, seções 5.5,
+ * 6.5 e 15).
+ *
+ * Só repassa para o fluxo, como as outras ações do Painel: sessão, CSRF,
+ * permissão, validação, a resolução do alvo e a trilha moram em `lib/`.
+ *
+ * Sem `revalidatePath`: a tela é `force-dynamic` e o componente pede
+ * `router.refresh()` quando a gravação passa, então a política vigente e o
+ * histórico voltam juntos.
+ */
+export async function gravarPoliticaInadimplencia(
+  _anterior: EstadoPolitica,
+  dados: FormData,
+): Promise<EstadoPolitica> {
+  return processarPolitica(dados);
 }
