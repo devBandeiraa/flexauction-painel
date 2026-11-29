@@ -127,6 +127,13 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   change_requests: 'organization_id',
   manutencoes: 'organization_id',
   incidentes: 'organization_id',
+  // Implantação e checklist de entrada em produção (106, tarefa 6.15). As duas
+  // carregam o tenant, e na filha o banco o exige por chave estrangeira
+  // composta — o que não dispensa o filtro aqui. É o checklist de uma empresa
+  // que autoriza o acesso dela ao produto, e ler o de outra empresa seria
+  // destravar a liberação errada.
+  implantacoes: 'organization_id',
+  implantacao_itens: 'organization_id',
   // Telemetria de consumo (026, tarefa 6.5). A amostra diz quanto um ambiente
   // de uma empresa está consumindo — dado de operação dela, e de ninguém mais.
   telemetria_amostras: 'organization_id',

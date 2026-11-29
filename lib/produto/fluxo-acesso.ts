@@ -103,7 +103,14 @@ export async function processarAcessoAoProduto(
     return {
       // Com erro de campo, a mensagem geral sairia repetindo o óbvio acima do
       // campo que já diz o que está errado.
-      erro: temCampo ? undefined : MENSAGEM_RECUSA_ACESSO[resultado.motivo],
+      //
+      // `detalhe` vence a frase do mapa quando existe: a recusa por implantação
+      // pendente (tarefa 6.15) nomeia o item obrigatório que falta, e
+      // "a implantação ainda não autoriza" sem dizer qual item mandaria a
+      // pessoa procurar às cegas na outra tela.
+      erro: temCampo
+        ? undefined
+        : (resultado.detalhe ?? MENSAGEM_RECUSA_ACESSO[resultado.motivo]),
       campos: temCampo ? campos : undefined,
       tentativa,
     };

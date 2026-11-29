@@ -95,6 +95,10 @@ export type PrefixoId =
   | 'sla'
   | 'cmn'
   | 'bcn'
+  // Implantação e checklist de entrada em produção (106_implantacao.sql,
+  // tarefa 6.15): o projeto de entrada em produção e cada item do checklist.
+  | 'imp'
+  | 'imi'
   // Amostra de telemetria de consumo (026_telemetria.sql, tarefa 6.5).
   | 'tlm';
 
