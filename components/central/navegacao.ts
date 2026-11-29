@@ -3,6 +3,7 @@ import { PAPEIS_QUE_GERENCIAM_O_PROPRIO_FATOR } from '@/lib/central/seguranca-ti
 import { podeVerPagamentos, ROTA_PAGAMENTOS_CENTRAL } from '@/lib/central/pagamentos';
 import { podeVerDadosDeCobranca, ROTA_COBRANCA_CENTRAL } from '@/lib/central/dados-cobranca';
 import { ROTA_SUPORTE_CENTRAL } from '@/lib/suporte/chamados';
+import { ROTA_AJUDA_CENTRAL } from '@/lib/suporte/conteudo';
 import type { Contexto } from '@/lib/tenant/contexto';
 import type { ItemCentral } from './MolduraCentral';
 
@@ -126,6 +127,18 @@ export function navegacaoDaCentral(
   // sem lugar para ser respondida.
   if (pode(ctx, 'suporte.ler')) {
     itens.push({ rotulo: 'Chamados', href: ROTA_SUPORTE_CENTRAL });
+  }
+
+  // "Ajuda" é a base de conhecimento, as perguntas frequentes e os comunicados
+  // de manutenção (seção 5.8, dois últimos itens; tarefa 6.14). Mesma permissão
+  // de "Chamados" — é o mesmo recorte de suporte, e quem abre chamado é quem
+  // procura a resposta antes de abrir um.
+  //
+  // Item próprio, ao lado de "Chamados" e não dentro dele: a pessoa que chega
+  // num dia de indisponibilidade quer ler o comunicado, não abrir atendimento,
+  // e essa leitura não pode estar escondida atrás de uma tela de fila.
+  if (pode(ctx, 'suporte.ler')) {
+    itens.push({ rotulo: 'Ajuda', href: ROTA_AJUDA_CENTRAL });
   }
 
   // "Segurança" é o segundo fator da **própria** conta (seção 8, tarefa 4.14).

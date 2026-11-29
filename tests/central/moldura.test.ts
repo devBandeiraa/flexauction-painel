@@ -157,6 +157,11 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
           // (`ticket.abrir`), e ele não decide o item — a tela existe em
           // leitura, e é ela que diz de quem é o ato. Tarefa 6.11.
           '/central/suporte',
+          // "Ajuda" segue a mesma `suporte.ler`: base de conhecimento, perguntas
+          // frequentes e comunicados são o mesmo recorte de suporte, e quem
+          // acompanha o chamado é quem procura a resposta antes de abrir um.
+          // Tarefa 6.14.
+          '/central/ajuda',
           // "Segurança" é o segundo fator da própria conta (tarefa 4.14). Não
           // segue permissão, e sim o papel: a seção 8 oferece o fator ao
           // administrador do cliente, e é a conta dele que ele administra —
@@ -188,6 +193,7 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
         '/central/pagamentos',
         '/central/cobranca',
         '/central/suporte',
+        '/central/ajuda',
       ],
     );
   });
