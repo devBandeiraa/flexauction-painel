@@ -1,13 +1,18 @@
 /**
- * Verificação no navegador dos pagamentos na Central (tarefa 5.3, seção 5.5).
+ * Verificação no navegador dos pagamentos na Central e das faturas no Painel
+ * (tarefas 5.3 e 5.4, seção 5.5).
  *
  *     CHROMIUM_BIN=<chromium> node tests/navegador/pagamentos-central.mjs
  *
  * Um comando, três larguras, três contas, e **falha** quando o console tem
  * erro, quando a página rola na horizontal, quando o estado vazio não diz que
- * cadastro não gera cobrança, quando a mensalidade não aparece, quando a tela
- * promete fatura que esta tarefa não entrega, ou quando algum link leva a rota
- * que esta fase não construiu.
+ * cadastro não gera cobrança, quando a mensalidade ou a fatura emitida não
+ * aparecem, quando o rascunho de fatura atravessa para o cliente, ou quando
+ * algum link leva a rota que esta fase não construiu.
+ *
+ * O último passo entra no Painel, na tela do contrato, e confere o bloco de
+ * faturas: o histórico, a competência da próxima emissão antes do botão e a
+ * ausência de "paga" entre os destinos do seletor.
  *
  * As três contas são os três desenhos possíveis da tela:
  *
@@ -41,6 +46,9 @@ const { enviarContrato, registrarAceitePeloPainel } = await import(
 );
 const { criarAssinaturaDoContrato, mudarStatusDaAssinatura } = await import(
   '../../lib/financeiro/assinaturas.ts'
+);
+const { emitirFaturaDoCiclo, mudarStatusDaFatura } = await import(
+  '../../lib/financeiro/faturas.ts'
 );
 const { abrirNavegador, novaAba } = await import('./cdp.mjs');
 
@@ -89,6 +97,9 @@ const CONTAS = [
     verValores: false,
   },
 ];
+
+/** O que a massa produziu por conta: contrato e assinatura. */
+const COBRANCAS = new Map();
 
 const FLEX = {
   usuario: 'usr_verif53_flex',
@@ -260,7 +271,55 @@ async function cobrancaDaConta(ctxFlex, conta, escrita) {
     ),
     'ativar cobrança',
   );
-  return assinatura.assinaturaId;
+  // Duas faturas, pelo caminho real: a primeira vai a VENCIDA (o desenho do
+  // atraso, que é o estado mais severo desta tela) e a segunda fica ABERTA. É o
+  // histórico mínimo que mostra dois tons e duas competências.
+  const primeira = exigir(
+    emitirFaturaDoCiclo(
+      db,
+      ctxFlex,
+      { assinaturaId: assinatura.assinaturaId, organizacao },
+      escrita,
+    ),
+    'emitir primeira fatura',
+  );
+  exigir(
+    mudarStatusDaFatura(
+      db,
+      ctxFlex,
+      { faturaId: primeira.faturaId, para: 'VENCIDA', organizacao },
+      escrita,
+    ),
+    'vencer a primeira fatura',
+  );
+  exigir(
+    emitirFaturaDoCiclo(
+      db,
+      ctxFlex,
+      { assinaturaId: assinatura.assinaturaId, organizacao },
+      escrita,
+    ),
+    'emitir segunda fatura',
+  );
+
+  // Um rascunho fabricado à mão, para a verificação provar que ele **não**
+  // atravessa para o cliente. A tela do Painel o mostra; a da Central, não.
+  db.run(
+    `INSERT INTO invoices (id, organization_id, subscription_id, numero, competencia, status,
+                           status_em, vencimento_em, valor_total_centavos, criado_em, atualizado_em)
+     VALUES (?, ?, ?, ?, '2099-12', 'RASCUNHO', ?, '2099-12-28', 123456, ?, ?)`,
+    [
+      `inv_verif54_${conta.rotulo}`,
+      organizacao,
+      assinatura.assinaturaId,
+      'FAT-209912-RASCUNHO',
+      ts,
+      ts,
+      ts,
+    ],
+  );
+
+  return { assinaturaId: assinatura.assinaturaId, contratoId: conversao.contratoId };
 }
 
 async function criarMassa() {
@@ -361,7 +420,7 @@ async function criarMassa() {
   };
 
   for (const c of CONTAS.filter((conta) => conta.comCobranca)) {
-    await cobrancaDaConta(ctxFlex, c, escrita);
+    COBRANCAS.set(c.rotulo, await cobrancaDaConta(ctxFlex, c, escrita));
   }
 }
 
@@ -417,6 +476,9 @@ const MEDIR = `(() => {
   });
 })()`;
 
+/** A mesma medição, no `main` da moldura do Painel, que não tem id próprio. */
+const MEDIR_PAINEL = MEDIR.replace("querySelector('main#conteudo')", "querySelector('main')");
+
 /** Rotas que existem nesta fase. Link para fora delas é promessa quebrada. */
 const ROTAS_PERMITIDAS = [
   '/central',
@@ -436,7 +498,7 @@ try {
     await aba.cookie(NOME_COOKIE.CLIENTE, cookieDe(conta), '/central');
 
     for (const [rotulo, largura, altura, celular] of LARGURAS) {
-      const nome = `5-3-pagamentos-${conta.rotulo}-${rotulo}`;
+      const nome = `5-4-pagamentos-${conta.rotulo}-${rotulo}`;
       await aba.tamanho(largura, altura, celular);
       await aba.ir(`${BASE}${ROTA}`, 1500);
 
@@ -512,9 +574,30 @@ try {
         if (!/Cobranças únicas/i.test(tela.corpoTexto)) {
           problemas.push(`${nome}: a implantação de cobrança única não aparece`);
         }
-        // Esta tarefa não entrega fatura: prometê-la seria texto falso.
-        if (/\bfatura (aberta|vencida|em processamento)\b/i.test(tela.corpoTexto)) {
-          problemas.push(`${nome}: a tela promete fatura que esta tarefa não entrega`);
+        // As faturas emitidas, com estado, competência, número e linhas.
+        if (!tela.secoes.some((secao) => /^Faturas$/i.test(secao))) {
+          problemas.push(`${nome}: a seção de faturas não aparece`);
+        }
+        if (!/Vencida/.test(tela.corpoTexto) || !/Aberta/.test(tela.corpoTexto)) {
+          problemas.push(`${nome}: os estados das faturas emitidas não aparecem`);
+        }
+        if (!/FAT-\d{6}-/.test(tela.corpoTexto)) {
+          problemas.push(`${nome}: o número da fatura não aparece`);
+        }
+        // Ciclo trimestral cobra três meses: R$ 2.679,00 × 3 = R$ 8.037,00,
+        // mais a implantação de R$ 12.000,00 só na primeira — R$ 20.037,00.
+        if (!tela.corpoTexto.includes('R$ 20.037,00')) {
+          problemas.push(`${nome}: o total da primeira fatura não aparece`);
+        }
+        if (!tela.corpoTexto.includes('R$ 8.037,00')) {
+          problemas.push(`${nome}: o total da segunda fatura não aparece`);
+        }
+        if (!/\(3 meses\)/.test(tela.corpoTexto)) {
+          problemas.push(`${nome}: a linha da fatura não diz quantos meses o ciclo cobra`);
+        }
+        // Rascunho é fatura não apresentada: ele não atravessa para o cliente.
+        if (/RASCUNHO|12\/2099/.test(tela.corpoTexto)) {
+          problemas.push(`${nome}: rascunho de fatura visível para o cliente`);
         }
       } else {
         if (!/cadastro na plataforma não gera cobrança/i.test(tela.corpoTexto)) {
@@ -523,6 +606,9 @@ try {
         if (/R\$/.test(tela.corpoTexto)) {
           problemas.push(`${nome}: valor na tela de empresa sem cobrança`);
         }
+        if (!/Nenhuma fatura emitida/i.test(tela.corpoTexto)) {
+          problemas.push(`${nome}: o bloco de faturas não diz que não há fatura`);
+        }
       }
 
       for (const link of tela.links) {
@@ -530,6 +616,92 @@ try {
           problemas.push(`${nome}: link para rota inexistente "${link.href}" (${link.rotulo})`);
         }
       }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // O bloco de faturas no Painel, na tela do contrato
+  // -------------------------------------------------------------------------
+  const cobranca = COBRANCAS.get('financeiro');
+  if (!cobranca) problemas.push('painel: a massa não produziu contrato para conferir');
+  else {
+    const agora = new Date();
+    const { sessao, token } = criarSessao(
+      db,
+      { userId: FLEX.usuario, escopo: 'FLEX', organizationId: null, mfaExigido: true },
+      agora,
+    );
+    db.run('UPDATE sessions SET mfa_verificado_em = ? WHERE id = ?', [
+      agora.toISOString(),
+      sessao.id,
+    ]);
+    await aba.cookie(NOME_COOKIE.FLEX, token, '/admin');
+
+    for (const [rotulo, largura, altura, celular] of LARGURAS) {
+      const nome = `5-4-faturas-painel-${rotulo}`;
+      await aba.tamanho(largura, altura, celular);
+      await aba.ir(`${BASE}/admin/contratos/${cobranca.contratoId}`, 1500);
+
+      const rolagem = await aba.avaliar('document.documentElement.scrollWidth');
+      const janela = await aba.avaliar('window.innerWidth');
+      // A moldura do Painel não tem `main#conteudo` (ela é da Central), então
+      // aqui a medição lê o `main` da página.
+      const tela = JSON.parse(await aba.avaliar(MEDIR_PAINEL));
+      const arquivo = await aba.capturar(`${DESTINO}/${nome}.png`, true);
+      console.log(`${nome} | secoes=${tela.secoes.length} | largura=${rolagem}/${janela} | ${arquivo}`);
+
+      if (rolagem > janela + 1) {
+        problemas.push(`${nome}: a página rola na horizontal (${rolagem} > ${janela})`);
+      }
+      if (!tela.secoes.some((secao) => /^Faturas$/i.test(secao))) {
+        problemas.push(`${nome}: o bloco de faturas não aparece na tela do contrato`);
+      }
+      // O rascunho aparece aqui: é trabalho em curso de quem emite.
+      if (!/12\/2099/.test(tela.corpoTexto)) {
+        problemas.push(`${nome}: o rascunho não aparece para quem emite`);
+      }
+      // O número da competência vem antes do botão, e o botão o repete.
+      if (!/A próxima emissão cobra a competência/i.test(tela.corpoTexto)) {
+        problemas.push(`${nome}: a tela não diz qual competência a emissão vai cobrar`);
+      }
+      if (!/Emitir a fatura de \d{2}\/\d{4}/.test(tela.corpoTexto)) {
+        problemas.push(`${nome}: o botão de emitir não nomeia a competência`);
+      }
+    }
+
+    // O seletor de estado de uma fatura não oferece "paga": paga é consequência
+    // de pagamento registrado, não de digitação.
+    await aba.tamanho(1440, 900, false);
+    await aba.ir(`${BASE}/admin/contratos/${cobranca.contratoId}`, 1500);
+    // A fatura escolhida é uma **emitida**, não o rascunho: é nela que "paga"
+    // seria uma transição do mapa, e portanto onde a ausência prova algo.
+    const abriu = await aba.avaliar(`(() => {
+      const linha = [...document.querySelectorAll('li')].find(
+        (li) =>
+          /Vencida|Aberta/.test(li.textContent) &&
+          !/Rascunho/.test(li.textContent) &&
+          [...li.querySelectorAll('button')].some(
+            (b) => b.textContent.trim() === 'Mudar o estado desta fatura',
+          ),
+      );
+      if (!linha) return 'sem fatura emitida com botão de mudar estado';
+      [...linha.querySelectorAll('button')]
+        .find((b) => b.textContent.trim() === 'Mudar o estado desta fatura')
+        .click();
+      return 'ok';
+    })()`);
+    if (abriu !== 'ok') problemas.push(`painel-faturas: ${abriu}`);
+    else {
+      const opcoes = await aba.avaliar(`(() => {
+        const select = document.querySelector('select[name="fatura_status"]');
+        if (!select) return 'sem seletor';
+        return [...select.options].map((o) => o.textContent.trim()).join('|');
+      })()`);
+      if (opcoes === 'sem seletor') problemas.push('painel-faturas: o seletor não abriu');
+      else if (/Paga/.test(opcoes)) {
+        problemas.push(`painel-faturas: o seletor oferece "paga" (${opcoes})`);
+      }
+      await aba.capturar(`${DESTINO}/5-4-faturas-painel-seletor.png`, true);
     }
   }
 

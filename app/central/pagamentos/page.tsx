@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { MolduraCentral } from '@/components/central/MolduraCentral';
 import { ContratacaoDaConta } from '@/components/central/ContratacaoDaConta';
+import { FaturasDaConta } from '@/components/central/FaturasDaConta';
 import { navegacaoDaCentral } from '@/components/central/navegacao';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
@@ -10,6 +11,7 @@ import {
   podeVerPagamentos,
   ROTA_PAGAMENTOS_CENTRAL,
 } from '@/lib/central/pagamentos';
+import { minhasFaturas } from '@/lib/central/faturas';
 import { banco } from '@/lib/db/driver';
 import { sairDaCentral } from '../acoes';
 
@@ -22,7 +24,8 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic';
 
 /**
- * Pagamentos, cartão e faturas (seção 5.5; tarefa 5.3 entrega a contratação).
+ * Pagamentos, cartão e faturas (seção 5.5; a 5.3 entrega a contratação e a 5.4,
+ * as faturas emitidas).
  *
  * A conferência de permissão tem desvio próprio **antes** da leitura porque
  * `minhaContratacao` lança sem `financeiro.ler`, e lançar aqui viraria 500 para
@@ -55,9 +58,17 @@ export default function PagamentosPage() {
     );
   }
 
+  const contratacao = minhaContratacao(db, ctx);
+
   return (
     <MolduraCentral {...moldura}>
-      <ContratacaoDaConta dados={minhaContratacao(db, ctx)} />
+      <div className="space-y-6">
+        <ContratacaoDaConta dados={contratacao} />
+        <FaturasDaConta
+          faturas={minhasFaturas(db, ctx)}
+          temContratacao={contratacao.contratacoes.length > 0}
+        />
+      </div>
     </MolduraCentral>
   );
 }
