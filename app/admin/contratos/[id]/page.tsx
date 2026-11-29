@@ -12,6 +12,7 @@ import {
   VigenciaDoContrato,
 } from '@/components/painel/FichaContrato';
 import { CicloContrato } from '@/components/painel/CicloContrato';
+import { CobrancaDoContrato } from '@/components/painel/CobrancaDoContrato';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
@@ -19,12 +20,15 @@ import { pode } from '@/lib/auth/rbac';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { aceitantesPossiveis, visaoDoContrato } from '@/lib/contratos/visao-contrato';
 import { avisoDeFormalizacaoAtual } from '@/lib/integracoes/assinatura-eletronica';
+import { visaoDaCobrancaDoContrato } from '@/lib/financeiro/visao-cobranca';
 import { sairDoPainel } from '../../acoes';
 import {
   abrirVersaoNovaDoContrato,
   retirarVersaoApresentada,
   enviarContratoAEmpresa,
   registrarAceiteDoContrato,
+  gerarCobrancaDoContrato,
+  mudarEstadoDaCobranca,
 } from '../acoes';
 
 export const metadata: Metadata = {
@@ -175,6 +179,27 @@ export default function ContratoPage({ params }: { params: { id: string } }) {
               }}
             />
             <VigenciaDoContrato visao={visao} />
+            {/* A cobrança vem **depois** da vigência, e só em contrato ativo:
+                antes disso o cartão só poderia dizer "formalize primeiro", que
+                é o que a própria coluna de formalização já está dizendo acima.
+                Quem não tem `financeiro.ler` não vê o cartão — a leitura exige
+                a chave, e um cartão que diz "peça permissão" ao lado de uma
+                tela que a pessoa já está lendo é ruído. `preco.ler` entra na
+                condição porque a leitura também a exige: sem ela, o cartão
+                derrubava a página inteira em 500 (achado da revisão da 5.3). */}
+            {visao.contrato.status === 'ATIVO' && pode(ctx, 'financeiro.ler') && pode(ctx, 'preco.ler') ? (
+              <CobrancaDoContrato
+                visao={visaoDaCobrancaDoContrato(
+                  db,
+                  ctx,
+                  visao.contrato.id,
+                  visao.contrato.organization_id,
+                )}
+                tokenCsrf={tokenCsrf}
+                podeEditar={pode(ctx, 'financeiro.editar')}
+                acoes={{ criar: gerarCobrancaDoContrato, mudarEstado: mudarEstadoDaCobranca }}
+              />
+            ) : null}
             <EvidenciaDoAceite visao={visao} />
           </div>
         </div>

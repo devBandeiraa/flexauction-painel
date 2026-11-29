@@ -106,6 +106,18 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
   /** `acesso_produto.usar`: só administrador e técnico (`001_base.sql`). */
   const COM_ACESSO = ['CLIENTE_ADMIN', 'CLIENTE_TECNICO'];
 
+  /**
+   * `financeiro.ler`: todos menos o técnico (`001_base.sql`). É o item de
+   * pagamentos da tarefa 5.3 — quem não vê valor não vê a página, e o menu não
+   * leva a uma recusa.
+   */
+  const COM_FINANCEIRO = [
+    'CLIENTE_ADMIN',
+    'CLIENTE_FINANCEIRO',
+    'CLIENTE_CONSULTA',
+    'CLIENTE_REPRESENTANTE_LEGAL',
+  ];
+
   test('todo perfil de cliente vê início, cadastro, minha empresa e documentos', () => {
     const cenario = cenarioDuasEmpresas();
 
@@ -131,6 +143,7 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
           // o ambiente ainda bloqueado, porque a tela é onde a empresa
           // descobre o que falta.
           ...(COM_ACESSO.includes(papel) ? ['/central/acesso'] : []),
+          ...(COM_FINANCEIRO.includes(papel) ? ['/central/pagamentos'] : []),
           // "Segurança" é o segundo fator da própria conta (tarefa 4.14). Não
           // segue permissão, e sim o papel: a seção 8 oferece o fator ao
           // administrador do cliente, e é a conta dele que ele administra —
@@ -155,7 +168,7 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
     // cadastro não leva nenhum dos dois junto.
     assert.deepEqual(
       navegacaoDaCentral(semCadastro, '/central').map((item) => item.href),
-      ['/central', '/central/documentos', '/central/contratos'],
+      ['/central', '/central/documentos', '/central/contratos', '/central/pagamentos'],
     );
   });
 

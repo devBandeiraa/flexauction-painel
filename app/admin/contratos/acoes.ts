@@ -7,6 +7,11 @@ import {
   processarEnvioDoContrato,
   type EstadoContrato,
 } from '@/lib/contratos/fluxo-contrato';
+import {
+  processarCriacaoDaCobranca,
+  processarMudancaDeEstadoDaCobranca,
+  type EstadoCobranca,
+} from '@/lib/financeiro/fluxo-assinatura';
 
 /**
  * As duas mutações da tela do contrato (tarefa 3.14c).
@@ -55,4 +60,26 @@ export async function retirarVersaoApresentada(
   dados: FormData,
 ): Promise<EstadoContrato> {
   return processarRetiradaDeVersao(dados);
+}
+
+/**
+ * Gera a cobrança recorrente a partir deste contrato (tarefa 5.3).
+ *
+ * Mora aqui, com as ações da tela do contrato, porque é desta tela que o gesto
+ * nasce: a cobrança é derivada do instrumento ativo, e a conferência das
+ * condições acontece ao lado do que foi aceito.
+ */
+export async function gerarCobrancaDoContrato(
+  _anterior: EstadoCobranca,
+  dados: FormData,
+): Promise<EstadoCobranca> {
+  return processarCriacaoDaCobranca(dados);
+}
+
+/** Move a cobrança deste contrato de estado, pelo mapa da seção 7. */
+export async function mudarEstadoDaCobranca(
+  _anterior: EstadoCobranca,
+  dados: FormData,
+): Promise<EstadoCobranca> {
+  return processarMudancaDeEstadoDaCobranca(dados);
 }
