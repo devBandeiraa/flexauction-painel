@@ -1,6 +1,7 @@
 import { pode } from '@/lib/auth/rbac';
 import { PAPEIS_QUE_GERENCIAM_O_PROPRIO_FATOR } from '@/lib/central/seguranca-tipos';
 import { podeVerPagamentos, ROTA_PAGAMENTOS_CENTRAL } from '@/lib/central/pagamentos';
+import { podeVerDadosDeCobranca, ROTA_COBRANCA_CENTRAL } from '@/lib/central/dados-cobranca';
 import type { Contexto } from '@/lib/tenant/contexto';
 import type { ItemCentral } from './MolduraCentral';
 
@@ -96,6 +97,21 @@ export function navegacaoDaCentral(
   // deixaria a pergunta "o que eu pago?" sem lugar para ser respondida.
   if (podeVerPagamentos(ctx)) {
     itens.push({ rotulo: 'Pagamentos', href: ROTA_PAGAMENTOS_CENTRAL });
+  }
+
+  // "Dados de cobrança" são para onde a fatura, a nota e os avisos vão, e quem
+  // responde por eles (seção 5.5, tarefa 5.9). Item próprio e não um bloco de
+  // "Pagamentos": lá a pergunta é "o que eu pago e quando", aqui é "para onde
+  // isso é enviado e emitido" — e esta é a única tela da Central que a empresa
+  // **mantém** no assunto financeiro, as outras ela só acompanha.
+  //
+  // Mesma permissão de leitura de "Pagamentos" (`financeiro.ler`), que é a que
+  // a leitura exige: quem vê a fatura vê para onde ela é enviada. Gravar é
+  // outro recorte (`pagamento.gerenciar`), e ele não decide o item — a tela
+  // existe em leitura para quem não grava, e dizer onde o dado é mantido é
+  // justamente o que ela faz por essa pessoa.
+  if (podeVerDadosDeCobranca(ctx)) {
+    itens.push({ rotulo: 'Dados de cobrança', href: ROTA_COBRANCA_CENTRAL });
   }
 
   // "Segurança" é o segundo fator da **própria** conta (seção 8, tarefa 4.14).
