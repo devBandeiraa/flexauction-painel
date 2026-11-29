@@ -127,6 +127,10 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   change_requests: 'organization_id',
   manutencoes: 'organization_id',
   incidentes: 'organization_id',
+  // Ordens enviadas à porta de provedor cloud (029, tarefa 6.9). A trilha de
+  // "o que foi pedido ao provedor sobre o ambiente de quem": ler a de outra
+  // empresa expõe provedor, instância e escopo da infraestrutura dela.
+  provisionamentos: 'organization_id',
   // Implantação e checklist de entrada em produção (106, tarefa 6.15). As duas
   // carregam o tenant, e na filha o banco o exige por chave estrangeira
   // composta — o que não dispensa o filtro aqui. É o checklist de uma empresa

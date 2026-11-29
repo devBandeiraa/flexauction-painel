@@ -86,6 +86,22 @@ const PEDIDOS = [
     agendado: utc('2027-01-10T02:00'),
   },
   {
+    // Em execução, com todas as condições cumpridas: é o único estado em que a
+    // fila mostra a ordem enviada ao provedor cloud (tarefa 6.9).
+    id: 'chg_verif68_executando',
+    status: 'EXECUTANDO',
+    tipo: 'UPGRADE',
+    escopo: 'Acrescentar: mais tráfego — 2 TB por mês.',
+    preco: 15_000,
+    proporcional: null,
+    risco: 0,
+    validado: ts,
+    aprovado: ts,
+    aceito: ts,
+    agendado: utc('2027-01-09T02:00'),
+    executado: ts,
+  },
+  {
     id: 'chg_verif68_recusada',
     status: 'RECUSADA',
     tipo: 'DOWNGRADE',
@@ -98,6 +114,12 @@ const PEDIDOS = [
 ];
 
 function limpar() {
+  // Por empresa **e** por entidade: execuções antigas deixaram trilha de ato
+  // do cliente sem a organização gravada, e a contagem de aceites passava a
+  // acusar a execução anterior em vez desta.
+  db.run('DELETE FROM audit_log WHERE organization_id = ?', [ORG]);
+  db.run("DELETE FROM audit_log WHERE entidade_id LIKE '%verif68%'", []);
+  db.run('DELETE FROM provisionamentos WHERE organization_id = ?', [ORG]);
   db.run('DELETE FROM change_requests WHERE organization_id = ?', [ORG]);
   db.run('DELETE FROM manutencoes WHERE organization_id = ?', [ORG]);
   db.run('DELETE FROM resources WHERE organization_id = ?', [ORG]);
@@ -176,8 +198,8 @@ function criarMassa() {
           preco_centavos, proporcional_centavos, solicitado_por, solicitado_por_nome,
           solicitado_em, validado_tecnicamente_em, aprovado_em, aceito_em,
           risco_indisponibilidade, janela_manutencao_id, politica_backup, agendado_para,
-          motivo_recusa, criado_em, atualizado_em)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'Ana Admin', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          executado_em, motivo_recusa, criado_em, atualizado_em)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'Ana Admin', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         p.id,
         ORG,
@@ -196,12 +218,32 @@ function criarMassa() {
         p.janela ?? null,
         p.backup ?? null,
         p.agendado ?? null,
+        p.executado ?? null,
         p.motivo ?? null,
         ts,
         ts,
       ],
     );
   }
+
+  // A ordem que a execução enviou à porta de provedor cloud: sem provedor
+  // contratado ela nasce simulada, e é isso que a fila tem de dizer.
+  db.run(
+    `INSERT INTO provisionamentos
+       (id, organization_id, change_request_id, environment_id, operacao, adaptador,
+        realiza_operacao_real, status, detalhe, solicitado_por, solicitado_por_nome, criado_em)
+     VALUES (?, ?, ?, ?, 'REDIMENSIONAR', 'dev', 0, 'SIMULADO', ?, ?, 'Caio Técnico', ?)`,
+    [
+      'prv_verif68',
+      ORG,
+      'chg_verif68_executando',
+      AMBIENTE,
+      'REDIMENSIONAR registrada sem provedor contratado. Nenhuma alteração foi aplicada na ' +
+        'infraestrutura: o adaptador de desenvolvimento apenas registra a ordem.',
+      USR_FLEX,
+      ts,
+    ],
+  );
 }
 
 try {
@@ -420,8 +462,8 @@ try {
     }
     // Os três em aberto: a recusada é histórico e não entra no recorte padrão.
     const emAberto = m.linhas.filter((l) => l.titulo.includes('Verificação 6.8'));
-    if (emAberto.length !== 3) {
-      problemas.push(`${nome}: a fila em aberto mostra ${emAberto.length} pedidos, e são 3`);
+    if (emAberto.length !== 4) {
+      problemas.push(`${nome}: a fila em aberto mostra ${emAberto.length} pedidos, e são 4`);
     }
     if (!m.texto.includes('Falta para executar')) {
       problemas.push(`${nome}: a fila não diz o que falta para executar`);
@@ -437,10 +479,38 @@ try {
           `${nome}: "Iniciar execução" oferecido num pedido com condição pendente — ${linha.titulo}`,
         );
       }
-      if (cumpriu && !podeExecutar) {
+      const jaExecutando = linha.botoes.includes('Concluir');
+      if (cumpriu && !podeExecutar && !jaExecutando) {
         problemas.push(`${nome}: pedido com tudo cumprido não oferece "Iniciar execução"`);
       }
     }
+    // A ordem ao provedor (tarefa 6.9): sem provedor contratado, a fila diz que
+    // o ambiente não foi alterado pelo sistema — e não deixa isso implícito.
+    if (!m.texto.includes('Nenhum provedor cloud está integrado')) {
+      problemas.push(`${nome}: a fila não diz que nenhum provedor cloud está integrado`);
+    }
+    const emExecucao = emAberto.find((l) => l.texto.includes('mais tráfego'));
+    if (!emExecucao) {
+      problemas.push(`${nome}: o pedido em execução não aparece na fila`);
+    } else {
+      for (const esperado of [
+        'Ordem ao provedor',
+        'Registrada, não aplicada',
+        'Nenhuma alteração foi aplicada',
+      ]) {
+        if (!emExecucao.texto.includes(esperado)) {
+          problemas.push(`${nome}: a linha em execução não mostra "${esperado}"`);
+        }
+      }
+    }
+    // Pedido que não está em execução não inventa ordem nenhuma.
+    const semOrdem = emAberto.filter((l) => l.texto.includes('Ordem ao provedor'));
+    if (semOrdem.length !== 1) {
+      problemas.push(
+        `${nome}: ${semOrdem.length} linhas mostram a ordem ao provedor, e só uma está em execução`,
+      );
+    }
+
     // O pedido novo tem de oferecer análise e validação, e nada de execução.
     const nova = emAberto.find((l) => l.texto.includes('mais vCPU'));
     if (!nova) {

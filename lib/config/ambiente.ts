@@ -299,6 +299,14 @@ export const config = {
   get monitoramentoAtivo() {
     return booleano('MONITORAMENTO_ATIVO', false);
   },
+  /**
+   * Adaptador do provedor cloud. Hoje só `dev`, que registra a ordem de
+   * mudança e **não provisiona nada** — nenhum provedor foi contratado, e a
+   * automação depende do modelo de contratação (seção 9, tarefa 6.9).
+   */
+  get cloudAdaptador() {
+    return texto('CLOUD_ADAPTADOR', 'dev');
+  },
   get fiscalAdaptador() {
     return texto('FISCAL_ADAPTADOR', 'dev');
   },

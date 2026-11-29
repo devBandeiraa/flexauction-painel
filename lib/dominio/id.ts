@@ -104,7 +104,9 @@ export type PrefixoId =
   // Solicitação de mudança de infraestrutura e a janela de manutenção que a
   // execução dela exige (024_infraestrutura.sql, tarefa 6.8).
   | 'chg'
-  | 'mnt';
+  | 'mnt'
+  // Ordem enviada à porta de provedor cloud (029_provisionamento.sql, tarefa 6.9).
+  | 'prv';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

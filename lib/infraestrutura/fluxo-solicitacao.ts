@@ -16,6 +16,7 @@ import { atorDoContexto, origemDoContexto } from '../auditoria.ts';
 import { cabecalhosAtuais, requisicaoAtual, sessaoDaArea } from '../auth/servidor.ts';
 import { banco } from '../db/driver.ts';
 import { mensagemRecusa, protegerMutacao } from '../seguranca/requisicao.ts';
+import { ordenarProvisionamento } from './provisionamento.ts';
 import {
   aceitarValor,
   decidirMudanca,
@@ -150,5 +151,26 @@ export async function processarDecisao(
     return { erro: 'Ação desconhecida.', tentativa };
   }
   const resultado = decidirMudanca(borda.db, borda.ctx, entrada, borda.escrita);
-  return responder(resultado, DEFINICAO_ACAO[entrada.acao].rotulo, entrada.acao, tentativa);
+  const estado = responder(resultado, DEFINICAO_ACAO[entrada.acao].rotulo, entrada.acao, tentativa);
+
+  // Entrou em execução: é aqui que a ordem vai ao provedor cloud, e **só** aqui.
+  // Depois da transição, porque é o estado gravado que prova a autorização
+  // (lista de requisitos vazia); e sem derrubar a resposta da tela se a porta
+  // falhar: a decisão já está gravada, e a falha da ordem é registrada em
+  // `provisionamentos` com status FALHOU pelo próprio serviço. Com o adaptador
+  // `dev`, nada é provisionado e a linha nasce SIMULADO (tarefa 6.9).
+  if (resultado.ok && resultado.status === 'EXECUTANDO') {
+    const ordem = await ordenarProvisionamento(
+      borda.db,
+      borda.ctx,
+      resultado.id,
+      entrada.organizacao || undefined,
+      borda.escrita,
+    );
+    if (!ordem.ok) {
+      return { ...estado, erro: ordem.frase };
+    }
+  }
+
+  return estado;
 }

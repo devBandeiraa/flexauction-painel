@@ -16,6 +16,11 @@ import {
   ROTULO_STATUS_MUDANCA,
   STATUS_MUDANCA,
 } from '@/lib/infraestrutura/solicitacoes-tipos';
+import {
+  provedorContratado,
+  ultimasOrdensDaFila,
+  type OrdemRegistrada,
+} from '@/lib/infraestrutura/provisionamento';
 import { sairDoPainel } from '../../acoes';
 import { decidirSolicitacaoDeMudanca } from './acoes';
 
@@ -71,6 +76,18 @@ export default function SolicitacoesDeMudancaPage({ searchParams }: Params) {
   const filtro = filtroDaFila(searchParams ?? {});
   const itens = filaDeMudancas(db, ctx, filtro);
 
+  // A última ordem enviada ao provedor por pedido (tarefa 6.9). O par (pedido,
+  // empresa) vem dos itens que a fila já recortou, nunca da URL.
+  const ordens: Record<string, OrdemRegistrada> = {};
+  for (const [id, ordem] of ultimasOrdensDaFila(
+    db,
+    ctx,
+    itens.map((item) => ({ id: item.id, organizationId: item.organizationId })),
+  )) {
+    ordens[id] = ordem;
+  }
+  const temProvedor = provedorContratado();
+
   return (
     <MolduraPainel {...moldura}>
       <div className="mx-auto w-full max-w-[72rem] space-y-6">
@@ -83,6 +100,12 @@ export default function SolicitacoesDeMudancaPage({ searchParams }: Params) {
             sem validação técnica, aprovação e — quando há valor — o aceite do cliente; cada linha
             diz o que ainda falta.
           </p>
+          {!temProvedor ? (
+            <p className="max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+              Nenhum provedor cloud está integrado: o sistema registra a ordem de cada execução,
+              e a alteração no ambiente é feita pela equipe técnica.
+            </p>
+          ) : null}
           <p className="text-xs text-muted">
             {itens.length === 0
               ? 'Nenhuma solicitação neste recorte'
@@ -107,6 +130,8 @@ export default function SolicitacoesDeMudancaPage({ searchParams }: Params) {
           tokenCsrf={moldura.tokenCsrf}
           acao={decidirSolicitacaoDeMudanca}
           podeDecidir
+          ordens={ordens}
+          provedorContratado={temProvedor}
         />
       </div>
     </MolduraPainel>

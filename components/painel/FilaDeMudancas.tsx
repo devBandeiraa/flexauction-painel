@@ -29,6 +29,7 @@ import {
   type EstadoMutacaoMudanca,
 } from '@/lib/infraestrutura/solicitacoes-tipos';
 import type { ItemDaFila } from '@/lib/infraestrutura/solicitacoes';
+import type { OrdemRegistrada } from '@/lib/infraestrutura/provisionamento';
 
 export type AcaoDecisao = (
   anterior: EstadoMutacaoMudanca,
@@ -37,6 +38,15 @@ export type AcaoDecisao = (
 
 export type FilaDeMudancasProps = {
   itens: readonly ItemDaFila[];
+  /**
+   * A última ordem enviada ao provedor cloud, por id de pedido (tarefa 6.9).
+   *
+   * Objeto simples e não `Map`: a fila é componente de cliente, e o que
+   * atravessa a borda do servidor tem de ser serializável sem surpresa.
+   */
+  ordens?: Readonly<Record<string, OrdemRegistrada>>;
+  /** `false` quando nenhum provedor cloud está contratado: a ordem é só registro. */
+  provedorContratado?: boolean;
   tokenCsrf: string;
   acao: AcaoDecisao;
   /** `infra.aprovar`. Sem ela a fila é leitura. */
@@ -59,7 +69,14 @@ export type FilaDeMudancasProps = {
  * nada mais. Oferecer as oito e deixar o servidor recusar ensinaria errado o
  * que o fluxo permite — a mesma escolha do controle de estado do cliente.
  */
-export function FilaDeMudancas({ itens, tokenCsrf, acao, podeDecidir }: FilaDeMudancasProps) {
+export function FilaDeMudancas({
+  itens,
+  tokenCsrf,
+  acao,
+  podeDecidir,
+  ordens,
+  provedorContratado = false,
+}: FilaDeMudancasProps) {
   if (itens.length === 0) {
     return (
       <p className="rounded-lg border border-line bg-surface p-4 text-[0.8125rem] leading-relaxed text-muted sm:p-5">
@@ -78,6 +95,8 @@ export function FilaDeMudancas({ itens, tokenCsrf, acao, podeDecidir }: FilaDeMu
           tokenCsrf={tokenCsrf}
           acao={acao}
           podeDecidir={podeDecidir}
+          ordem={ordens?.[item.id]}
+          provedorContratado={provedorContratado}
         />
       ))}
     </ul>
@@ -89,11 +108,15 @@ function Linha({
   tokenCsrf,
   acao,
   podeDecidir,
+  ordem,
+  provedorContratado,
 }: {
   item: ItemDaFila;
   tokenCsrf: string;
   acao: AcaoDecisao;
   podeDecidir: boolean;
+  ordem?: OrdemRegistrada;
+  provedorContratado: boolean;
 }) {
   const [escolhida, setEscolhida] = React.useState<AcaoMudanca | null>(null);
   const faltam = requisitosDaExecucao(item);
@@ -171,6 +194,8 @@ function Linha({
         </p>
       )}
 
+      <Provisionamento item={item} ordem={ordem} provedorContratado={provedorContratado} />
+
       {!podeDecidir ? (
         <p className="mt-3 text-xs leading-relaxed text-muted">
           O seu perfil não inclui a permissão de aprovar mudança de infraestrutura, então esta fila é só leitura para você.
@@ -219,6 +244,91 @@ function Linha({
     </li>
   );
 }
+
+/**
+ * O que foi pedido ao provedor cloud, e o que ele respondeu (tarefa 6.9).
+ *
+ * Aparece a partir de `EXECUTANDO`, porque antes disso não existe ordem a
+ * mostrar. O caso que mais importa é o de hoje: sem provedor contratado, a
+ * ordem fica registrada como simulada, e a linha **diz** que o ambiente não
+ * foi alterado. Uma tela de infraestrutura que calasse isso deixaria a equipe
+ * marcar a mudança como concluída achando que alguém mexeu na máquina.
+ */
+function Provisionamento({
+  item,
+  ordem,
+  provedorContratado,
+}: {
+  item: ItemDaFila;
+  ordem?: OrdemRegistrada;
+  provedorContratado: boolean;
+}) {
+  const emExecucao = item.status === 'EXECUTANDO' || item.status === 'CONCLUIDA';
+  if (!emExecucao) return null;
+
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
+        <h4 className="text-xs font-medium uppercase tracking-[0.04em] text-muted">
+          Ordem ao provedor
+        </h4>
+        {ordem ? (
+          <Etiqueta tom={TOM_ORDEM[ordem.status]} descricao={DESCRICAO_ORDEM[ordem.status]}>
+            {ROTULO_ORDEM[ordem.status]}
+          </Etiqueta>
+        ) : null}
+      </div>
+
+      {ordem ? (
+        <>
+          <p className="mt-1.5 text-[0.8125rem] leading-relaxed text-ink-soft">
+            {ROTULO_OPERACAO[ordem.operacao]} enviada em {dataHoraBR(ordem.criadoEm)} por{' '}
+            {ordem.solicitadoPorNome}, pelo adaptador {ordem.adaptador}.
+          </p>
+          <p className="mt-1 max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+            {ordem.mensagemErro ?? ordem.detalhe}
+          </p>
+        </>
+      ) : (
+        <p className="mt-1.5 max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+          Nenhuma ordem foi registrada para este pedido. A execução foi marcada sem passar pela
+          porta do provedor — confira com quem respondeu pelo ambiente o que foi feito à mão.
+        </p>
+      )}
+
+      {!provedorContratado ? (
+        <p className="mt-1.5 max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+          Nenhum provedor cloud está contratado, então o sistema não provisiona nada: a mudança
+          no ambiente é feita pela equipe, e aqui fica o registro de que ela foi autorizada.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+const TOM_ORDEM: Record<OrdemRegistrada['status'], 'alerta' | 'sucesso' | 'erro'> = {
+  SIMULADO: 'alerta',
+  APLICADO: 'sucesso',
+  FALHOU: 'erro',
+};
+
+const ROTULO_ORDEM: Record<OrdemRegistrada['status'], string> = {
+  SIMULADO: 'Registrada, não aplicada',
+  APLICADO: 'Aplicada pelo provedor',
+  FALHOU: 'Falhou no provedor',
+};
+
+const DESCRICAO_ORDEM: Record<OrdemRegistrada['status'], string> = {
+  SIMULADO: 'O provedor não foi acionado: o ambiente não foi alterado pelo sistema',
+  APLICADO: 'O provedor confirmou a alteração do ambiente',
+  FALHOU: 'O provedor recusou ou falhou: o ambiente não foi alterado',
+};
+
+const ROTULO_OPERACAO: Record<OrdemRegistrada['operacao'], string> = {
+  REDIMENSIONAR: 'Mudança de capacidade',
+  MIGRAR: 'Migração',
+  MANUTENCAO: 'Manutenção',
+};
 
 /**
  * O formulário da ação escolhida, com os campos que **aquela** ação exige.
