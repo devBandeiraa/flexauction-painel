@@ -118,9 +118,14 @@ const CAMPOS_PROIBIDOS =
  * confirmação de dinheiro por causa disso é pior do que o risco que a varredura
  * cobre nesses campos: identificador não é texto livre, e o PAN continua
  * barrado em todo campo que seja.
+ *
+ * Os identificadores da porta fiscal (`documentoId`, `notaId`) entram na mesma
+ * lista na junção da tarefa 5.13: o id é `nf_` seguido de 32 dígitos hex
+ * aleatórios, e uma corrida de treze dígitos aparece ali por sorte — a nota
+ * deixava de ser emitida ou cancelada sem causa nenhuma, em dia aleatório.
  */
 const CAMPOS_NUMERICOS_LEGITIMOS =
-  /^(cnpj|telefone|cep|id|evento_?id|cobranca_?id|pagamento_?id|estorno_?id|eventoId|cobrancaId|pagamentoId|estornoId)$/i;
+  /^(cnpj|telefone|cep|id|evento_?id|cobranca_?id|pagamento_?id|estorno_?id|documento_?id|nota_?id|eventoId|cobrancaId|pagamentoId|estornoId|documentoId|notaId)$/i;
 
 /**
  * Recusa qualquer entrada que traga dado sensível de cartão, por nome de campo

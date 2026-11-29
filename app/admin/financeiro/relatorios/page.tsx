@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { Relatorios } from '@/components/painel/FinanceiroRelatorios';
+import { Exportar } from '@/components/painel/FinanceiroExportar';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
@@ -17,6 +18,11 @@ import {
   previsaoDeRecebimento,
   relatorioFinanceiro,
 } from '@/lib/financeiro/interno/relatorios';
+import {
+  FONTES_DE_RELATORIO,
+  PERMISSAO_EXPORTACAO,
+  avisoDeExportacao,
+} from '@/lib/financeiro/interno/exportacao';
 import { sairDoPainel } from '../../acoes';
 
 export const metadata: Metadata = {
@@ -85,10 +91,20 @@ export default function RelatoriosPage({
     clientes: clientesComRelatorio(db, ctx),
     competencias: competenciasComRelatorio(db, ctx),
   };
+  const podeExportar = pode(ctx, PERMISSAO_EXPORTACAO);
+  // Motivo devolvido pela rota de exportação. Vem da URL, então só os motivos
+  // conhecidos viram texto; qualquer outro valor é ignorado.
+  const avisoExportacao = avisoDeExportacao(searchParams?.aviso);
 
   return (
     <MolduraPainel {...moldura}>
       <div className="space-y-5">
+        {avisoExportacao ? (
+          <Aviso tom="alerta" titulo="A exportação não saiu">
+            {avisoExportacao}
+          </Aviso>
+        ) : null}
+
         <div className="space-y-2">
           <Link
             href={ROTA_CONTAS_A_RECEBER}
@@ -114,6 +130,14 @@ export default function RelatoriosPage({
           opcoes={opcoes}
           caminho={CAMINHO}
         />
+
+        {podeExportar ? (
+          <Exportar
+            fontes={FONTES_DE_RELATORIO}
+            parametros={searchParams ?? {}}
+            vazio={relatorio.totais.faturas === 0}
+          />
+        ) : null}
       </div>
     </MolduraPainel>
   );

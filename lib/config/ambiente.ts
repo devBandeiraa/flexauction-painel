@@ -228,4 +228,16 @@ export const config = {
   get whatsappAtivo() {
     return booleano('WHATSAPP_ATIVO', false);
   },
+  get fiscalAdaptador() {
+    return texto('FISCAL_ADAPTADOR', 'dev');
+  },
+  /**
+   * A emissão fiscal está ligada? Nasce desligada: nenhum emissor foi
+   * contratado, e emitir nota depende de certificado digital, código de
+   * serviço homologado no município e regime tributário conferido — tudo
+   * decisão humana (tarefa 5.13).
+   */
+  get fiscalAtiva() {
+    return booleano('FISCAL_ATIVA', false);
+  },
 };

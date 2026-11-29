@@ -337,8 +337,14 @@ type LinhaBruta = {
   recebido_centavos: number;
 };
 
-/** Uma fatura do recorte, com a situação já derivada. Interna ao módulo. */
-type FaturaDoRelatorio = {
+/**
+ * Uma fatura do recorte, com a situação já derivada.
+ *
+ * Exportada a partir da tarefa 5.13: é a linha de detalhe que a exportação
+ * entrega, e é dela que todos os agregados da tela saem. Exportar o agregado
+ * sem o detalhe daria uma planilha que ninguém consegue conferir.
+ */
+export type FaturaDoRelatorio = {
   id: string;
   numero: string;
   organizationId: string;
@@ -1056,6 +1062,26 @@ export function previsaoDeRecebimento(
     regra: REGRA_DA_PROJECAO,
     projecaoForaDoRecorte,
   };
+}
+
+/**
+ * As faturas do recorte, uma por linha, com a situação derivada.
+ *
+ * Existe para a exportação (tarefa 5.13), que entrega o detalhe por trás dos
+ * agregados da tela. Guarda **própria**, não emprestada de quem chama, por
+ * D-250: esta função lê receita e CNPJ de todos os clientes, e quem a chamar
+ * de um caminho novo passa pelo mesmo portão da tela.
+ */
+export function faturasDoRelatorio(
+  db: Banco,
+  ctx: Contexto,
+  filtro: FiltroRelatorio,
+  agora = new Date(),
+): { faturas: FaturaDoRelatorio[]; truncada: boolean; hoje: string } {
+  exigirLeituraDeRelatorio(ctx);
+  const hoje = dataDoDia(agora);
+  const { faturas, truncada } = buscarFaturas(db, filtro, hoje);
+  return { faturas, truncada, hoje };
 }
 
 /**

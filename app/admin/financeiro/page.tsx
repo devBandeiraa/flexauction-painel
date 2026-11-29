@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { ContasAReceber } from '@/components/painel/FinanceiroContasAReceber';
+import { Exportar } from '@/components/painel/FinanceiroExportar';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
@@ -15,6 +16,11 @@ import {
 } from '@/lib/financeiro/interno/contas-a-receber';
 import { ROTA_CONCILIACAO } from '@/lib/financeiro/interno/conciliacao';
 import { ROTA_RELATORIOS } from '@/lib/financeiro/interno/relatorios';
+import {
+  FONTES_DE_CONTAS,
+  PERMISSAO_EXPORTACAO,
+  avisoDeExportacao,
+} from '@/lib/financeiro/interno/exportacao';
 import { sairDoPainel } from '../acoes';
 
 export const metadata: Metadata = {
@@ -69,10 +75,20 @@ export default function FinanceiroPage({
   const filtro = filtroDeContas(searchParams ?? {});
   const pagina = contasAReceber(db, ctx, filtro);
   const opcoes = opcoesDosFiltros(db, ctx);
+  const podeExportar = pode(ctx, PERMISSAO_EXPORTACAO);
+  // Motivo devolvido pela rota de exportação. Vem da URL, então só os motivos
+  // conhecidos viram texto; qualquer outro valor é ignorado.
+  const avisoExportacao = avisoDeExportacao(searchParams?.aviso);
 
   return (
     <MolduraPainel {...moldura}>
       <div className="space-y-5">
+        {avisoExportacao ? (
+          <Aviso tom="alerta" titulo="A exportação não saiu">
+            {avisoExportacao}
+          </Aviso>
+        ) : null}
+
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="space-y-1">
             <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
@@ -125,6 +141,14 @@ export default function FinanceiroPage({
           caminho={CAMINHO}
           podeEditar={podeEditar}
         />
+
+        {podeExportar ? (
+          <Exportar
+            fontes={FONTES_DE_CONTAS}
+            parametros={searchParams ?? {}}
+            vazio={pagina.total === 0}
+          />
+        ) : null}
       </div>
     </MolduraPainel>
   );
