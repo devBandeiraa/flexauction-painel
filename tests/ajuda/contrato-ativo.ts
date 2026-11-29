@@ -15,6 +15,7 @@ import { ctxComPapel, T0, type Cenario } from './cenario.ts';
 import type { Contexto } from '../../lib/tenant/contexto.ts';
 import type { PortaArmazenamento } from '../../lib/integracoes/armazenamento/index.ts';
 import { converterPropostaEmContrato } from '../../lib/contratos/conversao.ts';
+import { abrirVersaoDoContrato } from '../../lib/contratos/aditivo.ts';
 import { enviarContrato, registrarAceitePeloPainel } from '../../lib/contratos/formalizacao.ts';
 import { enviarProposta, registrarDecisaoDaProposta } from '../../lib/propostas/ciclo.ts';
 import { adicionarItem, criarProposta, definirCondicoes } from '../../lib/propostas/montagem.ts';
@@ -177,4 +178,136 @@ export async function comContratoVigente(
   assert.equal(aceite.ok, true, JSON.stringify(aceite));
 
   return { contratoId: conversao.contratoId, versaoId: conversao.versaoId };
+}
+
+/**
+ * Abre um aditivo sobre contrato vigente e o apresenta à empresa, sem aceite.
+ *
+ * É o estado que a revisão da 5.3 mostrou ser perigoso: a versão nova é a
+ * `atual`, já congelada, e o contrato segue `ATIVO` — quem derivar condição de
+ * cobrança da versão atual cobra por uma condição que ninguém aceitou. Aqui o
+ * aceite fica de fora de propósito; quem quiser o aditivo em vigor chama
+ * `aceitarAditivo` depois.
+ */
+export async function comAditivoApresentado(
+  c: Cenario,
+  armazenamento: PortaArmazenamento,
+  contratoId: string,
+  opcoes: { organizacao?: string; valorMensalCentavos?: number; diaVencimento?: number } = {},
+): Promise<{ versaoId: string; propostaId: string }> {
+  const organizacao = opcoes.organizacao ?? 'org_a';
+  const base = new Date(T0.getTime() + 24 * 60 * 60_000);
+  const ator = {
+    tipo: 'USUARIO' as const,
+    userId: c.ctxFlex.userId ?? 'usr_f',
+    nome: 'Equipe Flex',
+    email: 'caio@flex.test',
+  };
+  const origem = { area: 'PAINEL' as const, ip: '203.0.113.7', userAgent: 'teste' };
+  const passo = (minutos: number) => ({
+    ator,
+    origem,
+    agora: new Date(base.getTime() + minutos * 60_000),
+    armazenamento,
+  });
+
+  const criada = criarProposta(
+    c.db,
+    c.ctxFlex,
+    { organizacao, titulo: 'Ampliação de escopo', leadId: `led_ctr_${organizacao}` },
+    passo(0),
+  );
+  assert.equal(criada.ok, true, JSON.stringify(criada));
+  if (!criada.ok) throw new Error('inalcançável');
+  const propostaId = criada.propostaId;
+
+  const condicoes = definirCondicoes(
+    c.db,
+    c.ctxFlex,
+    {
+      organizacao,
+      propostaId,
+      ...CONDICOES,
+      diaVencimento: opcoes.diaVencimento ?? 25,
+      validaAte: '2027-12-31',
+    },
+    passo(1),
+  );
+  assert.equal(condicoes.ok, true, JSON.stringify(condicoes));
+
+  const item = adicionarItem(
+    c.db,
+    c.ctxFlex,
+    {
+      organizacao,
+      propostaId,
+      categoria: 'MENSALIDADE' as const,
+      recorrencia: 'MENSAL' as const,
+      descricao: 'Mensalidade com os módulos novos',
+      valorUnitarioCentavos: opcoes.valorMensalCentavos ?? 900_000,
+    },
+    passo(2),
+  );
+  assert.equal(item.ok, true, JSON.stringify(item));
+
+  const envioProposta = await enviarProposta(
+    c.db,
+    c.ctxFlex,
+    { organizacao, propostaId },
+    passo(3),
+  );
+  assert.equal(envioProposta.ok, true, JSON.stringify(envioProposta));
+
+  const decisao = registrarDecisaoDaProposta(
+    c.db,
+    c.ctxFlex,
+    { organizacao, propostaId, decisao: 'ACEITA' },
+    passo(4),
+  );
+  assert.equal(decisao.ok, true, JSON.stringify(decisao));
+
+  const aberta = abrirVersaoDoContrato(
+    c.db,
+    c.ctxFlex,
+    {
+      organizacao,
+      contratoId,
+      tipo: 'ADITIVO' as const,
+      propostaId,
+      alteracaoResumo: 'Inclui os módulos novos e ajusta a mensalidade.',
+    },
+    passo(5),
+  );
+  assert.equal(aberta.ok, true, JSON.stringify(aberta));
+  if (!aberta.ok) throw new Error('inalcançável');
+
+  const envio = await enviarContrato(c.db, c.ctxFlex, { organizacao, contratoId }, passo(6));
+  assert.equal(envio.ok, true, JSON.stringify(envio));
+
+  return { versaoId: aberta.versaoId, propostaId };
+}
+
+/** Registra o aceite da versão corrente do contrato, pelo Painel. */
+export function aceitarAditivo(
+  c: Cenario,
+  contratoId: string,
+  opcoes: { organizacao?: string } = {},
+): void {
+  const organizacao = opcoes.organizacao ?? 'org_a';
+  const aceite = registrarAceitePeloPainel(
+    c.db,
+    c.ctxFlex,
+    { organizacao, contratoId, aceitanteUserId: representanteLegalDa(c, organizacao) },
+    {
+      ator: {
+        tipo: 'USUARIO' as const,
+        userId: c.ctxFlex.userId ?? 'usr_f',
+        nome: 'Equipe Flex',
+        email: 'caio@flex.test',
+      },
+      origem: { area: 'PAINEL' as const, ip: '203.0.113.7', userAgent: 'teste' },
+      agora: new Date(T0.getTime() + 25 * 60 * 60_000),
+    },
+  );
+  assert.equal(aceite.ok, true, JSON.stringify(aceite));
 }

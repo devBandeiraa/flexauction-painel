@@ -1,5 +1,6 @@
 import { pode } from '@/lib/auth/rbac';
 import { PAPEIS_QUE_GERENCIAM_O_PROPRIO_FATOR } from '@/lib/central/seguranca-tipos';
+import { podeVerPagamentos, ROTA_PAGAMENTOS_CENTRAL } from '@/lib/central/pagamentos';
 import type { Contexto } from '@/lib/tenant/contexto';
 import type { ItemCentral } from './MolduraCentral';
 
@@ -82,6 +83,19 @@ export function navegacaoDaCentral(
   // para ser respondida.
   if (pode(ctx, 'acesso_produto.usar')) {
     itens.push({ rotulo: 'Acesso', href: '/central/acesso' });
+  }
+
+  // "Pagamentos" são as condições da cobrança e, nas tarefas seguintes, as
+  // faturas e o cartão (seção 5.5, tarefa 5.3), com permissão própria:
+  // `financeiro.ler`, a mesma chave que a leitura exige. Fora do bloco do
+  // cadastro de propósito — o técnico da empresa vê o cadastro e não vê valor,
+  // e o item seguiria o perfil errado se acompanhasse `cadastro.ler`.
+  //
+  // O item aparece mesmo sem cobrança vigente: a página é onde a empresa
+  // descobre que não há cobrança e por que isso é normal, e esconder o item
+  // deixaria a pergunta "o que eu pago?" sem lugar para ser respondida.
+  if (podeVerPagamentos(ctx)) {
+    itens.push({ rotulo: 'Pagamentos', href: ROTA_PAGAMENTOS_CENTRAL });
   }
 
   // "Segurança" é o segundo fator da **própria** conta (seção 8, tarefa 4.14).
