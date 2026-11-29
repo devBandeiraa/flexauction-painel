@@ -115,11 +115,19 @@ export async function processarDadosDeCobranca(
     }
     const temCampo = Object.keys(campos).length > 0;
 
-    // Contato recusado é erro **do campo do contato**, e não mensagem geral: a
-    // pessoa precisa ver o aviso no seletor que ela acabou de mexer.
+    // Contato recusado aparece **nos dois lugares**: no seletor que a pessoa
+    // acabou de mexer e como mensagem geral. A repetição é de propósito —
+    // quando o seletor não está na tela (empresa sem contato financeiro vivo,
+    // em que o campo é escondido), só o aviso geral sobra, e sem ele a
+    // gravação seria recusada em silêncio.
     if (resultado.motivo === 'contato_invalido') {
       campos[CAMPO_COBRANCA.contato] = MENSAGEM_RECUSA_COBRANCA.contato_invalido;
-      return { campos, valores, tentativa };
+      return {
+        erro: MENSAGEM_RECUSA_COBRANCA.contato_invalido,
+        campos,
+        valores,
+        tentativa,
+      };
     }
 
     return {

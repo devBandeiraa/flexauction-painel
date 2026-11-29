@@ -49,6 +49,7 @@ import {
 } from '../dominio/documentos-br.ts';
 import { eEnderecoPlausivel } from '../integracoes/email/porta.ts';
 import { orgIdObrigatorio, type Contexto } from '../tenant/contexto.ts';
+import type { TipoContatoCentral } from './contatos-tipos.ts';
 import {
   LIMITE_COBRANCA,
   ROTULO_COBRANCA,
@@ -86,6 +87,9 @@ export const ACAO_COBRANCA = 'central.cobranca.salva' as const;
 
 const ENTIDADE = 'dados_cobranca';
 const TABELA_CONTATOS = 'organization_contatos';
+
+/** O papel do contato que responde pela cobrança, do vocabulário de 5.2. */
+const TIPO_FINANCEIRO: TipoContatoCentral = 'FINANCEIRO';
 
 /** Coluna de cada campo, na ordem em que a tela os mostra. */
 const CAMPOS: readonly { campo: CampoDaCobranca; coluna: string }[] = [
@@ -233,8 +237,11 @@ export function validarDadosDeCobranca(entrada: EntradaCobranca): {
 
   // Endereço pela metade: logradouro sem cidade, ou cidade sem UF, não vira
   // endereço de nota. Pede-se o conjunto mínimo só de quem começou a informá-lo.
-  const temEndereco =
-    [cep, logradouro, numero, bairro, cidade, uf].some((v) => v !== '') ;
+  // `complemento` entra na conta: sala e andar sozinhos também são começo de
+  // endereço, e deixá-lo de fora abria a porta para gravar "Sala 8" e mais nada.
+  const temEndereco = [cep, logradouro, numero, complemento, bairro, cidade, uf].some(
+    (v) => v !== '',
+  );
   if (temEndereco) {
     if (cep === '' && !erros.cep) erros.cep = 'Informe o CEP do endereço de cobrança.';
     if (logradouro === '') erros.logradouro = 'Informe o logradouro.';
@@ -373,7 +380,7 @@ function contatosFinanceiros(db: Banco, ctx: Contexto): ContatoEscolhivel[] {
       {
         colunas: ['id', 'nome', 'email', 'telefone'],
         onde: 'tipo = ?',
-        parametros: ['FINANCEIRO'],
+        parametros: [TIPO_FINANCEIRO],
         ordem: { coluna: 'nome' },
       },
     )
@@ -649,15 +656,23 @@ export function gravarDadosDeCobranca(
   const iso = new Date().toISOString();
 
   return db.transacao<ResultadoCobranca>(() => {
+    const existente = linhaVigente(db, ctx);
+
+    // O contato é conferido quando **muda**, não a cada gravação. Reconferir o
+    // que já está gravado trancaria a tela inteira no dia em que a empresa
+    // removesse o contato financeiro em "Contatos": o id vigente deixaria de
+    // ser escolhível e nenhuma alteração de endereço passaria mais — com a
+    // tela devolvendo recusa pendurada num campo que ela nem desenha.
+    // Desindicar (mandar vazio) é sempre permitido; indicar outro passa pela
+    // lista de escolhíveis da empresa da sessão.
     const escolhido = valores.contato_financeiro_id;
-    if (escolhido !== null) {
+    const vigente = existente?.contato_financeiro_id ?? null;
+    if (escolhido !== null && escolhido !== vigente) {
       const escolhiveis = contatosFinanceiros(db, ctx);
       if (!escolhiveis.some((c) => c.id === escolhido)) {
         return { ok: false, motivo: 'contato_invalido' };
       }
     }
-
-    const existente = linhaVigente(db, ctx);
 
     const anterior: Record<string, unknown> = {};
     for (const { coluna } of CAMPOS) {
@@ -670,6 +685,13 @@ export function gravarDadosDeCobranca(
       ...(valores as Record<string, Parametro>),
       atualizado_em: iso,
     };
+
+    // Formulário vazio em empresa que ainda não tem linha: não há o que gravar
+    // nem o que auditar. Inserir uma linha toda nula seria escrita sem trilha,
+    // e a tela já diz a verdade sem ela ("nenhum dado informado").
+    if (!existente && COLUNAS.every((coluna) => valores[coluna] === null)) {
+      return { ok: true, alterados: [] };
+    }
 
     let id: string;
     if (existente) {

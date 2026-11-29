@@ -143,7 +143,14 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
           // o ambiente ainda bloqueado, porque a tela é onde a empresa
           // descobre o que falta.
           ...(COM_ACESSO.includes(papel) ? ['/central/acesso'] : []),
-          ...(COM_FINANCEIRO.includes(papel) ? ['/central/pagamentos'] : []),
+          // Os dois itens do financeiro seguem a mesma chave de leitura
+          // (`financeiro.ler`): quem vê a fatura vê para onde ela é enviada.
+          // "Dados de cobrança" (tarefa 5.9) aparece também para quem não
+          // grava — a tela existe em leitura, e é ela que diz onde o dado é
+          // mantido.
+          ...(COM_FINANCEIRO.includes(papel)
+            ? ['/central/pagamentos', '/central/cobranca']
+            : []),
           // "Segurança" é o segundo fator da própria conta (tarefa 4.14). Não
           // segue permissão, e sim o papel: a seção 8 oferece o fator ao
           // administrador do cliente, e é a conta dele que ele administra —
@@ -168,7 +175,13 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
     // cadastro não leva nenhum dos dois junto.
     assert.deepEqual(
       navegacaoDaCentral(semCadastro, '/central').map((item) => item.href),
-      ['/central', '/central/documentos', '/central/contratos', '/central/pagamentos'],
+      [
+        '/central',
+        '/central/documentos',
+        '/central/contratos',
+        '/central/pagamentos',
+        '/central/cobranca',
+      ],
     );
   });
 

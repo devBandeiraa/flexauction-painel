@@ -77,7 +77,7 @@ CREATE TABLE dados_cobranca (
   -- Só dígitos, como todo telefone do esquema (ver `normalizarTelefone`).
   telefone_cobranca TEXT CHECK (telefone_cobranca IS NULL
                                 OR (length(telefone_cobranca) BETWEEN 10 AND 11
-                                    AND telefone_cobranca GLOB '[0-9]*')),
+                                    AND telefone_cobranca NOT GLOB '*[^0-9]*')),
 
   -- -------------------------------------------------------------------------
   -- Endereço de faturamento
@@ -100,7 +100,7 @@ CREATE TABLE dados_cobranca (
   -- (`analisarCnpj`): aritmética de módulo 11 não é trabalho de CHECK.
   cnpj_faturamento         TEXT CHECK (cnpj_faturamento IS NULL
                                        OR (length(cnpj_faturamento) = 14
-                                           AND cnpj_faturamento GLOB '[0-9]*')),
+                                           AND cnpj_faturamento NOT GLOB '*[^0-9]*')),
   -- Observação que a empresa pede que conste na nota (centro de custo, número
   -- de pedido interno). Texto livre, limitado.
   observacao_nota          TEXT CHECK (observacao_nota IS NULL
@@ -160,10 +160,17 @@ BEGIN
   SELECT RAISE(ABORT, 'o contato financeiro escolhido nao e um contato financeiro vivo desta empresa');
 END;
 
+-- O UPDATE confere quando o contato **muda**. Sem o `IS NOT OLD`, o gatilho
+-- dispararia também quando a linha é regravada com o mesmo contato — e, no dia
+-- em que a empresa removesse esse contato em "Contatos", nenhuma alteração de
+-- endereço passaria mais, porque o id vigente teria deixado de ser válido.
+-- Trocar a pessoa continua passando pela conferência; manter quem já estava,
+-- não.
 CREATE TRIGGER trg_dados_cobranca_contato_valido_update
 BEFORE UPDATE OF contato_financeiro_id ON dados_cobranca
 FOR EACH ROW
 WHEN NEW.contato_financeiro_id IS NOT NULL
+  AND NEW.contato_financeiro_id IS NOT OLD.contato_financeiro_id
   AND NOT EXISTS (
     SELECT 1 FROM organization_contatos
      WHERE id = NEW.contato_financeiro_id

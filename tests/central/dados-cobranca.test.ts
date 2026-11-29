@@ -185,6 +185,13 @@ describe('validação dos dados de cobrança', () => {
     assert.deepEqual(semComplemento.erros, {});
   });
 
+  test('só o complemento também é endereço pela metade', () => {
+    const so = validarDadosDeCobranca(vazia({ complemento: 'Sala 8' }));
+    assert.ok(so.erros.cep);
+    assert.ok(so.erros.logradouro);
+    assert.ok(so.erros.cidade);
+  });
+
   test('razão social e CNPJ de faturamento andam juntos', () => {
     assert.ok(validarDadosDeCobranca(entrada({ cnpj: '' })).erros.cnpj);
     assert.ok(validarDadosDeCobranca(entrada({ razaoSocial: '' })).erros.razaoSocial);
@@ -294,6 +301,43 @@ describe('leitura', () => {
       dados.contatosEscolhiveis.map((x) => x.id),
       [idA],
     );
+  });
+
+  test('a linha vazia que a migração cria não quebra a tela nem conta como dado', () => {
+    const c = cenarioDuasEmpresas();
+    // É a linha que `102_dados_cobranca.sql` cria para cada empresa existente:
+    // o cenário de teste nasce depois da migração, então ela entra à mão.
+    c.db.run(
+      `INSERT INTO dados_cobranca (id, organization_id, criado_em, atualizado_em)
+       VALUES ('dco_vazia_a', 'org_a', ?, ?)`,
+      [AGORA, AGORA],
+    );
+
+    const dados = lerDadosDeCobranca(c.db, c.ctxClienteA);
+    assert.equal(dados.vazio, true);
+    assert.equal(dados.valores.cidade, null);
+    assert.equal(dados.contato, null);
+    assert.equal(dados.crus.cep, '');
+
+    // E gravar por cima dela atualiza a linha que já existe, sem criar outra.
+    gravarDadosDeCobranca(c.db, ctxFinanceiro(c.db), entrada(), ESCRITA);
+    const n = c.db.one<{ n: number }>(
+      'SELECT COUNT(*) AS n FROM dados_cobranca WHERE organization_id = ?',
+      ['org_a'],
+    );
+    assert.equal(n?.n, 1);
+    assert.equal(linhaDoBanco(c, 'org_a')?.cidade, 'Curitiba');
+  });
+
+  test('formulário vazio em empresa sem linha não grava nada nem inventa trilha', () => {
+    const c = cenarioDuasEmpresas();
+    const fin = ctxFinanceiro(c.db);
+    const r = gravarDadosDeCobranca(c.db, fin, vazia(), ESCRITA);
+
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.ok === true && r.alterados, []);
+    assert.equal(linhaDoBanco(c, 'org_a'), null, 'gravou linha toda nula sem trilha');
+    assert.equal(totalDoHistoricoDeCobranca(c.db, fin), 0);
   });
 
   test('contato removido depois de escolhido continua aparecendo, marcado', () => {
@@ -416,6 +460,55 @@ describe('contato financeiro responsável', () => {
       ESCRITA,
     );
     assert.equal(recusa.ok === false && recusa.motivo, 'contato_invalido');
+  });
+
+  test('o contato que já estava gravado não trava a tela depois de removido', () => {
+    // O caso que a revisão da tarefa 5.9 encontrou: a empresa indica o
+    // financeiro, depois o remove em "Contatos", e o formulário reenvia o id
+    // que continua gravado. Reconferir esse id trancaria toda a tela — nenhum
+    // endereço poderia mais ser corrigido.
+    const c = cenarioDuasEmpresas();
+    const id = comContato(c, 'FINANCEIRO', 'org_a');
+    const fin = ctxFinanceiro(c.db);
+    gravarDadosDeCobranca(c.db, fin, entrada({ contato: id }), ESCRITA);
+
+    c.db.run('UPDATE organization_contatos SET excluido_em = ? WHERE id = ?', [AGORA, id]);
+    assert.deepEqual(lerDadosDeCobranca(c.db, fin).contatosEscolhiveis, []);
+
+    const r = gravarDadosDeCobranca(
+      c.db,
+      fin,
+      entrada({ contato: id, cidade: 'Londrina' }),
+      ESCRITA,
+    );
+    assert.equal(r.ok, true, 'a gravação foi recusada por um contato que não mudou');
+    assert.deepEqual(r.ok === true && r.alterados, ['Cidade']);
+    assert.equal(linhaDoBanco(c, 'org_a')?.cidade, 'Londrina');
+    assert.equal(linhaDoBanco(c, 'org_a')?.contato_financeiro_id, id);
+  });
+
+  test('desindicar o contato removido continua sendo possível', () => {
+    const c = cenarioDuasEmpresas();
+    const id = comContato(c, 'FINANCEIRO', 'org_a');
+    const fin = ctxFinanceiro(c.db);
+    gravarDadosDeCobranca(c.db, fin, entrada({ contato: id }), ESCRITA);
+    c.db.run('UPDATE organization_contatos SET excluido_em = ? WHERE id = ?', [AGORA, id]);
+
+    const r = gravarDadosDeCobranca(c.db, fin, entrada({ contato: '' }), ESCRITA);
+    assert.equal(r.ok, true);
+    assert.equal(linhaDoBanco(c, 'org_a')?.contato_financeiro_id, null);
+  });
+
+  test('trocar por contato de outra empresa continua recusado mesmo havendo um gravado', () => {
+    const c = cenarioDuasEmpresas();
+    const meu = comContato(c, 'FINANCEIRO', 'org_a');
+    const dela = comContato(c, 'FINANCEIRO', 'org_b', 'Pessoa da Beta');
+    const fin = ctxFinanceiro(c.db);
+    gravarDadosDeCobranca(c.db, fin, entrada({ contato: meu }), ESCRITA);
+
+    const r = gravarDadosDeCobranca(c.db, fin, entrada({ contato: dela }), ESCRITA);
+    assert.equal(r.ok === false && r.motivo, 'contato_invalido');
+    assert.equal(linhaDoBanco(c, 'org_a')?.contato_financeiro_id, meu);
   });
 
   test('id inventado é recusado', () => {
