@@ -137,3 +137,51 @@ export type EstadoAvulsa = {
 };
 
 export const ESTADO_AVULSA_INICIAL: EstadoAvulsa = { tentativa: 0 };
+
+// ---------------------------------------------------------------------------
+// Atraso: a única definição
+// ---------------------------------------------------------------------------
+
+/**
+ * Dias corridos entre duas datas civis, nunca negativo.
+ *
+ * Mora aqui, e não nos dois módulos que precisam dela, porque é a aritmética
+ * que sustenta a faixa de inadimplência — e `Math.max(0, …)` repetido em dois
+ * arquivos é a forma mais discreta de as duas telas começarem a discordar.
+ */
+export function diasEntreDatas(de: string, ate: string): number {
+  const inicio = Date.parse(`${de}T00:00:00.000Z`);
+  const fim = Date.parse(`${ate}T00:00:00.000Z`);
+  if (!Number.isFinite(inicio) || !Number.isFinite(fim)) return 0;
+  return Math.max(0, Math.round((fim - inicio) / 86_400_000));
+}
+
+/**
+ * Se a fatura está atrasada, e há quantos dias. **Única** produtora dessa
+ * resposta, pelo mesmo motivo de `situacaoDaFatura` ser a única produtora da
+ * situação.
+ *
+ * A pergunta é derivada da **situação**, e não da data crua. A diferença
+ * aparece num caso real: a rotina de vencimento (`marcarFaturasVencidas`)
+ * recebe o seu `hoje` por parâmetro, e o relatório calcula o dele em
+ * `America/Sao_Paulo`. Quando os dois discordam por um dia, existe fatura com
+ * `status = 'VENCIDA'` no banco e `vencimento_em >= hoje` na conta da tela.
+ * `situacaoDaFatura` já trata esse caso e devolve `VENCIDO`; uma comparação de
+ * data ao lado dela devolvia `false`, e a mesma página passava a afirmar três
+ * coisas diferentes — "1 fatura vencida" no status, "R$ 0,00" no total vencido
+ * e "nenhuma fatura atrasada" na inadimplência. Achado da revisão da 5.12.
+ *
+ * Por isso o piso de **1 dia**: fatura que o banco marcou como vencida está
+ * atrasada, mesmo quando a subtração de datas dá zero. Sem o piso ela cairia
+ * fora de todas as faixas e a soma das faixas deixaria de fechar com o total.
+ */
+export function atrasoDaFatura(
+  dados: { situacao: SituacaoCobranca; vencimentoEm: string },
+  hoje: string,
+): { atrasada: boolean; dias: number } {
+  const atrasada =
+    dados.situacao === 'VENCIDO' ||
+    (dados.situacao === 'PARCIAL' && dados.vencimentoEm < hoje);
+  if (!atrasada) return { atrasada: false, dias: 0 };
+  return { atrasada: true, dias: Math.max(1, diasEntreDatas(dados.vencimentoEm, hoje)) };
+}

@@ -1,6 +1,6 @@
 /**
  * Verificação no navegador do financeiro interno do Painel — contas a receber
- * e cobrança avulsa (tarefa 5.10, seção 6.5).
+ * e cobrança avulsa (5.10), conciliação (5.11) e relatórios (5.12), seção 6.5.
  *
  *     CHROMIUM_BIN=<chromium> node tests/navegador/financeiro-interno.mjs
  *
@@ -38,6 +38,7 @@ const DESTINO = process.argv[2] ?? 'docs/relatorios/capturas/fase-5';
 const ROTA = '/admin/financeiro';
 const ROTA_AVULSA = '/admin/financeiro/avulsa';
 const ROTA_CONCILIACAO = '/admin/financeiro/conciliacao';
+const ROTA_RELATORIOS = '/admin/financeiro/relatorios';
 const db = abrirBanco('var/flex-dev.sqlite');
 const ts = new Date().toISOString();
 const hoje = ts.slice(0, 10);
@@ -73,9 +74,11 @@ const EMPRESAS = [
 const PAPEL_SO_LEITURA = 'rol_verif510_leitura';
 
 const CONTAS = [
-  { rotulo: 'financeiro', usuario: 'usr_verif510_f', nome: 'Fátima Financeiro', papel: 'rol_financeiro', le: true, emite: true },
-  { rotulo: 'so-leitura', usuario: 'usr_verif510_l', nome: 'Lúcia Leitura', papel: PAPEL_SO_LEITURA, le: true, emite: false },
-  { rotulo: 'sem-financeiro', usuario: 'usr_verif510_s', nome: 'Sara Suporte', papel: 'rol_suporte', le: false, emite: false },
+  { rotulo: 'financeiro', usuario: 'usr_verif510_f', nome: 'Fátima Financeiro', papel: 'rol_financeiro', le: true, emite: true, relata: true },
+  // Tem `financeiro.ler` e **não** `relatorio.ler`: é a conta que prova que o
+  // relatório exige as duas permissões, e não só a do financeiro.
+  { rotulo: 'so-leitura', usuario: 'usr_verif510_l', nome: 'Lúcia Leitura', papel: PAPEL_SO_LEITURA, le: true, emite: false, relata: false },
+  { rotulo: 'sem-financeiro', usuario: 'usr_verif510_s', nome: 'Sara Suporte', papel: 'rol_suporte', le: false, emite: false, relata: false },
 ];
 
 /** R$ 9.999.999,99: o maior valor que uma linha da tabela tem de caber. */
@@ -380,6 +383,7 @@ const ROTAS_PERMITIDAS = [
   ROTA,
   ROTA_AVULSA,
   ROTA_CONCILIACAO,
+  ROTA_RELATORIOS,
 ];
 
 function escrever(seletor, valor) {
@@ -440,6 +444,190 @@ async function medir(nome, url) {
 }
 
 try {
+  // -------------------------------------------------------------------------
+  // Relatórios financeiros (tarefa 5.12)
+  // -------------------------------------------------------------------------
+  //
+  // Vem primeiro de propósito: a seção da conciliação, mais abaixo, quita a
+  // fatura `VF-2026-900002` de verdade, e com ela quitada a inadimplência da
+  // massa deixaria de ter a faixa de atraso mais velha para mostrar.
+  //
+  // O que esta seção **não** verifica é a aritmética da projeção com
+  // assinatura ativa: criar assinatura exige contrato formalizado inteiro (três
+  // gatilhos do esquema), e fabricá-lo aqui seria massa sem valor de prova. A
+  // aritmética está trancada em `tests/financeiro-interno/relatorios.test.ts`,
+  // com onze casos. Aqui o que importa é o oposto, e é mais fácil de errar: que
+  // a tela **diga** que não há projeção, em vez de desenhar uma coluna de zeros
+  // que se leria como "nada a receber".
+  for (const conta of CONTAS) {
+    const cookies = cookiesDe(conta);
+    await aba.cookie(NOME_COOKIE.FLEX, cookies.sessao, '/admin');
+    await aba.cookie(cookies.csrf.nome, cookies.csrf.valor, '/');
+
+    for (const [rotulo, largura, altura, celular] of LARGURAS) {
+      await aba.tamanho(largura, altura, celular);
+      const nome = `5-12-relatorios-${conta.rotulo}-${rotulo}`;
+      const m = await medir(nome, `${BASE}${ROTA_RELATORIOS}`);
+
+      if (!conta.relata) {
+        // `relatorio.ler` é exigida **além** de `financeiro.ler`: a conta de só
+        // leitura tem a segunda e não a primeira, e é ela que prova a regra.
+        if (!/não tem acesso aos relatórios financeiros/i.test(m.corpoTexto)) {
+          problemas.push(`${nome}: a tela não diz que falta permissão para o relatório`);
+        }
+        if (/R\$/.test(m.corpoTexto)) {
+          problemas.push(`${nome}: a tela mostra valor a quem não pode ver o relatório`);
+        }
+        continue;
+      }
+
+      if (m.h1 !== 'Relatórios financeiros') {
+        problemas.push(`${nome}: a manchete é "${m.h1}" e deveria ser "Relatórios financeiros"`);
+      }
+      if (!m.tituloDaAba.includes('Relatórios')) {
+        problemas.push(`${nome}: o título da aba não é o da tela ("${m.tituloDaAba}")`);
+      }
+
+      // As seções que a seção 6.5 pede, uma a uma.
+      for (const secao of [
+        'Por período',
+        'Por cliente',
+        'Por tipo de receita',
+        'Por status',
+        'Previsão de recebimento',
+        'Inadimplência',
+      ]) {
+        if (!m.corpoTexto.includes(secao)) {
+          problemas.push(`${nome}: falta a seção "${secao}"`);
+        }
+      }
+
+      // Os quatro totais, todos de realizado.
+      for (const total of ['Cobrado', 'Recebido', 'Em aberto', 'Vencido']) {
+        if (!m.corpoTexto.includes(total)) {
+          problemas.push(`${nome}: falta o total "${total}"`);
+        }
+      }
+
+      // A projeção é rotulada e a regra está escrita na tela, não só no código.
+      if (!/Projeção/.test(m.corpoTexto)) {
+        problemas.push(`${nome}: a coluna de projeção não está rotulada`);
+      }
+      if (!/Como a projeção é calculada/.test(m.corpoTexto)) {
+        problemas.push(`${nome}: a regra da projeção não está escrita na tela`);
+      }
+      if (!/Não é fatura/.test(m.corpoTexto)) {
+        problemas.push(`${nome}: a tela não diz que a projeção não é fatura`);
+      }
+      // E nenhum total que una realizado com projeção.
+      if (/Total (geral|previsto|esperado)/i.test(m.corpoTexto)) {
+        problemas.push(`${nome}: a tela tem um total que soma faturado com projeção`);
+      }
+
+      // Sem assinatura na massa, o vazio é honesto: diz que não há contrato
+      // gerando ciclo, e não que o valor é zero.
+      if (!/Nenhuma assinatura em estado que cobre|nenhuma assinatura em estado que cobre/.test(m.corpoTexto)) {
+        problemas.push(`${nome}: a previsão não explica por que não há projeção`);
+      }
+
+      // A inadimplência nomeia as quatro faixas de atraso.
+      for (const faixa of ['Até 30 dias', 'De 31 a 60 dias', 'De 61 a 90 dias', 'Mais de 90 dias']) {
+        if (!m.corpoTexto.includes(faixa)) {
+          problemas.push(`${nome}: falta a faixa de atraso "${faixa}"`);
+        }
+      }
+
+      // O pior caso de texto: a razão social de 140 caracteres cabe (truncada
+      // com `title`, que `MEDIR` já aceita) sem rolar a página.
+      // O valor extremo é de fatura PAGA, então aparece no recebido.
+      if (!m.corpoTexto.includes(VALOR_EXTREMO_FORMATADO)) {
+        problemas.push(`${nome}: o valor extremo ${VALOR_EXTREMO_FORMATADO} não aparece inteiro`);
+      }
+
+      // Toda tabela larga rola dentro do próprio contêiner. Sem isto, as
+      // tabelas de seis colunas empurrariam a página em 320 px — o que `medir`
+      // pegaria como rolagem horizontal, mas aqui a causa fica nomeada.
+      const tabelasSemRolagem = JSON.parse(
+        await aba.avaliar(`(() => {
+          const fora = [];
+          for (const t of document.querySelectorAll('main table')) {
+            const pai = t.parentElement;
+            const s = getComputedStyle(pai);
+            if (s.overflowX !== 'auto' && s.overflowX !== 'scroll') {
+              fora.push((t.querySelector('caption')?.textContent || 'sem legenda').slice(0, 40));
+            }
+          }
+          return JSON.stringify(fora);
+        })()`),
+      );
+      if (tabelasSemRolagem.length > 0) {
+        problemas.push(
+          `${nome}: tabela sem contêiner de rolagem própria: ${JSON.stringify(tabelasSemRolagem)}`,
+        );
+      }
+    }
+  }
+
+  // O recorte funciona pela URL, e a tela diz em que base está.
+  {
+    const cookies = cookiesDe(CONTAS[0]);
+    await aba.cookie(NOME_COOKIE.FLEX, cookies.sessao, '/admin');
+    await aba.cookie(cookies.csrf.nome, cookies.csrf.valor, '/');
+    await aba.tamanho(1440, 900, false);
+
+    const porVencimento = await medir(
+      '5-12-relatorios-base-vencimento-1440',
+      `${BASE}${ROTA_RELATORIOS}?base=VENCIMENTO&de=2026-01&ate=2026-01`,
+    );
+    if (!/Período por vencimento/i.test(porVencimento.corpoTexto)) {
+      problemas.push('recorte: a tela não diz que a base é vencimento');
+    }
+    // Janeiro de 2026 tem as duas faturas atrasadas da Alfa, e nenhuma da Beta
+    // (que vence em fevereiro). A conferência é sobre as **tabelas**, e não
+    // sobre o corpo inteiro: o seletor de cliente do filtro oferece toda
+    // empresa que tem fatura, de propósito, e o nome da Beta está lá de
+    // qualquer jeito — foi o que esta asserção confundiu na primeira escrita.
+    const recorte = JSON.parse(
+      await aba.avaliar(`(() => {
+        const linhas = (legenda) => {
+          const t = [...document.querySelectorAll('main table')].find((x) =>
+            (x.querySelector('caption')?.textContent || '').includes(legenda),
+          );
+          if (!t) return null;
+          return [...t.querySelectorAll('tbody tr th')].map((th) =>
+            th.textContent.replace(/\\s+/g, ' ').trim(),
+          );
+        };
+        return JSON.stringify({
+          periodos: linhas('Receita por mês'),
+          clientes: linhas('Receita por cliente'),
+        });
+      })()`),
+    );
+    if (JSON.stringify(recorte.periodos) !== JSON.stringify(['01/2026'])) {
+      problemas.push(
+        `recorte: a tabela de período deveria ter só 01/2026 e tem ${JSON.stringify(recorte.periodos)}`,
+      );
+    }
+    if ((recorte.clientes ?? []).length !== 1) {
+      problemas.push(
+        `recorte: a tabela de cliente deveria ter só a Alfa e tem ${JSON.stringify(recorte.clientes)}`,
+      );
+    }
+
+    const semResultado = await medir(
+      '5-12-relatorios-recorte-vazio-1440',
+      `${BASE}${ROTA_RELATORIOS}?de=2030-01&ate=2030-12`,
+    );
+    // O vazio de recorte, que não é o vazio de carteira: a massa tem faturas.
+    if (!/Nenhuma fatura neste recorte/i.test(semResultado.corpoTexto)) {
+      problemas.push('recorte vazio: a tela não distingue recorte vazio de carteira vazia');
+    }
+    if (/Ainda não há receita para relatar/i.test(semResultado.corpoTexto)) {
+      problemas.push('recorte vazio: a tela afirma que nunca houve receita, e há');
+    }
+  }
+
   for (const conta of CONTAS) {
     const cookies = cookiesDe(conta);
     await aba.cookie(NOME_COOKIE.FLEX, cookies.sessao, '/admin');
@@ -508,6 +696,16 @@ try {
       }
       if (!conta.emite && temAtalho) {
         problemas.push(`${nome}: a tela oferece emitir cobrança a quem não tem financeiro.editar`);
+      }
+
+      // O atalho dos relatórios segue a mesma regra: quem não tem
+      // `relatorio.ler` não vê o botão, em vez de chegar a uma tela de recusa.
+      const temRelatorios = m.links.some((l) => l.href === ROTA_RELATORIOS);
+      if (conta.relata && !temRelatorios) {
+        problemas.push(`${nome}: quem tem relatorio.ler não vê o atalho dos relatórios`);
+      }
+      if (!conta.relata && temRelatorios) {
+        problemas.push(`${nome}: a tela oferece relatórios a quem não tem relatorio.ler`);
       }
 
       // Os totais fecham com a soma das linhas exibidas (só no desktop, que é

@@ -14,6 +14,7 @@ import {
   opcoesDosFiltros,
 } from '@/lib/financeiro/interno/contas-a-receber';
 import { ROTA_CONCILIACAO } from '@/lib/financeiro/interno/conciliacao';
+import { ROTA_RELATORIOS } from '@/lib/financeiro/interno/relatorios';
 import { sairDoPainel } from '../acoes';
 
 export const metadata: Metadata = {
@@ -64,6 +65,7 @@ export default function FinanceiroPage({
   }
 
   const podeEditar = pode(ctx, 'financeiro.editar');
+  const podeVerRelatorios = pode(ctx, 'relatorio.ler');
   const filtro = filtroDeContas(searchParams ?? {});
   const pagina = contasAReceber(db, ctx, filtro);
   const opcoes = opcoesDosFiltros(db, ctx);
@@ -93,6 +95,18 @@ export default function FinanceiroPage({
             >
               Conciliação
             </Link>
+            {/* Os relatórios exigem `relatorio.ler` **além** de
+                `financeiro.ler` (ver `exigirLeituraDeRelatorio`), e o papel
+                financeiro tem as duas. Quem não tem a segunda não vê o atalho,
+                em vez de chegar a uma tela de "sem permissão". */}
+            {podeVerRelatorios ? (
+              <Link
+                href={ROTA_RELATORIOS}
+                className="inline-flex h-10 items-center rounded-md border border-line-strong bg-surface px-4 text-[0.875rem] font-medium text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
+              >
+                Relatórios
+              </Link>
+            ) : null}
             {podeEditar ? (
             <Link
               href={`${CAMINHO}/avulsa`}

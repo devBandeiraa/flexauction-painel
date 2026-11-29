@@ -93,6 +93,7 @@ import {
   SITUACOES_COBRANCA,
   SITUACOES_EM_ABERTO,
   VALOR_MAXIMO_ITEM_AVULSA_CENTAVOS,
+  atrasoDaFatura,
   eRecorrenciaCobranca,
   eSituacaoCobranca,
   type RecorrenciaCobranca,
@@ -472,13 +473,6 @@ type LinhaBruta = {
   recebido_centavos: number;
 };
 
-function diasEntre(de: string, ate: string): number {
-  const inicio = Date.parse(`${de}T00:00:00.000Z`);
-  const fim = Date.parse(`${ate}T00:00:00.000Z`);
-  if (!Number.isFinite(inicio) || !Number.isFinite(fim)) return 0;
-  return Math.max(0, Math.round((fim - inicio) / 86_400_000));
-}
-
 function totaisVazios(): TotaisContas {
   return {
     faturas: 0,
@@ -518,7 +512,9 @@ function montarLinha(
     { status: bruta.status, totalCentavos, recebidoCentavos, vencimentoEm: bruta.vencimento_em },
     hoje,
   );
-  const atrasada = bruta.vencimento_em < hoje && SITUACOES_EM_ABERTO.includes(situacao);
+  // O atraso vem de `atrasoDaFatura`, e não de uma comparação de datas aqui:
+  // a regra é uma só, e mora em `contas-tipos.ts` (achado da revisão da 5.12).
+  const atraso = atrasoDaFatura({ situacao, vencimentoEm: bruta.vencimento_em }, hoje);
 
   return {
     faturaId: bruta.id,
@@ -536,8 +532,8 @@ function montarLinha(
     totalCentavos,
     recebidoCentavos,
     saldoCentavos: Math.max(0, totalCentavos - recebidoCentavos),
-    atrasada,
-    diasDeAtraso: atrasada ? diasEntre(bruta.vencimento_em, hoje) : 0,
+    atrasada: atraso.atrasada,
+    diasDeAtraso: atraso.dias,
     divergente: Number(bruta.valor_pago_centavos) !== recebidoCentavos,
     receitaPorTipo: receitas.get(bruta.id) ?? [],
   };
