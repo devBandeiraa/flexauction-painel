@@ -16,7 +16,7 @@
  * teste: os ganchos precisam estar registrados na hora da resolução.
  */
 import { registerHooks } from 'node:module';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const RAIZ = new URL('../../', import.meta.url);
@@ -67,11 +67,22 @@ const FALSOS: Record<string, string> = {
   `,
 };
 
+/**
+ * `@/lib/x` para um arquivo de verdade.
+ *
+ * A extensão vem **antes** do caminho cru, e o candidato precisa ser arquivo, e
+ * não diretório. Os dois detalhes vieram de um defeito real: a tarefa 7.5 criou
+ * `lib/auditoria/` ao lado de `lib/auditoria.ts`, e a ordem antiga resolvia
+ * `@/lib/auditoria` para a **pasta** — `existsSync` diz sim para diretório, e o
+ * carregamento morria com `EISDIR` em um teste que não tinha relação nenhuma
+ * com auditoria. O Node resolve `./x.ts` antes de `./x/`, e aqui é o mesmo.
+ */
 function resolverAlias(especificador: string): string | null {
   const relativo = especificador.slice(2);
-  for (const tentativa of [relativo, `${relativo}.ts`, `${relativo}.tsx`, `${relativo}/index.ts`]) {
+  for (const tentativa of [`${relativo}.ts`, `${relativo}.tsx`, relativo, `${relativo}/index.ts`]) {
     const url = new URL(tentativa, RAIZ);
-    if (existsSync(fileURLToPath(url))) return url.href;
+    const caminho = fileURLToPath(url);
+    if (existsSync(caminho) && statSync(caminho).isFile()) return url.href;
   }
   return null;
 }
