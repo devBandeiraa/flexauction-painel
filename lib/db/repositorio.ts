@@ -100,6 +100,17 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   // contato financeiro: tudo dado pessoal ou de faturamento, e leitura sem
   // filtro mostraria a uma empresa para onde a nota da outra é emitida.
   dados_cobranca: 'organization_id',
+  // Infraestrutura (024, tarefa 6.1). As seis carregam o tenant, e nas filhas o
+  // banco o exige por chave estrangeira composta — o que não dispensa o filtro
+  // aqui: a FK garante a quem a linha pertence, não que a consulta tenha
+  // perguntado pela empresa certa. Endereço de ambiente, domínio e IP de uma
+  // empresa nunca aparecem na consulta de outra.
+  infrastructures: 'organization_id',
+  environments: 'organization_id',
+  resources: 'organization_id',
+  change_requests: 'organization_id',
+  manutencoes: 'organization_id',
+  incidentes: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {
