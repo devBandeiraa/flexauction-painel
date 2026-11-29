@@ -44,11 +44,17 @@
  * `WHERE` de cada consulta; todo id que chega da requisição é entrada hostil, e
  * o par fatura/assinatura é conferido no servidor.
  */
-import { registrarAlteracao, registrarEvento } from '../auditoria.ts';
+import {
+  ATOR_SISTEMA,
+  ORIGEM_SISTEMA,
+  registrarAlteracao,
+  registrarEvento,
+} from '../auditoria.ts';
 import { exigirEscopo, exigirPermissao } from '../auth/rbac.ts';
 import type { Ator, Origem } from '../auditoria.ts';
 import type { Banco } from '../db/driver.ts';
 import { repositorio } from '../db/repositorio.ts';
+import { dataDoDia } from '../dominio/formato.ts';
 import { novoId } from '../dominio/id.ts';
 import {
   eStatusAssinatura,
@@ -57,8 +63,9 @@ import {
   transicaoDeFaturaPermitida,
   type StatusFatura,
 } from '../dominio/financeiro.ts';
+import { log } from '../log.ts';
 import { instanteDoAto } from '../propostas/ciclo.ts';
-import type { Contexto } from '../tenant/contexto.ts';
+import { contextoDoSistema, type Contexto } from '../tenant/contexto.ts';
 import { condicoesCongeladasDaAssinatura, type LinhaAssinatura } from './assinaturas.ts';
 import type { CondicoesDerivadas } from './derivacao.ts';
 import {
@@ -498,6 +505,33 @@ export function mudarStatusDaFatura(
   contexto: { ator: Ator; origem: Origem; agora?: Date },
 ): ResultadoTransicaoDeFatura {
   guardarEscrita(ctx);
+  return aplicarTransicaoDeFatura(db, ctx, entrada, contexto);
+}
+
+/**
+ * O núcleo da transição, sem guarda de permissão.
+ *
+ * Existe porque duas portas levam à mesma mudança de estado: o operador do
+ * Painel, que passa por `mudarStatusDaFatura` e pela guarda dele, e a rodada
+ * de vencimento do sistema, que não tem usuário nem permissão para exigir.
+ * Função **privada**: nada fora deste módulo muda status de fatura sem passar
+ * por uma das duas portas, e cada porta responde pela sua autorização.
+ *
+ * O filtro por empresa continua aqui, em `organizacaoDe`: quem chama diz de
+ * qual empresa é a fatura, e o repositório recusa o que não casar.
+ */
+function aplicarTransicaoDeFatura(
+  db: Banco,
+  ctx: Contexto,
+  entrada: {
+    faturaId: string;
+    para: string;
+    motivo?: string;
+    assinaturaId?: string;
+    organizacao?: string | null;
+  },
+  contexto: { ator: Ator; origem: Origem; agora?: Date },
+): ResultadoTransicaoDeFatura {
   const relogio = contexto.agora ?? new Date();
 
   return db.transacao((): ResultadoTransicaoDeFatura => {
@@ -583,8 +617,10 @@ export function mudarStatusDaFatura(
  * data civil (AAAA-MM-DD) e entra por parâmetro, porque a comparação é de
  * calendário e o teste precisa de um dia fixo.
  *
- * Alcance: só a empresa do escopo de dados da requisição — a varredura de todas
- * as empresas é da fila de alerta (tarefa 5.8), que roda com contexto próprio.
+ * Alcance: só a empresa do escopo de dados da requisição. A varredura de todas
+ * as empresas é `marcarVencidasPeloSistema`, abaixo, que o relógio chama por
+ * `rodada-cobranca.ts` (tarefa 5.17) — esta aqui é a porta de quem **pediu**
+ * a varredura da própria empresa, com permissão conferida.
  */
 export function marcarFaturasVencidas(
   db: Banco,
@@ -614,6 +650,108 @@ export function marcarFaturasVencidas(
     if (resultado.ok) vencidas.push(fatura.id);
   }
   return { vencidas };
+}
+
+/**
+ * Quantas faturas a rodada de vencimento examina de uma vez. Rede, não
+ * paginação.
+ *
+ * Tem de ser **maior ou igual** ao teto da rodada de aviso
+ * (`LIMITE_FATURAS_POR_RODADA`, em `alertas.ts`): as duas filas são ordenadas
+ * por vencimento, e a do vencimento é subconjunto da de aviso. Teto menor aqui
+ * deixaria a cauda ser avisada "em atraso" com a fatura ainda `ABERTA` — a
+ * contradição que a tarefa 5.17 conserta, só depois da quingentésima fatura.
+ * `tests/financeiro/rodada-cobranca.test.ts` guarda essa relação.
+ */
+export const LIMITE_VENCIMENTO_POR_RODADA = 500;
+
+/** O que a rodada de vencimento fez. */
+export type ResumoDoVencimento = {
+  /** As faturas que passaram de `ABERTA` para `VENCIDA` nesta rodada. */
+  vencidas: string[];
+  /** Faturas examinadas que a transição recusou. Cada uma vira linha de log. */
+  recusadas: number;
+};
+
+type LinhaVencivel = { id: string; organization_id: string };
+
+/**
+ * A rodada de vencimento: passa para `VENCIDA` toda fatura `ABERTA` de
+ * **qualquer** empresa cujo vencimento já passou (tarefa 5.17; seção 7).
+ *
+ * `marcarFaturasVencidas` faz o mesmo dentro de uma requisição, e por isso
+ * alcança uma empresa só: ela depende do escopo de dados de quem pediu. Só que
+ * ninguém pede o vencimento de uma fatura — ele é consequência do calendário,
+ * como o aviso de cobrança de `alertas.ts`. Sem este caminho, a fatura avisada
+ * "em atraso" continuava `ABERTA` no banco e a Central a rotulava "Aberta":
+ * dois textos contradizendo-se sobre o mesmo dinheiro.
+ *
+ * Rotina de sistema, nos termos de `alertas.ts` e de `cadastro/situacao-cnpj.ts`:
+ * ator `SISTEMA` na trilha (atribuir a transição a uma pessoa diria que ela
+ * decidiu vencer a fatura), sem guarda de permissão e, por isso, **sem nenhum
+ * id vindo de requisição** — a seleção é do próprio SQL daqui, e o
+ * `organization_id` de cada transição sai da linha lida, não do chamador. A
+ * leitura é `db.query` direto porque varre todas as empresas, o que o recorte
+ * do repositório proíbe de propósito; a escrita continua passando por ele, com
+ * o filtro por empresa.
+ *
+ * Idempotente: a segunda rodada do mesmo dia não encontra mais nada `ABERTA`
+ * com vencimento passado. `hoje` é data civil, e a fatura só vence **depois**
+ * do dia do vencimento — no próprio dia ela ainda está em prazo.
+ */
+export function marcarVencidasPeloSistema(
+  db: Banco,
+  opcoes: { agora?: Date; limite?: number } = {},
+): ResumoDoVencimento {
+  const agora = opcoes.agora ?? new Date();
+  const hoje = dataDoDia(agora);
+  const ctx = contextoDoSistema();
+
+  const candidatas = db.query<LinhaVencivel>(
+    `SELECT id, organization_id
+       FROM invoices
+      WHERE status = 'ABERTA' AND vencimento_em < ?
+      ORDER BY vencimento_em ASC, id ASC
+      LIMIT ?`,
+    // `Math.max(1, …)` porque `LIMIT 0` calaria a rodada em silêncio e, no
+    // SQLite, `LIMIT -1` significa "sem limite nenhum" — o oposto da rede.
+    [hoje, Math.max(1, Math.trunc(opcoes.limite ?? LIMITE_VENCIMENTO_POR_RODADA))],
+  );
+
+  const resumo: ResumoDoVencimento = { vencidas: [], recusadas: 0 };
+  for (const linha of candidatas) {
+    // Uma fatura recusada não interrompe as outras: a rodada existe para que o
+    // banco diga a verdade sobre o maior número de faturas possível, e parar na
+    // primeira deixaria as demais mentindo até amanhã.
+    let resultado: ResultadoTransicaoDeFatura;
+    try {
+      resultado = aplicarTransicaoDeFatura(
+        db,
+        ctx,
+        { faturaId: linha.id, para: 'VENCIDA', organizacao: linha.organization_id },
+        { ator: ATOR_SISTEMA, origem: ORIGEM_SISTEMA, agora },
+      );
+    } catch (erro) {
+      resumo.recusadas += 1;
+      log.error('cobranca.vencimento.falhou', {
+        organizationId: linha.organization_id,
+        invoiceId: linha.id,
+        erro: erro instanceof Error ? erro.message : String(erro),
+      });
+      continue;
+    }
+    if (resultado.ok) {
+      resumo.vencidas.push(linha.id);
+    } else {
+      resumo.recusadas += 1;
+      log.warn('cobranca.vencimento.recusado', {
+        organizationId: linha.organization_id,
+        invoiceId: linha.id,
+        motivo: resultado.motivo,
+      });
+    }
+  }
+  return resumo;
 }
 
 /** Uma fatura com as linhas dela, como o histórico a entrega. */
