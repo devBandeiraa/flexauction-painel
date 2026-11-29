@@ -70,7 +70,11 @@ export type PrefixoId =
   | 'iit'
   | 'pay'
   | 'pmt'
-  | 'cbt';
+  | 'cbt'
+  // Documento da porta de emissão fiscal (seções 6.5 e 9, tarefa 5.13). Não há
+  // tabela: a nota vive no emissor, e o id passa a ser o dele quando houver
+  // fornecedor contratado.
+  | 'nf';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

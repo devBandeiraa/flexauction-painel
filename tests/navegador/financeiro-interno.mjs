@@ -39,6 +39,7 @@ const ROTA = '/admin/financeiro';
 const ROTA_AVULSA = '/admin/financeiro/avulsa';
 const ROTA_CONCILIACAO = '/admin/financeiro/conciliacao';
 const ROTA_RELATORIOS = '/admin/financeiro/relatorios';
+const ROTA_EXPORTAR = '/admin/financeiro/exportar';
 const db = abrirBanco('var/flex-dev.sqlite');
 const ts = new Date().toISOString();
 const hoje = ts.slice(0, 10);
@@ -384,6 +385,7 @@ const ROTAS_PERMITIDAS = [
   ROTA_AVULSA,
   ROTA_CONCILIACAO,
   ROTA_RELATORIOS,
+  ROTA_EXPORTAR,
 ];
 
 function escrever(seletor, valor) {
@@ -1134,6 +1136,173 @@ try {
     problemas.push('conciliação: a fatura quitada continua na fila');
   }
 
+  // -------------------------------------------------------------------------
+  // Exportação CSV e XLSX (tarefa 5.13)
+  // -------------------------------------------------------------------------
+  //
+  // Vem no fim porque o que ela confere é a saída do que já foi verificado: o
+  // controle nas duas telas, o recorte viajando no link, a recusa de quem não
+  // pode exportar, e o arquivo chegando de verdade pela rota — cabeçalho, tipo
+  // e primeiros bytes. Baixar o arquivo pelo navegador é o único jeito de
+  // saber que a rota, e não só o módulo, entrega planilha.
+  for (const conta of CONTAS) {
+    const cookies = cookiesDe(conta);
+    await aba.cookie(NOME_COOKIE.FLEX, cookies.sessao, '/admin');
+    await aba.cookie(cookies.csrf.nome, cookies.csrf.valor, '/');
+
+    for (const [rotulo, largura, altura, celular] of LARGURAS) {
+      await aba.tamanho(largura, altura, celular);
+
+      // --- a tela de contas a receber ---------------------------------------
+      const nomeContas = `5-13-exportar-contas-${conta.rotulo}-${rotulo}`;
+      const competencia = hoje.slice(0, 7);
+      const contas = await medir(nomeContas, `${BASE}${ROTA}?competencia=${competencia}`);
+
+      // Só o papel financeiro tem `relatorio.exportar`; os outros dois não, e
+      // para eles o cartão não existe — nem desabilitado.
+      const deveExportar = conta.relata;
+      const temCartao = /Exportar/.test(contas.corpoTexto);
+      if (deveExportar && !temCartao) {
+        problemas.push(`${nomeContas}: falta o cartão de exportação de quem pode exportar`);
+      }
+      if (!deveExportar && temCartao) {
+        problemas.push(`${nomeContas}: a tela oferece exportação a quem não tem a permissão`);
+      }
+
+      if (deveExportar) {
+        // O recorte da tela viaja no link, e a paginação não.
+        const links = contas.links.filter((l) => l.href === ROTA_EXPORTAR);
+        if (links.length !== 2) {
+          problemas.push(`${nomeContas}: esperava CSV e XLSX, achei ${links.length} link(s)`);
+        }
+        const consultas = JSON.parse(
+          await aba.avaliar(
+            `JSON.stringify([...document.querySelectorAll('main a[href*="/financeiro/exportar"]')].map((a) => a.getAttribute('href')))`,
+          ),
+        );
+        for (const href of consultas) {
+          if (!href.includes(`competencia=${competencia}`)) {
+            problemas.push(`${nomeContas}: o link de exportação perdeu o recorte (${href})`);
+          }
+          if (/[?&]pagina=/.test(href)) {
+            problemas.push(`${nomeContas}: o link de exportação carrega paginação (${href})`);
+          }
+        }
+        if (!/UTF-8|ponto e vírgula/.test(contas.corpoTexto)) {
+          problemas.push(`${nomeContas}: a tela não documenta a codificação do CSV`);
+        }
+        if (!/auditoria/i.test(contas.corpoTexto)) {
+          problemas.push(`${nomeContas}: a tela não diz que a exportação fica registrada`);
+        }
+      }
+
+      // --- a tela de relatórios ---------------------------------------------
+      if (!conta.relata) continue;
+      const nomeRel = `5-13-exportar-relatorios-${conta.rotulo}-${rotulo}`;
+      const rel = await medir(nomeRel, `${BASE}${ROTA_RELATORIOS}`);
+      for (const fonte of ['Faturas do relatório', 'Previsão de recebimento', 'Inadimplência']) {
+        if (!rel.corpoTexto.includes(fonte)) {
+          problemas.push(`${nomeRel}: falta a fonte de exportação "${fonte}"`);
+        }
+      }
+      if (rel.links.filter((l) => l.href === ROTA_EXPORTAR).length !== 6) {
+        problemas.push(`${nomeRel}: esperava três fontes em dois formatos na exportação`);
+      }
+    }
+  }
+
+  // --- o arquivo, baixado pela rota ----------------------------------------
+  //
+  // Duas respostas, por permissão: a conta do financeiro recebe a planilha; a
+  // de só leitura é devolvida à tela com aviso, mesmo com a URL na mão.
+  await aba.tamanho(1440, 900, false);
+  for (const conta of CONTAS) {
+    const cookies = cookiesDe(conta);
+    await aba.cookie(NOME_COOKIE.FLEX, cookies.sessao, '/admin');
+    await aba.cookie(cookies.csrf.nome, cookies.csrf.valor, '/');
+    await aba.ir(`${BASE}${ROTA}`, 1200);
+
+    const resposta = JSON.parse(
+      await aba.avaliar(`(async () => {
+        const r = await fetch('${ROTA_EXPORTAR}?fonte=contas&formato=csv', { redirect: 'follow' });
+        const bytes = new Uint8Array(await r.clone().arrayBuffer());
+        const texto = await r.text();
+        return JSON.stringify({
+          status: r.status,
+          tipo: r.headers.get('content-type'),
+          disposicao: r.headers.get('content-disposition'),
+          cache: r.headers.get('cache-control'),
+          caminho: new URL(r.url).pathname + new URL(r.url).search,
+          inicio: texto.slice(0, 400),
+          // text() come o BOM na decodificacao: a marca se confere nos bytes.
+          tresPrimeirosBytes: [bytes[0], bytes[1], bytes[2]],
+        });
+      })()`),
+    );
+
+    if (conta.relata) {
+      if (resposta.status !== 200) {
+        problemas.push(`exportação (${conta.rotulo}): a rota respondeu ${resposta.status}`);
+      }
+      if (!String(resposta.tipo).startsWith('text/csv')) {
+        problemas.push(`exportação (${conta.rotulo}): tipo "${resposta.tipo}"`);
+      }
+      if (!/attachment; filename="contas-a-receber-\d{4}-\d{2}-\d{2}\.csv"/.test(String(resposta.disposicao))) {
+        problemas.push(`exportação (${conta.rotulo}): disposição "${resposta.disposicao}"`);
+      }
+      if (!String(resposta.cache).includes('no-store')) {
+        problemas.push(`exportação (${conta.rotulo}): o arquivo é cacheável ("${resposta.cache}")`);
+      }
+      if (String(resposta.tresPrimeirosBytes) !== '239,187,191') {
+        problemas.push(
+          `exportação (${conta.rotulo}): o CSV veio sem BOM (${resposta.tresPrimeirosBytes})`,
+        );
+      }
+      if (!resposta.inicio.includes('Contas a receber')) {
+        problemas.push(`exportação (${conta.rotulo}): o arquivo não traz o título do recorte`);
+      }
+      if (!resposta.inicio.includes('Fatura;')) {
+        problemas.push(`exportação (${conta.rotulo}): o arquivo veio sem cabeçalho de grade`);
+      }
+      console.log(`exportação (${conta.rotulo}) | ${resposta.tipo} | ${resposta.disposicao}`);
+    } else {
+      // Sem `relatorio.exportar`: a rota devolve à tela com aviso, e nunca
+      // bytes de planilha.
+      if (String(resposta.tipo ?? '').startsWith('text/csv')) {
+        problemas.push(`exportação (${conta.rotulo}): recebeu planilha sem ter a permissão`);
+      }
+      if (!resposta.caminho.includes('aviso=')) {
+        problemas.push(`exportação (${conta.rotulo}): a recusa não voltou com aviso (${resposta.caminho})`);
+      }
+      console.log(`exportação (${conta.rotulo}) recusada | ${resposta.caminho}`);
+    }
+  }
+
+  // Link velho ou URL mexida à mão: volta com aviso, sem erro de servidor.
+  const invalida = JSON.parse(
+    await aba.avaliar(`(async () => {
+      const r = await fetch('${ROTA_EXPORTAR}?fonte=tudo&formato=pdf', { redirect: 'follow' });
+      return JSON.stringify({
+        status: r.status,
+        caminho: new URL(r.url).pathname + new URL(r.url).search,
+      });
+    })()`),
+  );
+  if (invalida.status >= 500 || !invalida.caminho.includes('aviso=exportacao_invalida')) {
+    problemas.push(`exportação inválida: ${JSON.stringify(invalida)}`);
+  }
+  const financeiro = CONTAS.find((c) => c.relata);
+  const cookiesFin = cookiesDe(financeiro);
+  await aba.cookie(NOME_COOKIE.FLEX, cookiesFin.sessao, '/admin');
+  await aba.cookie(cookiesFin.csrf.nome, cookiesFin.csrf.valor, '/');
+  const telaDoAviso = await medir(
+    '5-13-exportar-aviso-1440',
+    `${BASE}${ROTA}?aviso=exportacao_sem_permissao`,
+  );
+  if (!/não saiu/i.test(telaDoAviso.corpoTexto)) {
+    problemas.push('exportação: a tela não mostra o aviso de recusa');
+  }
+
   const erros = [
     ...aba.falhas,
     ...aba.console.filter((l) => l.tipo === 'error').map((l) => l.texto),
@@ -1152,4 +1321,6 @@ if (problemas.length > 0) {
   for (const p of problemas) console.error(` - ${p}`);
   process.exit(1);
 }
-console.log('\nSem problemas: contas a receber, cobrança avulsa e conciliação verificadas.');
+console.log(
+  '\nSem problemas: contas a receber, avulsa, conciliação, relatórios e exportação verificados.',
+);
