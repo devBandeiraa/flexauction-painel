@@ -100,6 +100,22 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   // contato financeiro: tudo dado pessoal ou de faturamento, e leitura sem
   // filtro mostraria a uma empresa para onde a nota da outra é emitida.
   dados_cobranca: 'organization_id',
+  // Suporte (104, tarefas 6.11, 6.13 e 6.14). As três primeiras são dado do
+  // cliente, e nas filhas o banco exige o tenant por chave estrangeira
+  // composta — o que não dispensa o filtro aqui.
+  tickets: 'organization_id',
+  ticket_mensagens: 'organization_id',
+  ticket_anexos: 'organization_id',
+  // As três seguintes têm `organization_id` **anulável** com o sentido de
+  // "vale para todas as empresas": nulo é a política padrão da Flex, o
+  // comunicado geral e o verbete público; preenchido é o override por contrato
+  // e o público-alvo de uma empresa. Leitura que use só o recorte por empresa
+  // perderia justamente o caso normal, então quem lê estas três monta
+  // `organization_id IS NULL OR organization_id = ?` à mão, com a permissão
+  // conferida — ver `lib/suporte/sla.ts` e `lib/suporte/conteudo.ts`.
+  sla_politicas: 'organization_id',
+  comunicados: 'organization_id',
+  base_conhecimento: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {

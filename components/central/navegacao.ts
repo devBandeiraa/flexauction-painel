@@ -2,6 +2,7 @@ import { pode } from '@/lib/auth/rbac';
 import { PAPEIS_QUE_GERENCIAM_O_PROPRIO_FATOR } from '@/lib/central/seguranca-tipos';
 import { podeVerPagamentos, ROTA_PAGAMENTOS_CENTRAL } from '@/lib/central/pagamentos';
 import { podeVerDadosDeCobranca, ROTA_COBRANCA_CENTRAL } from '@/lib/central/dados-cobranca';
+import { ROTA_SUPORTE_CENTRAL } from '@/lib/suporte/chamados';
 import type { Contexto } from '@/lib/tenant/contexto';
 import type { ItemCentral } from './MolduraCentral';
 
@@ -112,6 +113,19 @@ export function navegacaoDaCentral(
   // justamente o que ela faz por essa pessoa.
   if (podeVerDadosDeCobranca(ctx)) {
     itens.push({ rotulo: 'Dados de cobrança', href: ROTA_COBRANCA_CENTRAL });
+  }
+
+  // "Chamados" é o atendimento da empresa no suporte da Flex (seção 5.8, tarefa
+  // 6.11), com permissão própria: `suporte.ler`, a mesma chave que a leitura
+  // exige. Fora do bloco do cadastro de propósito — o técnico da empresa abre
+  // chamado e não edita cadastro, e o item seguiria o perfil errado se
+  // acompanhasse `cadastro.ler`.
+  //
+  // O item aparece mesmo sem chamado nenhum: a página é onde a empresa abre o
+  // primeiro, e esconder o item deixaria a pergunta "como falo com o suporte?"
+  // sem lugar para ser respondida.
+  if (pode(ctx, 'suporte.ler')) {
+    itens.push({ rotulo: 'Chamados', href: ROTA_SUPORTE_CENTRAL });
   }
 
   // "Segurança" é o segundo fator da **própria** conta (seção 8, tarefa 4.14).

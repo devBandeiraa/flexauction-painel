@@ -85,7 +85,16 @@ export type PrefixoId =
   // Dados de cobrança e contato financeiro da empresa (102_dados_cobranca.sql,
   // tarefa 5.9). A migração derivou o id das linhas que já existiam do id da
   // organização; este prefixo é para a empresa admitida depois dela.
-  | 'dco';
+  | 'dco'
+  // Suporte (104_suporte.sql, tarefas 6.11, 6.13 e 6.14): chamado, mensagem,
+  // anexo, política de SLA, comunicado e verbete da base de conhecimento. As
+  // políticas padrão da Flex têm id fixo, posto pela migração.
+  | 'tkt'
+  | 'tms'
+  | 'tax'
+  | 'sla'
+  | 'cmn'
+  | 'bcn';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

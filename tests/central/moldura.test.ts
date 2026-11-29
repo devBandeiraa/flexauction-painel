@@ -151,6 +151,12 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
           ...(COM_FINANCEIRO.includes(papel)
             ? ['/central/pagamentos', '/central/cobranca']
             : []),
+          // "Chamados" segue `suporte.ler`, que todo perfil de cliente tem
+          // (`001_base.sql`): acompanhar o atendimento da empresa não é
+          // privilégio de ninguém. Quem **abre** chamado é outro recorte
+          // (`ticket.abrir`), e ele não decide o item — a tela existe em
+          // leitura, e é ela que diz de quem é o ato. Tarefa 6.11.
+          '/central/suporte',
           // "Segurança" é o segundo fator da própria conta (tarefa 4.14). Não
           // segue permissão, e sim o papel: a seção 8 oferece o fator ao
           // administrador do cliente, e é a conta dele que ele administra —
@@ -181,6 +187,7 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
         '/central/contratos',
         '/central/pagamentos',
         '/central/cobranca',
+        '/central/suporte',
       ],
     );
   });
