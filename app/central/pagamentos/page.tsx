@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { MolduraCentral } from '@/components/central/MolduraCentral';
+import { CartoesDaConta } from '@/components/central/CartoesDaConta';
 import { ContratacaoDaConta } from '@/components/central/ContratacaoDaConta';
 import { FaturasDaConta } from '@/components/central/FaturasDaConta';
 import { navegacaoDaCentral } from '@/components/central/navegacao';
@@ -12,8 +13,14 @@ import {
   ROTA_PAGAMENTOS_CENTRAL,
 } from '@/lib/central/pagamentos';
 import { minhasFaturas } from '@/lib/central/faturas';
+import { meusCartoes } from '@/lib/financeiro/cartoes';
 import { banco } from '@/lib/db/driver';
 import { sairDaCentral } from '../acoes';
+import {
+  cadastrarCartaoDaEmpresa,
+  removerCartaoDaEmpresa,
+  tornarCartaoPrincipal,
+} from './acoes';
 
 export const metadata: Metadata = {
   title: 'Pagamentos e faturas',
@@ -64,6 +71,13 @@ export default function PagamentosPage() {
     <MolduraCentral {...moldura}>
       <div className="space-y-6">
         <ContratacaoDaConta dados={contratacao} />
+        <CartoesDaConta
+          dados={meusCartoes(db, ctx)}
+          tokenCsrf={moldura.tokenCsrf}
+          acaoCadastrar={cadastrarCartaoDaEmpresa}
+          acaoPrincipal={tornarCartaoPrincipal}
+          acaoRemover={removerCartaoDaEmpresa}
+        />
         <FaturasDaConta
           faturas={minhasFaturas(db, ctx)}
           temContratacao={contratacao.contratacoes.length > 0}

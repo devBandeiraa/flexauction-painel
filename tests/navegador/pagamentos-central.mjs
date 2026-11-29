@@ -50,7 +50,13 @@ const { criarAssinaturaDoContrato, mudarStatusDaAssinatura } = await import(
 const { emitirFaturaDoCiclo, mudarStatusDaFatura } = await import(
   '../../lib/financeiro/faturas.ts'
 );
+const { nomeCookieCsrf, vinculoDe } = await import('../../lib/seguranca/csrf-comum.ts');
+const { gerarTokenCsrf } = await import('../../lib/seguranca/csrf.ts');
+const { CAMPO_CARTAO } = await import('../../lib/financeiro/cartoes-tipos.ts');
 const { abrirNavegador, novaAba } = await import('./cdp.mjs');
+
+/** Nome do campo do token de checkout, lido do próprio vocabulário da tela. */
+const CAMPO_CARTAO_TOKEN = CAMPO_CARTAO.tokenDeCheckout;
 
 const BASE = process.env.APP_URL ?? process.env.VERIF_BASE ?? 'http://localhost:3001';
 const DESTINO = process.argv[2] ?? 'docs/relatorios/capturas/fase-5';
@@ -444,6 +450,28 @@ function cookieDe(conta) {
   return token;
 }
 
+/**
+ * Sessão **mais** o cofre de CSRF, para o passo que grava (tarefa 5.5).
+ *
+ * Em produção o cookie de CSRF é emitido no login; sessão criada direto no
+ * banco nasce sem ele, e o porteiro de mutação recusa com `cookie_ausente` —
+ * que foi exatamente o que aconteceu na primeira tentativa deste passo.
+ */
+function cookiesDeEscrita(conta) {
+  const { sessao, token } = criarSessao(
+    db,
+    { userId: conta.usuario, escopo: 'CLIENTE', organizationId: conta.org },
+    new Date(),
+  );
+  return {
+    sessao: token,
+    csrf: {
+      nome: nomeCookieCsrf('CENTRAL', sessao.id),
+      valor: gerarTokenCsrf(vinculoDe('CENTRAL', sessao.id)),
+    },
+  };
+}
+
 const nav = await abrirNavegador(9530);
 const aba = await novaAba(nav);
 
@@ -478,6 +506,55 @@ const MEDIR = `(() => {
 
 /** A mesma medição, no `main` da moldura do Painel, que não tem id próprio. */
 const MEDIR_PAINEL = MEDIR.replace("querySelector('main#conteudo')", "querySelector('main')");
+
+/**
+ * Varredura do formulário por campo de cartão (tarefa 5.5).
+ *
+ * É a verificação de tela da regra que não se negocia: a Central **não pede**
+ * número de cartão nem código de segurança. Em vez de confiar na leitura do
+ * código, esta medição olha o DOM que foi servido ao navegador e acusa qualquer
+ * campo cujo nome, id, rótulo, `autocomplete` ou tipo cheire a PAN ou CVV.
+ */
+const MEDIR_CARTAO = `(() => {
+  const texto = (el) => (el ? el.textContent.replace(/\\s+/g, ' ').trim() : '');
+  const principal = document.querySelector('main#conteudo');
+  const secao = [...principal.querySelectorAll('section')].find(
+    (s) => /^Meio de pagamento$/i.test(texto(s.querySelector('h2'))),
+  );
+  const proibido = /(cc-number|cc-csc|cc-exp|cardnumber|card_?number|numero_?cartao|numero_?do_?cartao|cvv|cvc|csc|codigo_?seguranca|security_?code)/i;
+  const campos = [...principal.querySelectorAll('input, select, textarea')].map((el) => {
+    const rotulo = el.labels && el.labels[0] ? texto(el.labels[0]) : '';
+    return {
+      nome: el.getAttribute('name') || '',
+      id: el.id || '',
+      tipo: el.getAttribute('type') || '',
+      autocomplete: el.getAttribute('autocomplete') || '',
+      rotulo,
+      suspeito: proibido.test(
+        [el.getAttribute('name'), el.id, el.getAttribute('autocomplete'), rotulo]
+          .filter(Boolean)
+          .join(' '),
+      ),
+    };
+  });
+  return JSON.stringify({
+    temSecao: Boolean(secao),
+    textoDaSecao: texto(secao),
+    campos,
+    suspeitos: campos.filter((c) => c.suspeito),
+    temCampoDeToken: campos.some((c) => c.nome === '${CAMPO_CARTAO_TOKEN}'),
+    botoes: secao
+      ? [...secao.querySelectorAll('button')].map((b) => texto(b))
+      : [],
+    // Só os cartões da **lista**: a confirmação de sucesso também nomeia o
+    // cartão por "···· 1234", e contar o texto inteiro dava um cartão a mais.
+    mascaras: secao
+      ? [...secao.querySelectorAll('li')]
+          .map((li) => (texto(li).match(/···· \\d{4}/) || [''])[0])
+          .filter(Boolean)
+      : [],
+  });
+})()`;
 
 /** Rotas que existem nesta fase. Link para fora delas é promessa quebrada. */
 const ROTAS_PERMITIDAS = [
@@ -611,9 +688,164 @@ try {
         }
       }
 
+      // ---------------------------------------------------------------------
+      // Meio de pagamento (tarefa 5.5)
+      // ---------------------------------------------------------------------
+      if (conta.verValores) {
+        const cartao = JSON.parse(await aba.avaliar(MEDIR_CARTAO));
+
+        if (!cartao.temSecao) {
+          problemas.push(`${nome}: a seção "Meio de pagamento" não aparece`);
+        }
+        // A regra que não se negocia, conferida no DOM servido: nenhum campo
+        // pede número de cartão, validade digitada ou código de segurança.
+        if (cartao.suspeitos.length > 0) {
+          problemas.push(
+            `${nome}: a tela tem campo de dado de cartão (${JSON.stringify(cartao.suspeitos)})`,
+          );
+        }
+
+        const gatewayLigadoNaTela = cartao.temCampoDeToken;
+        if (gatewayLigadoNaTela) {
+          if (!/não passa pela Flex Auction/i.test(cartao.textoDaSecao)) {
+            problemas.push(`${nome}: o formulário não diz que o cartão não passa pela Flex`);
+          }
+          if (!cartao.botoes.some((b) => /^Cadastrar cartão$/i.test(b))) {
+            problemas.push(`${nome}: o formulário de cartão não tem o botão de cadastrar`);
+          }
+        } else {
+          if (!/contratação do gateway de pagamento/i.test(cartao.textoDaSecao)) {
+            problemas.push(`${nome}: sem gateway, a seção não explica por que não dá para cadastrar`);
+          }
+          if (cartao.botoes.some((b) => /cadastrar/i.test(b))) {
+            problemas.push(`${nome}: botão de cadastrar cartão sem gateway contratado`);
+          }
+        }
+      }
+
       for (const link of tela.links) {
         if (link.protocolo.startsWith('http') && !ROTAS_PERMITIDAS.includes(link.href)) {
           problemas.push(`${nome}: link para rota inexistente "${link.href}" (${link.rotulo})`);
+        }
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Cadastrar o cartão de verdade, pelo formulário (tarefa 5.5)
+  // -------------------------------------------------------------------------
+  //
+  // Só roda com o gateway de desenvolvimento ligado (`PAGAMENTO_ATIVA=1` no
+  // ambiente do servidor): sem ele a tela não tem formulário, e é isso que o
+  // laço acima já confere. Com ele, o fluxo inteiro é percorrido como a pessoa
+  // faria, em 1440 e em 390 px.
+  {
+    const conta = CONTAS.find((c) => c.rotulo === 'financeiro');
+    const cookies = cookiesDeEscrita(conta);
+    await aba.cookie(NOME_COOKIE.CLIENTE, cookies.sessao, '/central');
+    await aba.cookie(cookies.csrf.nome, cookies.csrf.valor, '/');
+    await aba.tamanho(1440, 900, false);
+    await aba.ir(`${BASE}${ROTA}`, 1500);
+
+    const antes = JSON.parse(await aba.avaliar(MEDIR_CARTAO));
+    if (!antes.temCampoDeToken) {
+      console.log(
+        '5-5-cartao: gateway desligado no servidor — o cadastro pelo formulário não foi ' +
+          'percorrido. Para percorrê-lo, suba o dev com PAGAMENTO_ATIVA=1.',
+      );
+    } else {
+      for (const [rotulo, largura, altura, celular, checkout, apelido] of [
+        ['1440', 1440, 900, false, 'chk-verif-55-principal', 'Cartão corporativo'],
+        ['390', 390, 844, true, 'chk-verif-55-alternativo', 'Cartão da diretoria'],
+      ]) {
+        await aba.tamanho(largura, altura, celular);
+        await aba.ir(`${BASE}${ROTA}`, 1500);
+
+        const enviou = await aba.avaliar(`(() => {
+          const campo = document.querySelector('[name="${CAMPO_CARTAO_TOKEN}"]');
+          const apelidoEl = document.querySelector('[name="${CAMPO_CARTAO.apelido}"]');
+          if (!campo) return 'sem campo de token';
+          campo.value = ${JSON.stringify(checkout)};
+          campo.dispatchEvent(new Event('input', { bubbles: true }));
+          if (apelidoEl) {
+            apelidoEl.value = ${JSON.stringify(apelido)};
+            apelidoEl.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          const botao = [...document.querySelectorAll('button')].find(
+            (b) => /Cadastrar cartão/i.test(b.textContent),
+          );
+          if (!botao) return 'sem botão';
+          botao.click();
+          return 'enviado';
+        })()`);
+        if (enviou !== 'enviado') {
+          problemas.push(`5-5-cartao-${rotulo}: não deu para enviar o formulário (${enviou})`);
+          continue;
+        }
+
+        // A action é assíncrona e redesenha **no lugar**: esperar por tempo
+        // fixo ou recarregar a página mata a requisição em voo (foi o que a
+        // primeira versão deste passo fez, e ela "passava" sem cadastrar nada).
+        let depois = null;
+        for (let i = 0; i < 20; i += 1) {
+          await new Promise((r) => setTimeout(r, 500));
+          depois = JSON.parse(await aba.avaliar(MEDIR_CARTAO));
+          if (depois.mascaras.length > 0 || /cadastrado\.|[Nn]ão (aceita|respondeu)/.test(depois.textoDaSecao)) {
+            break;
+          }
+        }
+        const rolagem = await aba.avaliar('document.documentElement.scrollWidth');
+        const janela = await aba.avaliar('window.innerWidth');
+        const arquivo = await aba.capturar(`${DESTINO}/5-5-cartao-${rotulo}.png`, true);
+        console.log(
+          `5-5-cartao-${rotulo} | cartoes=${depois.mascaras.length} | ` +
+            `largura=${rolagem}/${janela} | ${arquivo}`,
+        );
+
+        if (rolagem > janela + 1) {
+          problemas.push(`5-5-cartao-${rotulo}: a página rola na horizontal`);
+        }
+        if (depois.mascaras.length === 0) {
+          problemas.push(`5-5-cartao-${rotulo}: o cartão cadastrado não aparece mascarado`);
+        }
+        if (!depois.textoDaSecao.includes(apelido)) {
+          problemas.push(`5-5-cartao-${rotulo}: o apelido do cartão não aparece`);
+        }
+        if (!/Cobra primeiro/.test(depois.textoDaSecao)) {
+          problemas.push(`5-5-cartao-${rotulo}: a tela não diz qual cartão cobra`);
+        }
+        if (depois.suspeitos.length > 0) {
+          problemas.push(`5-5-cartao-${rotulo}: campo de dado de cartão depois do cadastro`);
+        }
+      }
+
+      // Dois cartões cadastrados: um principal, um alternativo, e sem vaga.
+      const fim = JSON.parse(await aba.avaliar(MEDIR_CARTAO));
+      if (fim.mascaras.length !== 2) {
+        problemas.push(`5-5-cartao: esperava 2 cartões, a tela mostra ${fim.mascaras.length}`);
+      }
+      if (!/Alternativo/.test(fim.textoDaSecao)) {
+        problemas.push('5-5-cartao: o segundo cartão não aparece como alternativo');
+      }
+      if (fim.temCampoDeToken) {
+        problemas.push('5-5-cartao: o formulário continua aberto com as duas vagas ocupadas');
+      }
+      if (!/Remova um acima/i.test(fim.textoDaSecao)) {
+        problemas.push('5-5-cartao: com as vagas cheias, a tela não diz o que fazer');
+      }
+      // E o banco não guardou nada além do token e dos quatro dígitos.
+      const linhas = db.query(
+        'SELECT * FROM payment_method_tokens WHERE organization_id = ?',
+        [conta.org],
+      );
+      if (linhas.length !== 2) {
+        problemas.push(`5-5-cartao: o banco tem ${linhas.length} cartões, esperava 2`);
+      }
+      for (const linha of linhas) {
+        for (const [campo, valor] of Object.entries(linha)) {
+          if (typeof valor === 'string' && /\d(?:[ .-]?\d){12,}/.test(valor)) {
+            problemas.push(`5-5-cartao: a coluna "${campo}" guardou algo com forma de cartão`);
+          }
         }
       }
     }

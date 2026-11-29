@@ -168,7 +168,12 @@ export type ClienteParaGateway = {
 };
 
 export type ClienteNoGateway = {
-  /** Identificador do cliente no fornecedor. */
+  /**
+   * Identificador do cliente no fornecedor. Mesmo contrato do token: nada de
+   * treze dígitos seguidos, que é a forma do menor PAN e o que a plataforma
+   * recusa em todo campo de texto. Fornecedor com id numérico longo é
+   * responsabilidade do adaptador prefixar ou separar.
+   */
   clienteId: string;
   criadoEm: string;
 };
@@ -198,6 +203,13 @@ export type PedidoDeTokenizacao = {
  * últimos dígitos e a validade. Nada mais do cartão existe deste lado.
  */
 export type CartaoTokenizado = {
+  /**
+   * Token permanente de cobrança. **Contrato do adaptador**: ele não pode ter
+   * treze dígitos seguidos, porque essa é a forma do menor PAN existente e é o
+   * que a plataforma recusa em todo campo de texto, do banco à porta. Fornecedor
+   * cujo identificador seja puramente numérico e longo é responsabilidade do
+   * adaptador prefixar ou separar antes de devolver daqui.
+   */
   token: string;
   bandeira: string;
   /** Exatamente quatro dígitos. */

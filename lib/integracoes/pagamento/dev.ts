@@ -77,11 +77,47 @@ export type PortaPagamentoDev = PortaPagamento & {
 export type OpcoesPagamentoDev = {
   moeda?: Moeda;
   agora?: () => string;
+  /**
+   * Há fornecedor contratado e ligado? Falsa por padrão: nenhum gateway foi
+   * escolhido (seção 9), e `ativa` é o que a Central consulta antes de abrir o
+   * formulário de cartão — com ela falsa a tela diz que o cadastro ainda não
+   * está disponível, em vez de pedir um dado que não leva a lugar nenhum.
+   *
+   * Ligá-la **não** faz cobrança real acontecer: quem responde por isso é
+   * `realizaOperacaoReal`, falsa neste adaptador em qualquer configuração.
+   */
+  ativa?: boolean;
 };
 
-/** Sufixo opaco para os ids do gateway de faz-de-conta. */
+/**
+ * Sufixo opaco para os ids do gateway de faz-de-conta, em trechos de oito.
+ *
+ * O mesmo motivo do `trechosDeHash` abaixo, e o mesmo defeito: vinte caracteres
+ * hexadecimais caem em treze dígitos seguidos uma vez a cada trinta e tantos
+ * ids, e treze dígitos seguidos é a forma do menor PAN — o `CHECK` de
+ * `gateway_cliente_id` em `021_financeiro.sql` recusava a gravação, e o
+ * cadastro falhava em 3% das vezes, sem padrão nenhum. Achado pela suíte da
+ * tarefa 5.5, rodada dez vezes seguidas.
+ */
 function sufixo(): string {
-  return randomUUID().replaceAll('-', '').slice(0, 20);
+  const bruto = randomUUID().replaceAll('-', '').slice(0, 20);
+  return (bruto.match(/.{1,8}/g) ?? [bruto]).join('x');
+}
+
+/**
+ * Token determinístico por cartão, em trechos separados por `x`.
+ *
+ * O separador não é enfeite: um hash hexadecimal cai, por azar, em treze
+ * dígitos seguidos uma vez a cada poucos milhares de cartões, e treze dígitos
+ * seguidos é a forma do menor PAN que existe — tanto a porta
+ * (`pareceNumeroDeCartao`) quanto o `CHECK` do banco recusariam o token, e o
+ * cadastro falharia aleatoriamente. Trechos de oito limitam a sequência a oito
+ * dígitos, e é a mesma regra que todo adaptador de fornecedor tem de respeitar
+ * (ver `CartaoTokenizado.token`).
+ */
+function trechosDeHash(semente: string): string {
+  const hash = createHash('sha256').update(semente).digest('hex').slice(0, 24);
+  return (hash.match(/.{1,8}/g) ?? [hash]).join('x');
 }
 
 function digitosDeHash(semente: string): string {
@@ -95,6 +131,7 @@ export function criarPortaPagamentoDev(opcoes: OpcoesPagamentoDev = {}): PortaPa
 
   const moeda: Moeda = opcoes.moeda ?? 'BRL';
   const agora = opcoes.agora ?? (() => new Date().toISOString());
+  const ativa = opcoes.ativa ?? false;
 
   const clientesPorOrganizacao = new Map<string, ClienteNoGateway>();
   const cartoesPorToken = new Map<string, CartaoTokenizado>();
@@ -121,10 +158,12 @@ export function criarPortaPagamentoDev(opcoes: OpcoesPagamentoDev = {}): PortaPa
     adaptador: 'dev',
     realizaOperacaoReal: false,
     /**
-     * Desligada, sempre. Quem precisa cobrar de verdade consulta isto antes e
-     * segue o caminho manual — a plataforma não finge que o dinheiro entrou.
+     * Desligada por padrão. Quem precisa saber se **cobrança** sai daqui
+     * consulta `realizaOperacaoReal`, falsa em qualquer configuração — a
+     * plataforma não finge que o dinheiro entrou. O que `ativa` libera é o
+     * caminho de tokenização de cartão no ambiente local (tarefa 5.5).
      */
-    ativa: false,
+    ativa,
     moeda,
 
     async criarCliente(dados: ClienteParaGateway): Promise<ClienteNoGateway> {
@@ -146,10 +185,9 @@ export function criarPortaPagamentoDev(opcoes: OpcoesPagamentoDev = {}): PortaPa
 
     async tokenizarCartao(pedido: PedidoDeTokenizacao): Promise<CartaoTokenizado> {
       validarPedidoDeTokenizacao(pedido);
-      const token = `tok_dev_${createHash('sha256')
-        .update(`${pedido.organizacaoId}:${pedido.tokenDeCheckout}`)
-        .digest('hex')
-        .slice(0, 24)}`;
+      const token = `tok_dev_${trechosDeHash(
+        `${pedido.organizacaoId}:${pedido.tokenDeCheckout}`,
+      )}`;
       const existente = cartoesPorToken.get(token);
       if (existente) return existente;
       const cartao: CartaoTokenizado = {

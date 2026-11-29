@@ -32,7 +32,10 @@ export function moedaConfigurada(): Moeda {
 }
 
 const ADAPTADORES: Record<string, () => PortaPagamento> = {
-  dev: () => criarPortaPagamentoDev({ moeda: moedaConfigurada() }),
+  // `ativa` vem de `PAGAMENTO_ATIVA`, e é só ela que libera a tokenização de
+  // cartão no ambiente local (tarefa 5.5). Cobrança real continua barrada por
+  // `realizaOperacaoReal`, que este adaptador mantém falsa — ver `pagamentoAtivo()`.
+  dev: () => criarPortaPagamentoDev({ moeda: moedaConfigurada(), ativa: config.pagamentoAtiva }),
 };
 
 let porta: PortaPagamento | null = null;
