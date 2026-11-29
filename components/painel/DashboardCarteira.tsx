@@ -3,6 +3,7 @@ import { ArrowRight, TriangleAlert } from 'lucide-react';
 import { Aviso } from '@/components/ui/Aviso';
 import { formatarReais } from '@/lib/dominio/dinheiro';
 import { dataBR } from '@/lib/dominio/formato';
+import { mesBR, porcentagem } from './formato-executivo';
 import type { LinhaEstadoCarteira, VisaoCarteira } from '@/lib/metricas/carteira';
 
 /**
@@ -46,37 +47,6 @@ const TH_NUM = 'px-3 py-2 text-right font-medium text-muted';
 const TD = 'px-3 py-2.5 text-ink-soft';
 const TD_NUM = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-ink-soft';
 const TD_NUM_FORTE = 'whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-navy';
-
-/** Porcentagem com uma decimal. `null` vira travessão: base zero não é 0 %. */
-function porcentagem(fracao: number | null): string {
-  if (fracao === null) return '—';
-  return `${(fracao * 100).toLocaleString('pt-BR', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  })}%`;
-}
-
-/** AAAA-MM vira "nov. 2026", que é como a equipe fala de competência. */
-function mesBR(competencia: string): string {
-  const [ano, mes] = competencia.split('-');
-  const nomes = [
-    'jan.',
-    'fev.',
-    'mar.',
-    'abr.',
-    'mai.',
-    'jun.',
-    'jul.',
-    'ago.',
-    'set.',
-    'out.',
-    'nov.',
-    'dez.',
-  ];
-  const indice = Number(mes) - 1;
-  if (!ano || Number.isNaN(indice) || indice < 0 || indice > 11) return competencia;
-  return `${nomes[indice]} ${ano}`;
-}
 
 function sinal(valor: number): string {
   if (valor > 0) return `+${valor}`;
