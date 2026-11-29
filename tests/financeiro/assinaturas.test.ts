@@ -169,6 +169,12 @@ describe('criação derivada do contrato', () => {
     assert.equal(detalhe.statusInicial, 'PENDENTE');
     // Nenhum campo chamado "codigo" na trilha: o redator de segredos o apagaria.
     assert.equal(detalhe.codigo, undefined);
+
+    // Valor anterior e valor novo, não só detalhe: é dinheiro nascendo
+    // (achado da revisão do portão da fase 5).
+    assert.equal(criacao.campo, 'valor_mensal_centavos');
+    assert.equal(criacao.valor_anterior, '0', 'não existia antes: zero, não nulo');
+    assert.equal(criacao.valor_novo, '250000');
   });
 
   test('trilha quebrada desfaz a assinatura: nada de linha sem rastro', async () => {

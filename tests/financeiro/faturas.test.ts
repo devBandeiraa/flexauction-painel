@@ -633,6 +633,12 @@ describe('auditoria', () => {
     assert.equal(detalhe.contratoId, contratoId);
     assert.equal(detalhe.primeiroCiclo, true);
 
+    // A emissão também entra com valor anterior e valor novo: é dinheiro
+    // nascendo (achado da revisão do portão da fase 5).
+    assert.equal(emissao?.campo, 'valor_total_centavos');
+    assert.equal(emissao?.valor_anterior, '0', 'a fatura não existia: zero, não nulo');
+    assert.equal(emissao?.valor_novo, '250000');
+
     // E o avanço do ciclo entra com valor anterior e valor novo.
     const naAssinatura = eventosDaEntidade(c.db, 'subscriptions', assinaturaId).find(
       (evento) => evento.campo === 'proxima_competencia',

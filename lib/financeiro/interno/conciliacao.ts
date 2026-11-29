@@ -77,6 +77,7 @@ import { novoId } from '../../dominio/id.ts';
 import {
   GatewayIndisponivelError,
   STATUS_COBRANCA_PARA_PAGAMENTO,
+  pareceNumeroDeCartao,
   portaPagamento,
   type PortaPagamento,
 } from '../../integracoes/pagamento/index.ts';
@@ -876,6 +877,13 @@ function validarLancamento(
       'dinheiro.';
   } else if (justificativa.length > LIMITE_JUSTIFICATIVA_LANCAMENTO) {
     campos.justificativa = `Use no máximo ${LIMITE_JUSTIFICATIVA_LANCAMENTO} caracteres.`;
+  } else if (pareceNumeroDeCartao(justificativa)) {
+    // Texto livre do operador que vai cru para a trilha append-only: número de
+    // cartão não entra, nem por engano (achado da revisão do portão da fase 5;
+    // a última trava é o gatilho da migração 103).
+    campos.justificativa =
+      'A justificativa tem uma sequência longa de dígitos, parecida com um número de cartão. ' +
+      'Dado de cartão não se guarda aqui: cite o comprovante por outro identificador.';
   }
 
   if (Object.keys(campos).length > 0) return { ok: false, campos };

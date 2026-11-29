@@ -14,13 +14,14 @@
  * Contratar o fornecedor é escrever um adaptador novo e trocar o valor de
  * `*_ADAPTADOR`. Nada mais do código muda.
  */
-import { emProducao } from '../config/ambiente.ts';
+import { foraDeDesenvolvimentoLocal } from '../config/ambiente.ts';
 
-/** O adaptador de desenvolvimento foi acionado em produção. */
+/** O adaptador de desenvolvimento foi acionado fora do desenvolvimento local. */
 export class AdaptadorDeDesenvolvimentoEmProducaoError extends Error {
   constructor(integracao: string, variavel: string) {
     super(
-      `A integração "${integracao}" está no adaptador de desenvolvimento e o ambiente é produção. ` +
+      `A integração "${integracao}" está no adaptador de desenvolvimento e o ambiente não é ` +
+        `desenvolvimento local (NODE_ENV=production, ou APP_URL fora de localhost). ` +
         `Nenhuma operação real acontece por aqui. Contrate o fornecedor, escreva o adaptador e ` +
         `defina ${variavel} com o nome dele.`,
     );
@@ -43,9 +44,21 @@ export class AdaptadorDesconhecidoError extends Error {
 /**
  * Trava do adaptador de desenvolvimento. Chamada na criação, não no uso: o erro
  * aparece ao iniciar o processo, que é quando dá tempo de corrigir.
+ *
+ * A trava **não** depende só de `NODE_ENV`, pelo mesmo motivo que
+ * `segredoObrigatorio` deixou de depender: `ambiente()` devolve `development`
+ * para variável ausente ou desconhecida, e o processo que mais importa aqui —
+ * a rodada de cobrança num agendador, `node` puro — costuma rodar sem
+ * `NODE_ENV`. Nesse caso o e-mail `dev` subiria calado, `cobranca_alertas`
+ * registraria o aviso e o `UNIQUE (invoice_id, tipo, marco)` impediria o aviso
+ * verdadeiro de sair depois: o banco afirmando avisado, o cliente sem receber
+ * nada (achado da revisão do portão da fase 5). Vale o mesmo critério do
+ * segredo: fora de produção **e** servindo em localhost.
  */
 export function recusarEmProducao(integracao: string, variavel: string): void {
-  if (emProducao()) throw new AdaptadorDeDesenvolvimentoEmProducaoError(integracao, variavel);
+  if (foraDeDesenvolvimentoLocal()) {
+    throw new AdaptadorDeDesenvolvimentoEmProducaoError(integracao, variavel);
+  }
 }
 
 /** Toda porta de integração se identifica, para log e para diagnóstico. */

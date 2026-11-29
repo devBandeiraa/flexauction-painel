@@ -32,6 +32,7 @@ import {
   type PedidoDeCobranca,
   type PortaPagamentoDev,
 } from '../../lib/integracoes/pagamento/index.ts';
+import { criarPortaWebhookDev } from '../../lib/integracoes/pagamento/webhook-dev.ts';
 import { AdaptadorDeDesenvolvimentoEmProducaoError } from '../../lib/integracoes/porta.ts';
 import { STATUS_PAGAMENTO } from '../../lib/dominio/financeiro.ts';
 
@@ -403,8 +404,25 @@ describe('porta de pagamento — escolha do adaptador e produção', () => {
     try {
       definirEnv('NODE_ENV', 'production');
       assert.throws(() => criarPortaPagamentoDev(), AdaptadorDeDesenvolvimentoEmProducaoError);
+      // O adaptador de webhook é a outra metade da porta e tem a mesma trava
+      // (apontado na revisão do portão da fase 5, que notou a falta do teste).
+      assert.throws(() => criarPortaWebhookDev(), AdaptadorDeDesenvolvimentoEmProducaoError);
     } finally {
       definirEnv('NODE_ENV', antes);
+    }
+  });
+
+  test('os dois adaptadores dev recusam endereço público, mesmo sem NODE_ENV', () => {
+    const antesNode = process.env.NODE_ENV;
+    const antesUrl = process.env.APP_URL;
+    try {
+      definirEnv('NODE_ENV', undefined);
+      definirEnv('APP_URL', 'https://gestao.flexauction.com.br');
+      assert.throws(() => criarPortaPagamentoDev(), AdaptadorDeDesenvolvimentoEmProducaoError);
+      assert.throws(() => criarPortaWebhookDev(), AdaptadorDeDesenvolvimentoEmProducaoError);
+    } finally {
+      definirEnv('APP_URL', antesUrl);
+      definirEnv('NODE_ENV', antesNode);
     }
   });
 

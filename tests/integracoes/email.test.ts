@@ -175,6 +175,35 @@ describe('adaptador de desenvolvimento', () => {
       definirEnv('NODE_ENV', 'test');
     }
   });
+
+  test('sem NODE_ENV, servir fora de localhost já é produção para a trava', () => {
+    // O buraco que a revisão do portão da fase 5 achou: `ambiente()` devolve
+    // `development` para variável ausente, e o agendador da rodada de cobrança
+    // roda `node` puro, sem ela. Quem decide é o mesmo critério do segredo.
+    definirEnv('NODE_ENV', undefined);
+    definirEnv('APP_URL', 'https://gestao.flexauction.com.br');
+    try {
+      assert.throws(() => criarPortaEmailDev(), AdaptadorDeDesenvolvimentoEmProducaoError);
+      assert.throws(
+        () => recusarEmProducao('qualquer integração', 'QUALQUER_ADAPTADOR'),
+        AdaptadorDeDesenvolvimentoEmProducaoError,
+      );
+    } finally {
+      definirEnv('APP_URL', undefined);
+      definirEnv('NODE_ENV', 'test');
+    }
+  });
+
+  test('sem NODE_ENV, mas em localhost, o adaptador ainda inicia', () => {
+    definirEnv('NODE_ENV', undefined);
+    definirEnv('APP_URL', 'http://localhost:3001');
+    try {
+      assert.doesNotThrow(() => criarPortaEmailDev());
+    } finally {
+      definirEnv('APP_URL', undefined);
+      definirEnv('NODE_ENV', 'test');
+    }
+  });
 });
 
 describe('escolha do adaptador', () => {

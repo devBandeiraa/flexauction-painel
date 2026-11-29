@@ -226,16 +226,39 @@ function cartaoVencido(cartao: LinhaDoCartao, agora: Date): boolean {
 }
 
 /**
- * A chave de idempotência da cobrança: fatura mais saldo.
+ * A chave de idempotência da cobrança: fatura, saldo e rodada de tentativa.
  *
- * Determinística de propósito. Dois cliques, dois envios do formulário ou um
- * reenvio do navegador produzem a **mesma** chave, e o gateway devolve a
- * cobrança já criada (`repetida: true`) em vez de cobrar de novo. O saldo entra
- * na chave para que uma segunda cobrança legítima — depois de um pagamento
- * parcial — não seja confundida com repetição da primeira.
+ * Determinística dentro da rodada. Dois cliques, dois envios do formulário ou
+ * um reenvio do navegador acontecem com o mesmo número de falhas já gravadas,
+ * produzem a **mesma** chave, e o gateway devolve a cobrança já criada
+ * (`repetida: true`) em vez de cobrar de novo. O saldo entra na chave para que
+ * uma cobrança legítima depois de um pagamento parcial não seja confundida com
+ * repetição da primeira.
+ *
+ * A rodada entra porque recusa não muda nem a fatura nem o saldo: sem ela, a
+ * segunda tentativa de quem trocou de cartão ou liberou limite reenviaria a
+ * chave da recusa e receberia para sempre a resposta guardada, sem nenhuma
+ * cobrança nova chegar ao fornecedor (achado da revisão do portão da fase 5).
+ * Cada falha encerrada abre uma rodada; tentativa em aberto não abre, porque
+ * a fatura fica `EM_PROCESSAMENTO` e nem chega aqui.
  */
-export function chaveDaCobranca(faturaId: string, saldoCentavos: number): string {
-  return `fatura:${faturaId}:saldo:${saldoCentavos}`;
+export function chaveDaCobranca(
+  faturaId: string,
+  saldoCentavos: number,
+  rodada: number,
+): string {
+  return `fatura:${faturaId}:saldo:${saldoCentavos}:rodada:${rodada}`;
+}
+
+/** Quantas tentativas desta fatura já terminaram em falha, na mesma empresa. */
+function falhasDaFatura(db: Banco, faturaId: string, organizacao: string): number {
+  const linha = db.one<{ total: number }>(
+    `SELECT COUNT(*) AS total
+       FROM cobranca_tentativas
+      WHERE invoice_id = ? AND organization_id = ? AND resultado = 'FALHA'`,
+    [faturaId, organizacao],
+  );
+  return linha?.total ?? 0;
 }
 
 /** A tentativa, a trilha e — quando houver — o pagamento, numa transação só. */
@@ -540,7 +563,11 @@ export async function pagarFaturaDaCentral(
       descricao: `Flex Auction · fatura ${fatura.numero}`,
       token: cartao.token,
       clienteId: cartao.gateway_cliente_id,
-      chaveIdempotencia: chaveDaCobranca(fatura.id, saldo),
+      chaveIdempotencia: chaveDaCobranca(
+        fatura.id,
+        saldo,
+        falhasDaFatura(db, fatura.id, organizacao) + 1,
+      ),
     });
   } catch (erro) {
     // Falha de fornecedor **não** vira tentativa no banco: nenhuma cobrança

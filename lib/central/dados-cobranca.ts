@@ -48,6 +48,7 @@ import {
   UFS,
 } from '../dominio/documentos-br.ts';
 import { eEnderecoPlausivel } from '../integracoes/email/porta.ts';
+import { pareceNumeroDeCartao } from '../integracoes/pagamento/index.ts';
 import { orgIdObrigatorio, type Contexto } from '../tenant/contexto.ts';
 import type { TipoContatoCentral } from './contatos-tipos.ts';
 import {
@@ -234,6 +235,16 @@ export function validarDadosDeCobranca(entrada: EntradaCobranca): {
 
   const observacao = limparTexto(entrada.observacao);
   cobrarLimite(erros, 'observacao', observacao, LIMITE_COBRANCA.observacao);
+  // O campo mais largo que o cliente digita no financeiro, e o mais parecido
+  // com "um campinho para anotar o cartão" — contra o que o cabeçalho da
+  // migração 102 adverte sem ter a trava (achado da revisão do portão da fase
+  // 5). O valor vai cru para a trilha append-only; PAN aqui ficaria guardado
+  // para sempre. A última trava é o gatilho da migração 103.
+  if (!erros.observacao && pareceNumeroDeCartao(observacao)) {
+    erros.observacao =
+      'A observação tem uma sequência longa de dígitos, parecida com um número de cartão. ' +
+      'Dado de cartão não se guarda aqui: o meio de pagamento fica em Pagamentos.';
+  }
 
   // Endereço pela metade: logradouro sem cidade, ou cidade sem UF, não vira
   // endereço de nota. Pede-se o conjunto mínimo só de quem começou a informá-lo.

@@ -472,9 +472,51 @@ describe('ninguém é cobrado duas vezes', () => {
 
     assert.equal(
       porta.pedidos[0]?.chaveIdempotencia,
-      chaveDaCobranca(faturaId, totalCentavos),
-      'a chave é determinística: fatura mais saldo',
+      chaveDaCobranca(faturaId, totalCentavos, 1),
+      'a chave é determinística dentro da rodada: fatura, saldo e rodada',
     );
+  });
+
+  test('depois de uma recusa, a tentativa seguinte é cobrança nova no gateway', async () => {
+    // O contrário do teste acima, e o buraco que a revisão do portão da fase 5
+    // achou: a chave não pode ser tão determinística a ponto de congelar a
+    // recusa. Quem troca de cartão ou libera limite precisa de uma cobrança
+    // nova, e não da resposta guardada da primeira.
+    const { c, faturaId, totalCentavos } = await comFaturaAberta();
+    const ctx = ctxFinanceiro(c.db);
+    await comCartao(c, ctx);
+    const porta = portaFalsa('RECUSADA');
+
+    const primeira = await pagarFaturaDaCentral(c.db, ctx, { faturaId }, ESCRITA, porta);
+    assert.equal(primeira.ok, false);
+    if (primeira.ok) throw new Error('inalcançável');
+    assert.equal(primeira.motivo, 'recusada');
+
+    const segunda = await pagarFaturaDaCentral(c.db, ctx, { faturaId }, ESCRITA, porta);
+    assert.equal(segunda.ok, false);
+    if (segunda.ok) throw new Error('inalcançável');
+    assert.equal(segunda.motivo, 'recusada', 'a porta falsa recusa sempre');
+
+    assert.equal(porta.chamadas, 2, 'as duas tentativas chegam ao fornecedor');
+    assert.equal(
+      porta.pedidos[0]?.chaveIdempotencia,
+      chaveDaCobranca(faturaId, totalCentavos, 1),
+    );
+    assert.equal(
+      porta.pedidos[1]?.chaveIdempotencia,
+      chaveDaCobranca(faturaId, totalCentavos, 2),
+      'a falha gravada abre a rodada seguinte',
+    );
+    const cobrancas = porta.pedidos.map((p) => p.chaveIdempotencia);
+    assert.equal(new Set(cobrancas).size, 2, 'duas chaves distintas, duas cobranças');
+
+    const tentativas = tentativasNoBanco(c.db, faturaId);
+    assert.equal(tentativas.length, 2);
+    assert.ok(
+      tentativas.every((t) => t.resultado === 'FALHA'),
+      'as duas tentativas são falha de verdade, não eco da primeira',
+    );
+    assert.equal(pagamentosNoBanco(c.db, faturaId).length, 0);
   });
 
   test('cobrança já registrada em payments não vira segundo pagamento', async () => {

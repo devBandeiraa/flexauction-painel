@@ -377,6 +377,39 @@ describe('021_financeiro — nada de número de cartão nem de CVV', () => {
     comCartao(db, { id: 'pmt_ok', token: 'tok_ok', apelido: 'Cartão do financeiro' });
   });
 
+  test('o texto livre do financeiro também recusa PAN (migração 103)', () => {
+    // Achado da revisão do portão da fase 5: `payments.justificativa` e
+    // `invoice_itens.descricao` são texto que gente digita e que vai cru para a
+    // trilha append-only. A 021 travava só os campos do cartão; a 103 põe o
+    // mesmo critério — 13 dígitos contíguos, tirados espaço, hífen e ponto —
+    // nos campos de texto livre, por gatilho.
+    const db = bancoBase();
+    faturaAberta(db);
+
+    assert.throws(
+      () =>
+        comPagamento(db, {
+          id: 'pay_pan',
+          origem: 'MANUAL',
+          gateway_pagamento_id: null,
+          registrado_por_user_id: 'usr_flex',
+          justificativa: 'Deposito do cartao 4111 1111 1111 1111 conferido no extrato.',
+        }),
+      /numero de cartao/,
+    );
+
+    const db2 = bancoBase();
+    comAssinatura(db2);
+    comFatura(db2);
+    assert.throws(
+      () => comItem(db2, 'inv_a', { id: 'iit_pan', descricao: 'Avulsa ref. 4111111111111' }),
+      /numero de cartao/,
+    );
+
+    // Texto de gente, com número curto, continua passando.
+    comItem(db2, 'inv_a', { id: 'iit_ok', descricao: 'Avulsa ref. pedido 4821' });
+  });
+
   test('cartão fora de uso não cobra: principal exige status ATIVO', () => {
     const db = bancoBase();
     assert.throws(

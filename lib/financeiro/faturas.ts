@@ -211,6 +211,14 @@ export function emitirFaturaDoCiclo(
         acao: ACAO_FATURA.emitida,
         entidade: 'invoices',
         entidadeId: faturaId,
+        // O nascimento do dinheiro recorrente vai à trilha com valor anterior e
+        // valor novo, como manda o limite de auditoria do projeto: a fatura não
+        // existia, então o anterior é zero, não `null` (mesma regra da cobrança
+        // avulsa, do webhook e do lançamento manual; achado da revisão do
+        // portão da fase 5).
+        campo: 'valor_total_centavos',
+        valorAnterior: 0,
+        valorNovo: totalCentavos,
         detalhe: {
           assinaturaId: assinatura.id,
           contratoId: assinatura.contrato_id,

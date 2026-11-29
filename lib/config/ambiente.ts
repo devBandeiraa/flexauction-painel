@@ -70,13 +70,25 @@ function listaDeInteiros(nome: string): number[] {
  * Endereço local? Decide se o atalho do segredo de desenvolvimento pode valer.
  * Qualquer outro host significa que a aplicação está servindo gente de fora.
  */
-function servindoLocalmente(): boolean {
+export function servindoLocalmente(): boolean {
   try {
     const host = new URL(texto('APP_URL', 'http://localhost:3001')).hostname;
     return host === 'localhost' || host === '127.0.0.1' || host === '::1';
   } catch {
     return false;
   }
+}
+
+/**
+ * Fora do desenvolvimento local?
+ *
+ * Mesmo critério de `segredoObrigatorio`, e pela mesma razão: `NODE_ENV`
+ * sozinho não distingue produção de desenvolvimento, porque ausente ou
+ * desconhecido vira `development`. É produção, para efeito de trava, tudo que
+ * seja `NODE_ENV=production` **ou** sirva num endereço que não é localhost.
+ */
+export function foraDeDesenvolvimentoLocal(): boolean {
+  return emProducao() || !servindoLocalmente();
 }
 
 /**
@@ -94,7 +106,7 @@ function servindoLocalmente(): boolean {
 export function segredoObrigatorio(nome: string): string {
   const valor = process.env[nome];
   if (valor !== undefined && valor !== '') return valor;
-  if (emProducao() || !servindoLocalmente()) {
+  if (foraDeDesenvolvimentoLocal()) {
     throw new Error(
       `Variável de ambiente ${nome} é obrigatória fora de desenvolvimento local. ` +
         'Defina-a antes de iniciar (ver .env.example).',

@@ -787,6 +787,29 @@ describe('conciliação: lançamento manual', () => {
     assert.match(r.campos?.justificativa ?? '', /10 caracteres/);
   });
 
+  it('justificativa com cara de número de cartão é recusada antes do banco', () => {
+    // Texto livre do operador que vai cru para a trilha append-only (achado da
+    // revisão do portão da fase 5). A última trava é o gatilho da migração 103.
+    const r = lancarPagamentoManual(
+      c.db,
+      c.ctxFlex,
+      {
+        ...ENTRADA_BASE,
+        fatura: 'inv_alvo',
+        justificativa: 'Cliente pagou no cartão 4111 1111 1111 1111, conferido no extrato.',
+      },
+      ESCRITA,
+    );
+    assert.equal(r.ok, false);
+    if (r.ok) return;
+    assert.match(r.campos?.justificativa ?? '', /cart/i);
+    assert.equal(
+      c.db.query("SELECT id FROM payments WHERE origem = 'MANUAL'").length,
+      0,
+      'nada foi gravado',
+    );
+  });
+
   it('lançamento acima do saldo é recusado, e a recusa diz o saldo', () => {
     const r = lancarPagamentoManual(
       c.db,

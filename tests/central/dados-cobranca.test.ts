@@ -211,6 +211,29 @@ describe('validação dos dados de cobrança', () => {
     assert.ok(longo.erros.razaoSocial);
     assert.ok(longo.erros.observacao);
   });
+
+  test('a observação da nota recusa o que parece número de cartão', () => {
+    // Achado da revisão do portão da fase 5: é o campo de texto mais largo que
+    // o cliente digita no financeiro, e o valor vai cru para a trilha
+    // append-only. A última trava é o gatilho da migração 103.
+    for (const texto of [
+      'Pagar no cartão 4111111111111111, por favor.',
+      'Cartao 4111 1111 1111 1111',
+      'Use o 4111-1111-1111-1111',
+    ]) {
+      assert.ok(
+        validarDadosDeCobranca(entrada({ observacao: texto })).erros.observacao,
+        texto,
+      );
+    }
+
+    // Número curto de verdade — centro de custo, pedido — continua passando.
+    assert.equal(
+      validarDadosDeCobranca(entrada({ observacao: 'Centro de custo 4821, pedido 99.' })).erros
+        .observacao,
+      undefined,
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -386,6 +386,13 @@ export function criarAssinaturaDoContrato(
         acao: ACAO_ASSINATURA.criada,
         entidade: 'subscriptions',
         entidadeId: assinaturaId,
+        // Valor anterior e valor novo também aqui: a assinatura é o outro
+        // nascimento de dinheiro do caminho recorrente, e a trilha dela não
+        // pode ficar só com `detalhe` (achado da revisão do portão da fase 5).
+        // Não existia antes: o anterior é zero, não `null`.
+        campo: 'valor_mensal_centavos',
+        valorAnterior: 0,
+        valorNovo: condicoes.valorMensalCentavos,
         detalhe: {
           contratoId: contrato.id,
           // `numeroContrato`, nunca `codigo`: o redator de segredos apaga todo
