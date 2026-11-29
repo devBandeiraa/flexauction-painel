@@ -50,7 +50,13 @@ export function representanteLegalDa(c: Cenario, organizacao: string): string {
   }
   let ctx = porEmpresa.get(organizacao);
   if (!ctx) {
-    ctx = ctxComPapel(c.db, 'CLIENTE_REPRESENTANTE_LEGAL', organizacao);
+    // O sufixo é a organização: sem ele, o representante de Beta nasceria com o
+    // mesmo e-mail do de Alfa e bateria na chave única de `users.email` — o que
+    // impedia um teste de montar contrato ativo nas **duas** empresas do
+    // cenário (achado da tarefa 5.4).
+    ctx = ctxComPapel(c.db, 'CLIENTE_REPRESENTANTE_LEGAL', organizacao, {
+      sufixo: organizacao,
+    });
     porEmpresa.set(organizacao, ctx);
   }
   if (!ctx.userId) throw new Error('contexto de teste sem usuário');

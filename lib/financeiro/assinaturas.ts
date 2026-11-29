@@ -46,7 +46,7 @@ import { aceitePendenteDoContrato } from '../contratos/aditivo.ts';
 import { exigirEscopo, exigirPermissao } from '../auth/rbac.ts';
 import type { Ator, Origem } from '../auditoria.ts';
 import type { Banco } from '../db/driver.ts';
-import { repositorio } from '../db/repositorio.ts';
+import { repositorio, type Repositorio } from '../db/repositorio.ts';
 import { novoId } from '../dominio/id.ts';
 import {
   eStatusAssinatura,
@@ -182,20 +182,35 @@ function lerCondicoes(
   }
   if (!versao) return { ok: false, motivo: 'versao_inexistente' };
 
-  const itens = repo
-    .lista<{
-      categoria: string;
-      recorrencia: string;
-      descricao: string;
-      detalhe: string | null;
-      quantidade: number;
-      valor_unitario_centavos: number;
-    }>('proposta_itens', {
-      organizacao,
-      onde: 'versao_id = ?',
-      parametros: [versao.proposta_versao_id],
-      ordem: { coluna: 'ordem' },
-    })
+  const itens = itensCongeladosDaVersao(repo, versao.proposta_versao_id, organizacao);
+
+  const derivada = derivarCondicoes(versao, itens);
+  if (!derivada.ok) return { ok: false, motivo: derivada.motivo };
+
+  return { ok: true, contrato, condicoes: derivada.condicoes };
+}
+
+/** Os itens congelados de uma versão de proposta, no formato da derivação. */
+function itensCongeladosDaVersao(
+  repo: Repositorio,
+  propostaVersaoId: string,
+  organizacao: string,
+): ItemCongelado[] {
+  return (
+    repo
+      .lista<{
+        categoria: string;
+        recorrencia: string;
+        descricao: string;
+        detalhe: string | null;
+        quantidade: number;
+        valor_unitario_centavos: number;
+      }>('proposta_itens', {
+        organizacao,
+        onde: 'versao_id = ?',
+        parametros: [propostaVersaoId],
+        ordem: { coluna: 'ordem' },
+      })
     // Categoria e recorrência fora do catálogo não são normalizadas: o item é
     // descartado da derivação e a soma mudaria em silêncio, então aqui elas
     // lançam — é defeito de dado, e dado de dinheiro errado não se arredonda.
@@ -214,12 +229,69 @@ function lerCondicoes(
         quantidade: linha.quantidade,
         valorUnitarioCentavos: linha.valor_unitario_centavos,
       };
-    });
+    })
+  );
+}
 
-  const derivada = derivarCondicoes(versao, itens);
+/**
+ * As condições **congeladas na assinatura**, derivadas da versão que ela
+ * registra — não da versão que vigora hoje no contrato.
+ *
+ * É a leitura que o faturamento precisa (tarefa 5.4): a fatura cobra o que a
+ * assinatura diz, e `subscriptions.contrato_versao_id` é a versão de que a
+ * mensalidade saiu. Derivar da versão vigente aqui faria a fatura cobrar uma
+ * condição nova sem que a assinatura tivesse sido atualizada — e as duas
+ * superfícies passariam a dizer números diferentes para o mesmo mês.
+ *
+ * O aditivo apresentado e não aceito continua travando (D-317): com condição
+ * em disputa, nenhuma fatura nova é emitida.
+ *
+ * Guarda própria, a da escrita (D-250, D-252): quem chama é o faturamento.
+ */
+export function condicoesCongeladasDaAssinatura(
+  db: Banco,
+  ctx: Contexto,
+  assinatura: LinhaAssinatura,
+  organizacao: string,
+): { ok: true; condicoes: CondicoesDerivadas } | { ok: false; motivo: MotivoFalhaAssinatura } {
+  guardarEscrita(ctx);
+  const repo = repositorio(db, ctx);
+
+  const contrato = repo.um<LinhaContrato>('contratos', assinatura.contrato_id, { organizacao });
+  if (!contrato) return { ok: false, motivo: 'contrato_inexistente' };
+  if (contrato.status !== 'ATIVO') return { ok: false, motivo: 'contrato_nao_ativo' };
+
+  if (aceitePendenteDoContrato(db, ctx, contrato.id, organizacao)) {
+    return { ok: false, motivo: 'versao_nao_aceita' };
+  }
+
+  const versao = repo
+    .lista<VersaoParaDerivacao & { proposta_versao_id: string }>('contrato_versoes', {
+      organizacao,
+      // O par versão/contrato é conferido aqui: id de versão de **outro**
+      // contrato da mesma empresa não deve derivar condição nenhuma.
+      onde: [
+        'id = ? AND contrato_id = ?',
+        'AND congelada_em IS NOT NULL',
+        'AND enviada_em IS NOT NULL',
+        'AND (exige_aceite = 0',
+        '     OR EXISTS (SELECT 1 FROM aceites',
+        '                 WHERE aceites.versao_id = contrato_versoes.id',
+        '                   AND aceites.organization_id = contrato_versoes.organization_id))',
+      ].join(' '),
+      parametros: [assinatura.contrato_versao_id, assinatura.contrato_id],
+      limite: 1,
+    })
+    .at(0);
+  if (!versao) return { ok: false, motivo: 'versao_nao_aceita' };
+
+  const derivada = derivarCondicoes(
+    versao,
+    itensCongeladosDaVersao(repo, versao.proposta_versao_id, organizacao),
+  );
   if (!derivada.ok) return { ok: false, motivo: derivada.motivo };
 
-  return { ok: true, contrato, condicoes: derivada.condicoes };
+  return { ok: true, condicoes: derivada.condicoes };
 }
 
 /** A assinatura viva do contrato, se houver. Sem guarda: uso interno. */

@@ -12,6 +12,10 @@ import {
   processarMudancaDeEstadoDaCobranca,
   type EstadoCobranca,
 } from '@/lib/financeiro/fluxo-assinatura';
+import {
+  processarEmissaoDeFatura,
+  processarMudancaDeEstadoDaFatura,
+} from '@/lib/financeiro/fluxo-fatura';
 
 /**
  * As duas mutações da tela do contrato (tarefa 3.14c).
@@ -82,4 +86,20 @@ export async function mudarEstadoDaCobranca(
   dados: FormData,
 ): Promise<EstadoCobranca> {
   return processarMudancaDeEstadoDaCobranca(dados);
+}
+
+/** Emite a fatura do ciclo em aberto da cobrança deste contrato (tarefa 5.4). */
+export async function emitirFaturaDaCobranca(
+  _anterior: EstadoCobranca,
+  dados: FormData,
+): Promise<EstadoCobranca> {
+  return processarEmissaoDeFatura(dados);
+}
+
+/** Move uma fatura de estado, pelo mapa da seção 7 (tarefa 5.4). */
+export async function mudarEstadoDaFatura(
+  _anterior: EstadoCobranca,
+  dados: FormData,
+): Promise<EstadoCobranca> {
+  return processarMudancaDeEstadoDaFatura(dados);
 }

@@ -13,6 +13,7 @@ import {
 } from '@/components/painel/FichaContrato';
 import { CicloContrato } from '@/components/painel/CicloContrato';
 import { CobrancaDoContrato } from '@/components/painel/CobrancaDoContrato';
+import { FaturasDoContrato } from '@/components/painel/FaturasDoContrato';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
@@ -27,8 +28,10 @@ import {
   retirarVersaoApresentada,
   enviarContratoAEmpresa,
   registrarAceiteDoContrato,
+  emitirFaturaDaCobranca,
   gerarCobrancaDoContrato,
   mudarEstadoDaCobranca,
+  mudarEstadoDaFatura,
 } from '../acoes';
 
 export const metadata: Metadata = {
@@ -127,6 +130,15 @@ export default function ContratoPage({ params }: { params: { id: string } }) {
   // só a permissão do ato.
   const podeEditar = pode(ctx, 'contrato.editar');
 
+  // A cobrança e as faturas vêm de uma leitura só, e ela só acontece quando o
+  // perfil vê financeiro **e** preço: a leitura exige as duas chaves, e chamá-la
+  // sem elas derrubava a página inteira em 500 (achado da revisão da 5.3).
+  const veCobranca =
+    visao.contrato.status === 'ATIVO' && pode(ctx, 'financeiro.ler') && pode(ctx, 'preco.ler');
+  const cobranca = veCobranca
+    ? visaoDaCobrancaDoContrato(db, ctx, visao.contrato.id, visao.contrato.organization_id)
+    : null;
+
   // A volta é para a proposta de origem quando há uma, e para a ficha da
   // empresa quando não há: os dois são o lugar de onde se chega aqui. Nunca
   // para uma lista de contratos, que não existe até a fase 4.
@@ -187,17 +199,27 @@ export default function ContratoPage({ params }: { params: { id: string } }) {
                 tela que a pessoa já está lendo é ruído. `preco.ler` entra na
                 condição porque a leitura também a exige: sem ela, o cartão
                 derrubava a página inteira em 500 (achado da revisão da 5.3). */}
-            {visao.contrato.status === 'ATIVO' && pode(ctx, 'financeiro.ler') && pode(ctx, 'preco.ler') ? (
+            {cobranca ? (
               <CobrancaDoContrato
-                visao={visaoDaCobrancaDoContrato(
-                  db,
-                  ctx,
-                  visao.contrato.id,
-                  visao.contrato.organization_id,
-                )}
+                visao={cobranca}
                 tokenCsrf={tokenCsrf}
                 podeEditar={pode(ctx, 'financeiro.editar')}
                 acoes={{ criar: gerarCobrancaDoContrato, mudarEstado: mudarEstadoDaCobranca }}
+              />
+            ) : null}
+            {/* O bloco de faturas vem **depois** do de cobrança, e só com as
+                mesmas permissões: a fatura é consequência da cobrança, e lê-la
+                antes de saber se há cobrança inverte a ordem das perguntas. */}
+            {cobranca ? (
+              <FaturasDoContrato
+                contratoId={visao.contrato.id}
+                assinaturaId={cobranca.assinatura?.id ?? null}
+                faturas={cobranca.faturas}
+                competenciaAFaturar={cobranca.competenciaAFaturar}
+                impedimentoDaEmissao={cobranca.impedimentoDaEmissao}
+                tokenCsrf={tokenCsrf}
+                podeEditar={pode(ctx, 'financeiro.editar')}
+                acoes={{ emitir: emitirFaturaDaCobranca, mudarEstado: mudarEstadoDaFatura }}
               />
             ) : null}
             <EvidenciaDoAceite visao={visao} />
