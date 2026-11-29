@@ -1,0 +1,722 @@
+/**
+ * Verificação no navegador do financeiro interno do Painel — contas a receber
+ * e cobrança avulsa (tarefa 5.10, seção 6.5).
+ *
+ *     CHROMIUM_BIN=<chromium> node tests/navegador/financeiro-interno.mjs
+ *
+ * Um comando, três larguras, três contas, mais a lista vazia e a emissão de
+ * uma cobrança avulsa de verdade. **Falha** quando o console tem erro, quando
+ * a página rola na horizontal, quando a tela oferece emitir cobrança a quem não
+ * pode, quando os totais não fecham com a soma das linhas exibidas, quando o
+ * valor extremo não aparece inteiro, ou quando algum link leva a rota que esta
+ * fase não construiu.
+ *
+ * As três contas são os três desenhos possíveis:
+ *
+ *  1. **financeiro** — vê tudo e emite. É a conta que age;
+ *  2. **só leitura** — tem `financeiro.ler` e não `financeiro.editar`: vê a
+ *     lista e **não** vê o atalho de emitir;
+ *  3. **sem financeiro** — perfil sem a permissão: a tela diz o que falta, e
+ *     não mostra número nenhum.
+ *
+ * A massa é própria, criada e removida por este script. Ela cobre o pior caso:
+ * razão social de 140 caracteres, fatura de R$ 9.999.999,99, as cinco situações
+ * de cobrança, recorrente e avulsa, e uma empresa sem fatura nenhuma.
+ */
+import { carregarEnvLocal } from '../../lib/config/env-local.ts';
+carregarEnvLocal();
+
+const { abrirBanco } = await import('../../lib/db/driver.ts');
+const { criarSessao } = await import('../../lib/auth/sessao.ts');
+const { NOME_COOKIE } = await import('../../lib/auth/cookie.ts');
+const { nomeCookieCsrf, vinculoDe } = await import('../../lib/seguranca/csrf-comum.ts');
+const { gerarTokenCsrf } = await import('../../lib/seguranca/csrf.ts');
+const { abrirNavegador, novaAba } = await import('./cdp.mjs');
+
+const BASE = process.env.APP_URL ?? process.env.VERIF_BASE ?? 'http://localhost:3001';
+const DESTINO = process.argv[2] ?? 'docs/relatorios/capturas/fase-5';
+const ROTA = '/admin/financeiro';
+const ROTA_AVULSA = '/admin/financeiro/avulsa';
+const db = abrirBanco('var/flex-dev.sqlite');
+const ts = new Date().toISOString();
+const hoje = ts.slice(0, 10);
+
+// ---------------------------------------------------------------------------
+// Massa
+// ---------------------------------------------------------------------------
+
+/** 140 caracteres: muito além de qualquer razão social, e é o ponto de ruptura. */
+const RAZAO_LONGA =
+  'Companhia Nacional de Leilões Judiciais e Extrajudiciais do Litoral Norte Paranaense ' +
+  'e Regiões Metropolitanas Associadas Ltda';
+
+const EMPRESAS = [
+  { id: 'org_verif510_a', razao: RAZAO_LONGA, cnpj: '51000111000181', cliente: true },
+  { id: 'org_verif510_b', razao: 'Beta Leilões Verificação 5.10 Ltda', cnpj: '51000111000182', cliente: true },
+  // Sem fatura nenhuma: é o que prova que o seletor de cliente do filtro só
+  // oferece quem tem fatura, e que esta empresa ainda assim é faturável.
+  { id: 'org_verif510_c', razao: 'Gama Leilões Verificação 5.10 Ltda', cnpj: '51000111000183', cliente: true },
+  // Interessado, não cliente: não pode aparecer no seletor da avulsa.
+  { id: 'org_verif510_d', razao: 'Delta Interessado Verificação 5.10 Ltda', cnpj: '51000111000184', cliente: false },
+];
+
+/**
+ * Papel só de leitura do financeiro, criado por este script.
+ *
+ * Nenhum papel semeado serve: `FINANCEIRO` tem `financeiro.ler` **e**
+ * `financeiro.editar`, e `COMERCIAL` e `SUPORTE` não têm nenhuma das duas. O
+ * caso "vê a lista e não emite" é real — a seção 6.6 deixa a Flex editar
+ * papéis — e sem este papel a tela nunca seria verificada nele. Ele é massa
+ * deste script, e `limpar()` o remove.
+ */
+const PAPEL_SO_LEITURA = 'rol_verif510_leitura';
+
+const CONTAS = [
+  { rotulo: 'financeiro', usuario: 'usr_verif510_f', nome: 'Fátima Financeiro', papel: 'rol_financeiro', le: true, emite: true },
+  { rotulo: 'so-leitura', usuario: 'usr_verif510_l', nome: 'Lúcia Leitura', papel: PAPEL_SO_LEITURA, le: true, emite: false },
+  { rotulo: 'sem-financeiro', usuario: 'usr_verif510_s', nome: 'Sara Suporte', papel: 'rol_suporte', le: false, emite: false },
+];
+
+/** R$ 9.999.999,99: o maior valor que uma linha da tabela tem de caber. */
+const VALOR_EXTREMO = 999_999_999;
+const VALOR_EXTREMO_FORMATADO = 'R$ 9.999.999,99';
+
+const FATURAS = [
+  {
+    id: 'inv_verif510_1',
+    org: 'org_verif510_a',
+    numero: 'VF-2026-900001',
+    competencia: hoje.slice(0, 7),
+    vencimento: hoje,
+    destino: 'ABERTA',
+    itens: [{ d: 'Mensalidade da plataforma', t: 'MENSALIDADE', q: 1, v: 250_000 }],
+  },
+  {
+    id: 'inv_verif510_2',
+    org: 'org_verif510_a',
+    numero: 'VF-2026-900002',
+    competencia: hoje.slice(0, 7),
+    vencimento: '2026-01-10',
+    destino: 'ABERTA',
+    // Parcial e atrasada: o caso em que a situação é "parcial" e o atraso
+    // aparece ao lado, e não dentro da etiqueta.
+    itens: [{ d: 'Implantação em etapas', t: 'IMPLANTACAO', q: 1, v: 500_000 }],
+    pagamentos: [{ v: 200_000, s: 'PARCIAL' }],
+  },
+  {
+    id: 'inv_verif510_3',
+    org: 'org_verif510_a',
+    numero: 'VF-2026-900003',
+    competencia: '2026-01',
+    vencimento: '2026-01-20',
+    destino: 'ABERTA',
+    itens: [{ d: 'Serviço adicional sem pagamento', t: 'SERVICO_ADICIONAL', q: 1, v: 90_000 }],
+  },
+  {
+    id: 'inv_verif510_4',
+    org: 'org_verif510_b',
+    numero: 'VF-2026-900004',
+    competencia: hoje.slice(0, 7),
+    vencimento: '2026-02-10',
+    destino: 'PAGA',
+    // O valor extremo, e com dois itens: também prova que o total cobrado não
+    // é multiplicado pelo número de itens.
+    itens: [
+      { d: 'Integração de sistema legado do tribunal', t: 'INTEGRACAO', q: 1, v: VALOR_EXTREMO - 1 },
+      { d: 'Taxa de ativação', t: 'OUTRO', q: 1, v: 1 },
+    ],
+    pagamentos: [{ v: VALOR_EXTREMO, s: 'RECEBIDO' }],
+  },
+  {
+    id: 'inv_verif510_5',
+    org: 'org_verif510_b',
+    numero: 'VF-2026-900005',
+    competencia: '2026-02',
+    vencimento: '2026-02-20',
+    destino: 'ESTORNADA',
+    itens: [{ d: 'Multa devolvida', t: 'MULTA_OU_JUROS', q: 1, v: 40_000 }],
+    pagamentos: [{ v: 40_000, s: 'RECEBIDO' }],
+  },
+];
+
+function limpar() {
+  for (const e of EMPRESAS) {
+    // A trilha não é apagada: `audit_log` é append-only (lib/auditoria.ts), e a
+    // chave estrangeira da organização é ON DELETE SET NULL.
+    //
+    // A fatura sai **primeiro**, e o pagamento vai com ela por cascade: o
+    // esquema recusa apagar pagamento recebido de fatura que existe
+    // (`trg_payments_nao_apaga` — desfazer é estorno, não exclusão), e só deixa
+    // passar o cascade, quando o pai já não está lá. Apagar o pagamento antes
+    // da fatura é exatamente o que o gatilho barra.
+    db.run('DELETE FROM invoices WHERE organization_id = ?', [e.id]);
+    db.run('DELETE FROM cobranca_tentativas WHERE organization_id = ?', [e.id]);
+    db.run('DELETE FROM payments WHERE organization_id = ?', [e.id]);
+    db.run('DELETE FROM invoice_itens WHERE organization_id = ?', [e.id]);
+    db.run('DELETE FROM organizations WHERE id = ?', [e.id]);
+  }
+  for (const c of CONTAS) {
+    db.run('DELETE FROM sessions WHERE user_id = ?', [c.usuario]);
+    db.run('DELETE FROM memberships WHERE user_id = ?', [c.usuario]);
+    db.run('DELETE FROM users WHERE id = ?', [c.usuario]);
+  }
+  db.run('DELETE FROM rate_limit_eventos WHERE chave LIKE ?', ['usr_verif510%']);
+  // O papel de massa sai por último: `role_permissions` cai por cascade.
+  db.run('DELETE FROM roles WHERE id = ?', [PAPEL_SO_LEITURA]);
+}
+
+/** Semeia a fatura pelo caminho que os gatilhos do esquema permitem. */
+function semear(f) {
+  let passo = 0;
+  const base = Date.parse(ts);
+  const proximo = () => new Date(base + (passo += 1000)).toISOString();
+
+  db.run(
+    `INSERT INTO invoices (id, organization_id, subscription_id, numero, competencia,
+                           status, status_em, vencimento_em, valor_total_centavos,
+                           valor_pago_centavos, criado_em, atualizado_em)
+     VALUES (?, ?, NULL, ?, ?, 'RASCUNHO', ?, ?, 0, 0, ?, ?)`,
+    [f.id, f.org, f.numero, f.competencia, proximo(), f.vencimento, ts, ts],
+  );
+
+  let total = 0;
+  f.itens.forEach((item, i) => {
+    total += item.q * item.v;
+    db.run(
+      `INSERT INTO invoice_itens (id, organization_id, invoice_id, ordem, descricao,
+                                  tipo_receita, quantidade, valor_unitario_centavos, criado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [`${f.id}_i${i}`, f.org, f.id, i + 1, item.d, item.t, item.q, item.v, ts],
+    );
+  });
+
+  db.run(
+    `UPDATE invoices SET status = 'ABERTA', status_em = ?, aberta_em = ?,
+            valor_total_centavos = ?, atualizado_em = ? WHERE id = ?`,
+    [proximo(), ts, total, ts, f.id],
+  );
+
+  let pago = 0;
+  (f.pagamentos ?? []).forEach((p, i) => {
+    db.run(
+      `INSERT INTO payments (id, organization_id, invoice_id, status, valor_centavos, meio,
+                             origem, justificativa, registrado_por_user_id, recebido_em,
+                             criado_em, atualizado_em)
+       VALUES (?, ?, ?, ?, ?, 'TRANSFERENCIA', 'MANUAL',
+               'Massa da verificacao de tela da tarefa 5.10', ?, ?, ?, ?)`,
+      [`${f.id}_p${i}`, f.org, f.id, p.s, p.v, CONTAS[0].usuario, ts, ts, ts],
+    );
+    pago += p.v;
+    db.run('UPDATE invoices SET valor_pago_centavos = ?, atualizado_em = ? WHERE id = ?', [
+      pago,
+      ts,
+      f.id,
+    ]);
+  });
+
+  if (f.destino === 'PAGA' || f.destino === 'ESTORNADA') {
+    db.run(
+      `UPDATE invoices SET status = 'PAGA', status_em = ?, pago_em = ?, atualizado_em = ?
+        WHERE id = ?`,
+      [proximo(), ts, ts, f.id],
+    );
+  }
+  if (f.destino === 'ESTORNADA') {
+    db.run(
+      `UPDATE invoices SET status = 'ESTORNADA', status_em = ?, estornado_em = ?,
+              estorno_motivo = 'Estorno da massa de verificacao', atualizado_em = ? WHERE id = ?`,
+      [proximo(), ts, ts, f.id],
+    );
+  }
+}
+
+function criarMassa() {
+  limpar();
+
+  for (const e of EMPRESAS) {
+    db.run(
+      `INSERT INTO organizations (id, razao_social, nome_fantasia, cnpj, status, status_em,
+                                  cliente_desde, criado_em, atualizado_em)
+       VALUES (?, ?, ?, ?, 'PROSPECT', ?, ?, ?, ?)`,
+      [e.id, e.razao, e.razao.slice(0, 40), e.cnpj, ts, e.cliente ? '2026-01-05' : null, ts, ts],
+    );
+  }
+
+  db.run(
+    `INSERT INTO roles (id, chave, nome, escopo, descricao)
+     VALUES (?, 'VERIF510_SO_LEITURA', 'Financeiro (so leitura)', 'FLEX', ?)`,
+    [
+      PAPEL_SO_LEITURA,
+      'Papel de massa da verificacao 5.10: le o financeiro e nao emite cobranca.',
+    ],
+  );
+  db.run(
+    `INSERT INTO role_permissions (role_id, permission_id)
+     SELECT ?, id FROM permissions WHERE chave = 'financeiro.ler'`,
+    [PAPEL_SO_LEITURA],
+  );
+
+  for (const c of CONTAS) {
+    db.run(
+      `INSERT INTO users (id, escopo, nome, email, senha_hash, email_confirmado_em,
+                          ultimo_acesso_em, criado_em, atualizado_em)
+       VALUES (?, 'FLEX', ?, ?, 'nao-usada', ?, ?, ?, ?)`,
+      [c.usuario, c.nome, `verif510${c.rotulo}@flex.test`, ts, ts, ts, ts],
+    );
+    db.run(
+      `INSERT INTO memberships (id, user_id, organization_id, role_id, principal,
+                                criado_em, atualizado_em)
+       VALUES (?, ?, NULL, ?, 1, ?, ?)`,
+      [`mem_${c.usuario}`, c.usuario, c.papel, ts, ts],
+    );
+  }
+
+  for (const f of FATURAS) semear(f);
+}
+
+try {
+  criarMassa();
+} catch (erro) {
+  limpar();
+  throw erro;
+}
+
+// ---------------------------------------------------------------------------
+// Navegador
+// ---------------------------------------------------------------------------
+
+/**
+ * Sessão e cofre de CSRF da conta.
+ *
+ * O cookie de CSRF entra aqui porque a tela de avulsa **grava**: em produção
+ * ele é emitido no login, e uma sessão criada direto no banco nasce sem ele.
+ */
+function cookiesDe(conta) {
+  const { sessao, token } = criarSessao(
+    db,
+    { userId: conta.usuario, escopo: 'FLEX', organizationId: null },
+    new Date(),
+  );
+  return {
+    sessao: token,
+    csrf: {
+      nome: nomeCookieCsrf('PAINEL', sessao.id),
+      valor: gerarTokenCsrf(vinculoDe('PAINEL', sessao.id)),
+    },
+  };
+}
+
+const nav = await abrirNavegador(9385);
+const aba = await novaAba(nav);
+
+const problemas = [];
+
+const LARGURAS = [
+  ['1440', 1440, 900, false],
+  ['390', 390, 844, true],
+  ['320', 320, 700, true],
+];
+
+/** O que a tela afirma, mais os números que ela mostra. */
+const MEDIR = `(() => {
+  const visivel = (el) => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+  };
+  const principal = document.querySelector('main#conteudo') || document.querySelector('main');
+  const texto = (el) => (el ? el.textContent.replace(/\\s+/g, ' ').trim() : '');
+  // Transbordo real: elemento cujo conteúdo é mais largo que a própria caixa e
+  // que não tem rolagem própria. É o que "conteúdo cortado" significa.
+  const cortados = [...principal.querySelectorAll('td, th, dd, p, h1, h2, span')]
+    .filter(visivel)
+    .filter((el) => {
+      const s = getComputedStyle(el);
+      if (s.overflowX === 'auto' || s.overflowX === 'scroll') return false;
+      // Truncagem declarada é decisão de desenho, não corte acidental: a célula
+      // mostra as reticências e o título completo vai no \`title\`.
+      if (s.textOverflow === 'ellipsis') return false;
+      // Texto só para leitor de tela (\`sr-only\`) é 1 px de caixa com o texto
+      // inteiro dentro, por construção — contá-lo como corte acusava a tela de
+      // esconder justamente a legenda de acessibilidade que ela acrescenta.
+      if (el.closest('.sr-only') || el.clientWidth <= 4) return false;
+      return el.scrollWidth > el.clientWidth + 2;
+    })
+    .map((el) => el.tagName + ':' + texto(el).slice(0, 40));
+  return JSON.stringify({
+    h1: texto(principal.querySelector('h1')),
+    tituloDaAba: document.title,
+    secoes: [...principal.querySelectorAll('h2')].map(texto),
+    campos: [...principal.querySelectorAll('input:not([type=hidden]), select, textarea')]
+      .filter(visivel)
+      .map((el) => el.getAttribute('name')),
+    botoes: [...principal.querySelectorAll('button')].filter(visivel).map(texto),
+    avisos: [...principal.querySelectorAll('[role=status], [role=alert]')].filter(visivel).map(texto),
+    etiquetas: [...principal.querySelectorAll('span.rounded-full')].filter(visivel).map(texto),
+    navegacao: [...document.querySelectorAll('nav a')].map(texto),
+    links: [...principal.querySelectorAll('a')].map((a) => ({
+      href: new URL(a.getAttribute('href'), location.origin).pathname,
+      rotulo: texto(a),
+    })),
+    // Só o **primeiro** valor de cada célula de valor: o segundo é "quanto já
+    // entrou", e somá-lo inflaria a conferência contra o total cobrado.
+    valoresDaColuna: [...principal.querySelectorAll('table tbody tr td:last-child')]
+      .map((td) => texto(td.querySelector('span > span')))
+      .filter((t) => t.startsWith('R$')),
+    cortados,
+    corpoTexto: texto(principal),
+  });
+})()`;
+
+/** Rotas que existem nesta fase. Link para fora delas é promessa quebrada. */
+const ROTAS_PERMITIDAS = [
+  '/admin',
+  '/admin/interessados',
+  '/admin/funil',
+  '/admin/clientes',
+  '/admin/configuracoes/documentos',
+  '/admin/login',
+  ROTA,
+  ROTA_AVULSA,
+];
+
+function escrever(seletor, valor) {
+  return `(() => {
+    const el = document.querySelector('main ' + ${JSON.stringify(seletor)});
+    if (!el) return 'sem campo ' + ${JSON.stringify(seletor)};
+    const proto = el instanceof HTMLSelectElement
+      ? HTMLSelectElement.prototype
+      : el instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(valor)});
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return 'ok';
+  })()`;
+}
+
+function clicar(rotulo) {
+  return `(() => {
+    const alvo = [...document.querySelectorAll('main button')]
+      .find((b) => b.textContent.replace(/\\s+/g, ' ').trim().startsWith(${JSON.stringify(rotulo)}));
+    if (!alvo) return 'sem botão ${rotulo}';
+    alvo.click();
+    return 'clicado';
+  })()`;
+}
+
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** "R$ 1.234,56" → 123456. Para conferir a soma do que a tela mostra. */
+function centavosDe(texto) {
+  const digitos = String(texto).replace(/[^\d]/g, '');
+  return digitos === '' ? 0 : Number(digitos);
+}
+
+async function medir(nome, url) {
+  await aba.ir(url, 1800);
+  const rolagem = await aba.avaliar('document.documentElement.scrollWidth');
+  const janela = await aba.avaliar('window.innerWidth');
+  const m = JSON.parse(await aba.avaliar(MEDIR));
+  const arquivo = await aba.capturar(`${DESTINO}/${nome}.png`, true);
+  console.log(
+    `${nome} | h1="${m.h1}" | campos=${m.campos.length} | largura=${rolagem}/${janela} | ${arquivo}`,
+  );
+  if (rolagem > janela + 1) {
+    problemas.push(`${nome}: a página rola na horizontal (${rolagem} > ${janela})`);
+  }
+  if (m.cortados.length > 0) {
+    problemas.push(`${nome}: conteúdo cortado sem rolagem própria em ${JSON.stringify(m.cortados)}`);
+  }
+  for (const link of m.links) {
+    if (!ROTAS_PERMITIDAS.includes(link.href)) {
+      problemas.push(`${nome}: link "${link.rotulo}" leva a ${link.href}, que não existe`);
+    }
+  }
+  return m;
+}
+
+try {
+  for (const conta of CONTAS) {
+    const cookies = cookiesDe(conta);
+    await aba.cookie(NOME_COOKIE.FLEX, cookies.sessao, '/admin');
+    await aba.cookie(cookies.csrf.nome, cookies.csrf.valor, '/');
+
+    for (const [rotulo, largura, altura, celular] of LARGURAS) {
+      await aba.tamanho(largura, altura, celular);
+      const nome = `5-10-contas-${conta.rotulo}-${rotulo}`;
+      const m = await medir(nome, `${BASE}${ROTA}`);
+
+      if (!m.tituloDaAba.includes('Financeiro')) {
+        problemas.push(`${nome}: o título da aba não é o da tela ("${m.tituloDaAba}")`);
+      }
+
+      if (!conta.le) {
+        // Sem a permissão: a tela diz o que falta e **nenhum número** aparece.
+        if (!/não tem acesso ao financeiro/i.test(m.corpoTexto)) {
+          problemas.push(`${nome}: a tela não diz que falta a permissão`);
+        }
+        if (/R\$/.test(m.corpoTexto)) {
+          problemas.push(`${nome}: a tela mostra valor a quem não tem financeiro.ler`);
+        }
+        if (m.navegacao.includes('Financeiro')) {
+          problemas.push(`${nome}: o menu oferece Financeiro a quem não tem a permissão`);
+        }
+        continue;
+      }
+
+      if (m.h1 !== 'Contas a receber') {
+        problemas.push(`${nome}: a manchete é "${m.h1}" e deveria ser "Contas a receber"`);
+      }
+      if (!m.navegacao.includes('Financeiro')) {
+        problemas.push(`${nome}: o menu não tem o item Financeiro`);
+      }
+
+      // Os quatro totais e a composição por tipo.
+      for (const rotuloTotal of ['Cobrado no recorte', 'Recebido', 'Em aberto', 'Vencido']) {
+        if (!m.corpoTexto.includes(rotuloTotal)) {
+          problemas.push(`${nome}: falta o total "${rotuloTotal}"`);
+        }
+      }
+      if (!m.corpoTexto.includes('Receita por tipo')) {
+        problemas.push(`${nome}: falta a composição da receita por tipo`);
+      }
+
+      // O pior caso de texto e de valor está na tela, e não cortado.
+      if (!m.corpoTexto.includes(VALOR_EXTREMO_FORMATADO)) {
+        problemas.push(`${nome}: o valor extremo ${VALOR_EXTREMO_FORMATADO} não aparece inteiro`);
+      }
+
+      // As cinco situações existem na massa e a faixa de abas as conta.
+      for (const situacao of ['Recebido', 'Parcial', 'Vencido', 'Pendente', 'Estornado']) {
+        if (!m.corpoTexto.includes(situacao)) {
+          problemas.push(`${nome}: a situação "${situacao}" não aparece em lugar nenhum`);
+        }
+      }
+      // Recorrente e avulsa, nomeadas.
+      if (!m.corpoTexto.includes('Avulsa')) {
+        problemas.push(`${nome}: a tela não distingue cobrança avulsa de recorrente`);
+      }
+
+      // O atalho de emitir só para quem emite.
+      const temAtalho = m.links.some((l) => l.href === ROTA_AVULSA);
+      if (conta.emite && !temAtalho) {
+        problemas.push(`${nome}: quem tem financeiro.editar não vê o atalho de emitir`);
+      }
+      if (!conta.emite && temAtalho) {
+        problemas.push(`${nome}: a tela oferece emitir cobrança a quem não tem financeiro.editar`);
+      }
+
+      // Os totais fecham com a soma das linhas exibidas (só no desktop, que é
+      // onde a tabela existe).
+      if (rotulo === '1440' && m.valoresDaColuna.length > 0) {
+        const somaDasLinhas = m.valoresDaColuna.reduce((s, t) => s + centavosDe(t), 0);
+        const cobrado = centavosDe(
+          // A forma exata do dinheiro, com os dois centavos: `[\d.,]+` solto
+          // engolia o "5 faturas" grudado no número e lia um valor a mais.
+          /Cobrado no recorte\s*(R\$ [\d.]+,\d{2})/.exec(m.corpoTexto)?.[1] ?? '',
+        );
+        if (somaDasLinhas !== cobrado) {
+          problemas.push(
+            `${nome}: o total cobrado (${cobrado}) não fecha com a soma das linhas (${somaDasLinhas})`,
+          );
+        }
+      }
+    }
+
+    // Recorte sem resultado: o vazio honesto, e não um zero sem explicação.
+    if (conta.le) {
+      await aba.tamanho(1440, 900, false);
+      const vazio = await medir(
+        `5-10-contas-${conta.rotulo}-vazio`,
+        `${BASE}${ROTA}?busca=zzz-nada-encontra-isto`,
+      );
+      if (!/Nenhuma fatura neste recorte/i.test(vazio.corpoTexto)) {
+        problemas.push(`${conta.rotulo}: o recorte vazio não diz que é o recorte que está vazio`);
+      }
+      if (/Nenhuma fatura foi emitida ainda/i.test(vazio.corpoTexto)) {
+        problemas.push(`${conta.rotulo}: o recorte vazio afirma que não há fatura nenhuma`);
+      }
+    }
+
+    // Filtro por cliente: só as faturas daquela empresa.
+    if (conta.le) {
+      const recorte = await medir(
+        `5-10-contas-${conta.rotulo}-por-cliente`,
+        `${BASE}${ROTA}?cliente=org_verif510_b`,
+      );
+      if (recorte.corpoTexto.includes('VF-2026-900001')) {
+        problemas.push(`${conta.rotulo}: o recorte por cliente trouxe fatura de outra empresa`);
+      }
+      if (!recorte.corpoTexto.includes('VF-2026-900004')) {
+        problemas.push(`${conta.rotulo}: o recorte por cliente não trouxe a fatura da empresa`);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Cobrança avulsa
+  // -------------------------------------------------------------------------
+
+  // Quem não emite: a tela diz, e não há formulário.
+  {
+    const cookies = cookiesDe(CONTAS[1]);
+    await aba.cookie(NOME_COOKIE.FLEX, cookies.sessao, '/admin');
+    await aba.cookie(cookies.csrf.nome, cookies.csrf.valor, '/');
+    await aba.tamanho(1440, 900, false);
+    const m = await medir('5-10-avulsa-sem-permissao-1440', `${BASE}${ROTA_AVULSA}`);
+    if (!/não emite cobrança/i.test(m.corpoTexto)) {
+      problemas.push('avulsa: a tela não diz a quem falta a permissão de emitir');
+    }
+    if (m.campos.length > 0) {
+      problemas.push('avulsa: o formulário aparece para quem não tem financeiro.editar');
+    }
+  }
+
+  const cookiesFinanceiro = cookiesDe(CONTAS[0]);
+  await aba.cookie(NOME_COOKIE.FLEX, cookiesFinanceiro.sessao, '/admin');
+  await aba.cookie(cookiesFinanceiro.csrf.nome, cookiesFinanceiro.csrf.valor, '/');
+
+  for (const [rotulo, largura, altura, celular] of LARGURAS) {
+    await aba.tamanho(largura, altura, celular);
+    const m = await medir(`5-10-avulsa-${rotulo}`, `${BASE}${ROTA_AVULSA}`);
+    if (m.h1 !== 'Nova cobrança avulsa') {
+      problemas.push(`avulsa (${rotulo}): a manchete é "${m.h1}"`);
+    }
+    for (const campo of ['organizacao', 'competencia', 'vencimento', 'item_descricao_0']) {
+      if (!m.campos.includes(campo)) {
+        problemas.push(`avulsa (${rotulo}): falta o campo "${campo}"`);
+      }
+    }
+    if (!m.corpoTexto.includes('Total a cobrar')) {
+      problemas.push(`avulsa (${rotulo}): a tela não mostra o total a cobrar`);
+    }
+    // Interessado não é oferecido: cadastro não é contratação.
+    if (m.corpoTexto.includes('Delta Interessado')) {
+      problemas.push(`avulsa (${rotulo}): o seletor oferece empresa que não é cliente`);
+    }
+    if (!m.corpoTexto.includes('Gama Leilões Verificação 5.10')) {
+      problemas.push(`avulsa (${rotulo}): o seletor não oferece cliente sem fatura`);
+    }
+  }
+
+  // A recusa, nomeando o campo: vencimento no passado.
+  await aba.tamanho(1440, 900, false);
+  await aba.ir(`${BASE}${ROTA_AVULSA}`, 1800);
+  await aba.avaliar(escrever('#avulsa-cliente', 'org_verif510_c'));
+  await aba.avaliar(escrever('#avulsa-vencimento', '2026-01-01'));
+  await aba.avaliar(escrever('input[name="item_descricao_0"]', 'Serviço de verificação'));
+  await aba.avaliar(escrever('select[name="item_tipo_0"]', 'SERVICO_ADICIONAL'));
+  await aba.avaliar(escrever('input[name="item_valor_0"]', '1.250,00'));
+  await aba.avaliar(clicar('Emitir cobrança'));
+  await esperar(3500);
+
+  const recusada = JSON.parse(await aba.avaliar(MEDIR));
+  await aba.capturar(`${DESTINO}/5-10-avulsa-recusada-1440.png`, true);
+  console.log(`5-10-avulsa-recusada | avisos=${JSON.stringify(recusada.avisos)}`);
+  if (!/vencimento não pode ser anterior a hoje/i.test(recusada.corpoTexto)) {
+    problemas.push('avulsa: o vencimento no passado não foi recusado com a frase do campo');
+  }
+  const antesDaEmissao = Number(
+    db.one('SELECT COUNT(*) AS n FROM invoices WHERE organization_id = ?', ['org_verif510_c'])?.n ??
+      0,
+  );
+  if (antesDaEmissao !== 0) {
+    problemas.push('avulsa: a recusa deixou fatura no banco');
+  }
+
+  // A emissão de verdade, com dois itens.
+  const daquiA10 = new Date(Date.parse(`${hoje}T00:00:00.000Z`) + 10 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  await aba.ir(`${BASE}${ROTA_AVULSA}`, 1800);
+  await aba.avaliar(escrever('#avulsa-cliente', 'org_verif510_c'));
+  await aba.avaliar(escrever('#avulsa-competencia', hoje.slice(0, 7)));
+  await aba.avaliar(escrever('#avulsa-vencimento', daquiA10));
+  await aba.avaliar(escrever('input[name="item_descricao_0"]', 'Treinamento extra da equipe'));
+  await aba.avaliar(escrever('select[name="item_tipo_0"]', 'SERVICO_ADICIONAL'));
+  await aba.avaliar(escrever('input[name="item_quantidade_0"]', '2'));
+  await aba.avaliar(escrever('input[name="item_valor_0"]', '1.250,00'));
+  await aba.avaliar(clicar('Acrescentar item'));
+  await esperar(500);
+  await aba.avaliar(escrever('input[name="item_descricao_1"]', 'Integração de carga inicial'));
+  await aba.avaliar(escrever('select[name="item_tipo_1"]', 'INTEGRACAO'));
+  await aba.avaliar(escrever('input[name="item_valor_1"]', '3.000,00'));
+  await esperar(300);
+
+  const antesDeEmitir = JSON.parse(await aba.avaliar(MEDIR));
+  if (!antesDeEmitir.corpoTexto.includes('R$ 5.500,00')) {
+    problemas.push(
+      `avulsa: o total na tela não é R$ 5.500,00 antes de emitir (2×1250 + 3000)`,
+    );
+  }
+
+  await aba.avaliar(clicar('Emitir cobrança'));
+  await esperar(4000);
+
+  const emitida = JSON.parse(await aba.avaliar(MEDIR));
+  await aba.capturar(`${DESTINO}/5-10-avulsa-emitida-1440.png`, true);
+  console.log(`5-10-avulsa-emitida | avisos=${JSON.stringify(emitida.avisos)}`);
+  if (!/emitida/i.test(emitida.corpoTexto)) {
+    problemas.push('avulsa: a tela não confirma a emissão');
+  }
+
+  const criada = db.one(
+    `SELECT numero, status, subscription_id, valor_total_centavos, competencia, vencimento_em
+       FROM invoices WHERE organization_id = ? ORDER BY criado_em DESC LIMIT 1`,
+    ['org_verif510_c'],
+  );
+  if (!criada) {
+    problemas.push('avulsa: nenhuma fatura foi gravada');
+  } else {
+    if (criada.status !== 'ABERTA') {
+      problemas.push(`avulsa: a fatura ficou ${criada.status} em vez de ABERTA`);
+    }
+    if (criada.subscription_id !== null) {
+      problemas.push('avulsa: a fatura nasceu com assinatura e deveria ser avulsa');
+    }
+    if (Number(criada.valor_total_centavos) !== 550_000) {
+      problemas.push(`avulsa: o total gravado foi ${criada.valor_total_centavos}, não 550000`);
+    }
+    if (criada.vencimento_em !== daquiA10) {
+      problemas.push(`avulsa: o vencimento gravado foi ${criada.vencimento_em}`);
+    }
+    const trilha = db.one(
+      `SELECT ator_user_id, origem_area, valor_anterior, valor_novo FROM audit_log
+        WHERE acao = 'fatura_avulsa.criada' AND organization_id = ?
+        ORDER BY ocorrido_em DESC LIMIT 1`,
+      ['org_verif510_c'],
+    );
+    if (!trilha) {
+      problemas.push('avulsa: a emissão não deixou trilha de auditoria');
+    } else if (trilha.ator_user_id !== CONTAS[0].usuario || trilha.origem_area !== 'PAINEL') {
+      problemas.push(`avulsa: a trilha ficou ${JSON.stringify(trilha)}`);
+    }
+  }
+
+  // A fatura nova aparece na lista, como avulsa e pendente.
+  const listaDepois = await medir('5-10-contas-depois-da-emissao-1440', `${BASE}${ROTA}`);
+  if (criada && !listaDepois.corpoTexto.includes(criada.numero)) {
+    problemas.push('avulsa: a fatura emitida não aparece nas contas a receber');
+  }
+
+  const erros = [
+    ...aba.falhas,
+    ...aba.console.filter((l) => l.tipo === 'error').map((l) => l.texto),
+  ].filter((t) => String(t).trim() !== '');
+  if (erros.length > 0) {
+    problemas.push(...erros.map((t) => `console: ${String(t).slice(0, 300)}`));
+  }
+} finally {
+  limpar();
+  aba.fechar();
+  nav.proc.kill();
+}
+
+if (problemas.length > 0) {
+  console.error('\nPROBLEMAS:');
+  for (const p of problemas) console.error(` - ${p}`);
+  process.exit(1);
+}
+console.log('\nSem problemas: contas a receber e cobrança avulsa verificadas.');

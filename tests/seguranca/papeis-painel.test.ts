@@ -1126,9 +1126,17 @@ describe('preço e documento sensível: recortar, não recusar (seção 6.6)', (
 
 describe('a navegação do Painel não oferece o que o papel não abre', () => {
   const esperado: Record<Papel, string[]> = {
-    ADMIN_MASTER: ['/admin/interessados', '/admin/funil', '/admin/clientes', '/admin/configuracoes/documentos'],
+    ADMIN_MASTER: [
+      '/admin/interessados',
+      '/admin/funil',
+      '/admin/clientes',
+      '/admin/financeiro',
+      '/admin/configuracoes/documentos',
+    ],
     COMERCIAL: ['/admin/interessados', '/admin/funil', '/admin/clientes'],
-    FINANCEIRO: ['/admin/clientes'],
+    // O financeiro entra para quem tem `financeiro.ler`: o papel financeiro e
+    // o administrador master (tarefa 5.10).
+    FINANCEIRO: ['/admin/clientes', '/admin/financeiro'],
     SUPORTE: ['/admin/clientes'],
     TECNICO: ['/admin/clientes'],
   };
