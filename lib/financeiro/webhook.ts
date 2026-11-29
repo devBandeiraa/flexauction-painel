@@ -126,6 +126,12 @@ export type ResultadoWebhook =
       registroId: string;
       faturaId: string;
       pagamentoId?: string;
+      /**
+       * A cobrança foi recusada, e este cliente precisa saber (tarefa 5.8).
+       * Quem recebe o resultado manda o aviso: o envio é rede, e esta função
+       * é síncrona de propósito — webhook de dinheiro grava e responde.
+       */
+      alertaDeFalha?: { organizationId: string; invoiceId: string; tentativaId: string };
     }
   | {
       ok: true;
@@ -759,13 +765,14 @@ function confirmar(db: Banco, passo: Passo, fatura: FaturaDoEvento): ResultadoWe
       : [recebidoDepois, iso, fatura.id, organizacao],
   );
 
+  const tentativaId = novoId('cbt');
   db.run(
     `INSERT INTO cobranca_tentativas (
        id, organization_id, invoice_id, payment_id, numero, tentado_em, resultado,
        meio, adaptador, gateway_evento_id, criado_em
      ) VALUES (?, ?, ?, ?, ?, ?, 'SUCESSO', ?, ?, ?, ?)`,
     [
-      novoId('cbt'),
+      tentativaId,
       organizacao,
       fatura.id,
       pagamentoId,
@@ -869,13 +876,15 @@ function recusar(db: Banco, passo: Passo, fatura: FaturaDoEvento): ResultadoWebh
     evento.recusaCodigo?.trim() ||
     (evento.status === 'CANCELADA' ? 'CANCELADA_NO_GATEWAY' : 'RECUSA_SEM_CODIGO');
 
+  // O id é guardado: o aviso de falha (tarefa 5.8) usa a tentativa como marco.
+  const tentativaId = novoId('cbt');
   db.run(
     `INSERT INTO cobranca_tentativas (
        id, organization_id, invoice_id, payment_id, numero, tentado_em, resultado,
        meio, erro_codigo, erro_mensagem, adaptador, gateway_evento_id, criado_em
      ) VALUES (?, ?, ?, NULL, ?, ?, 'FALHA', ?, ?, ?, ?, ?, ?)`,
     [
-      novoId('cbt'),
+      tentativaId,
       organizacao,
       fatura.id,
       proximaTentativa(db, fatura.id, organizacao),
@@ -952,6 +961,7 @@ function recusar(db: Banco, passo: Passo, fatura: FaturaDoEvento): ResultadoWebh
     eventoId: evento.eventoId,
     registroId: passo.registroId,
     faturaId: fatura.id,
+    alertaDeFalha: { organizationId: organizacao, invoiceId: fatura.id, tentativaId },
   };
 }
 

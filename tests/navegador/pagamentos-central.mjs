@@ -50,6 +50,9 @@ const { criarAssinaturaDoContrato, mudarStatusDaAssinatura } = await import(
 const { emitirFaturaDoCiclo, mudarStatusDaFatura } = await import(
   '../../lib/financeiro/faturas.ts'
 );
+const { enviarAlertasDeCobranca } = await import(
+  '../../lib/financeiro/alertas.ts'
+);
 const { nomeCookieCsrf, vinculoDe } = await import('../../lib/seguranca/csrf-comum.ts');
 const { gerarTokenCsrf } = await import('../../lib/seguranca/csrf.ts');
 const { CAMPO_CARTAO } = await import('../../lib/financeiro/cartoes-tipos.ts');
@@ -1021,6 +1024,100 @@ try {
       }
     }
   }
+  // -------------------------------------------------------------------------
+  // Os avisos de cobrança na tela (tarefa 5.8)
+  // -------------------------------------------------------------------------
+  //
+  // A rodada real é chamada aqui — não há INSERT de aviso à mão: o que a tela
+  // mostra tem de ser o que o serviço grava. O contato financeiro ganha um
+  // endereço deliberadamente longo e sem espaço, que é o pior caso de quebra
+  // de linha em 320 px.
+  {
+    const conta = CONTAS.find((c) => c.rotulo === 'financeiro');
+    const agora = new Date();
+    db.run(
+      `INSERT INTO organization_contatos
+         (id, organization_id, tipo, nome, email, criado_em, atualizado_em)
+       SELECT 'ctt_aviso_nav', ?, 'FINANCEIRO', 'Contas a pagar e receber', ?, ?, ?
+        WHERE NOT EXISTS (
+          SELECT 1 FROM organization_contatos
+           WHERE organization_id = ? AND tipo = 'FINANCEIRO' AND excluido_em IS NULL
+        )`,
+      [
+        conta.org,
+        'financeiro.contas.a.pagar.e.receber@grupo-alfa-leiloes-e-participacoes.com.br',
+        agora.toISOString(),
+        agora.toISOString(),
+        conta.org,
+      ],
+    );
+
+    // Prazos largos de propósito: a massa tem fatura vencendo e fatura vencida,
+    // e o que interessa aqui é a tela com aviso, não a escolha do prazo (que é
+    // decisão humana e nasce vazia em `.env.example`).
+    process.env.COBRANCA_ALERTA_DIAS_ANTES = '90,30';
+    process.env.COBRANCA_ALERTA_DIAS_DEPOIS = '1';
+    process.env.COBRANCA_ALERTA_NO_VENCIMENTO = '1';
+    const resumo = await enviarAlertasDeCobranca(db, { agora });
+    if (resumo.enviados === 0) {
+      problemas.push(
+        `5-8-avisos: a rodada não mandou nenhum aviso (${JSON.stringify(resumo)}) — ` +
+          'a tela não teria o que mostrar',
+      );
+    }
+
+    const cookies = cookiesDeEscrita(conta);
+    await aba.cookie(NOME_COOKIE.CLIENTE, cookies.sessao, '/central');
+    await aba.cookie(cookies.csrf.nome, cookies.csrf.valor, '/');
+
+    const LER_AVISOS = `(() => {
+      const secao = [...document.querySelectorAll('section')].find((s) =>
+        /^Faturas$/i.test(s.querySelector('h2')?.textContent?.trim() ?? ''),
+      );
+      if (!secao) return JSON.stringify({ temSecao: false });
+      for (const d of secao.querySelectorAll('details')) d.open = true;
+      return JSON.stringify({
+        temSecao: true,
+        texto: secao.innerText,
+        resumos: [...secao.querySelectorAll('summary')].map((s) => s.textContent.trim()),
+      });
+    })()`;
+
+    for (const [rotulo, largura, altura, celular] of LARGURAS) {
+      const nome = `5-8-avisos-${rotulo}`;
+      await aba.tamanho(largura, altura, celular);
+      await aba.ir(`${BASE}${ROTA}`, 1500);
+      const visto = JSON.parse(await aba.avaliar(LER_AVISOS));
+      if (!visto.temSecao) {
+        problemas.push(`${nome}: a seção de faturas não aparece`);
+        continue;
+      }
+      const medida = await aba.avaliar(
+        '`${document.documentElement.scrollWidth}|${window.innerWidth}`',
+      );
+      const [rolagem, janela] = medida.split('|').map(Number);
+      const arquivo = await aba.capturar(`${DESTINO}/${nome}.png`, true);
+      console.log(`${nome} | largura=${rolagem}/${janela} | ${arquivo}`);
+
+      if (rolagem > janela + 1) {
+        problemas.push(`${nome}: a página rola na horizontal (${rolagem} > ${janela})`);
+      }
+      if (!/Avisos enviados/i.test(visto.texto)) {
+        problemas.push(`${nome}: o histórico de avisos não aparece na fatura`);
+      }
+      if (!/grupo-alfa-leiloes-e-participacoes\.com\.br/i.test(visto.texto)) {
+        problemas.push(`${nome}: o aviso não diz para qual endereço foi`);
+      }
+      // O resumo do recolhível não pode prometer um histórico vazio.
+      if (visto.resumos.some((r) => /\(0 /.test(r))) {
+        problemas.push(`${nome}: o resumo do recolhível anuncia "(0 ...)"`);
+      }
+    }
+    delete process.env.COBRANCA_ALERTA_DIAS_ANTES;
+    delete process.env.COBRANCA_ALERTA_DIAS_DEPOIS;
+    delete process.env.COBRANCA_ALERTA_NO_VENCIMENTO;
+  }
+
   // -------------------------------------------------------------------------
   // O bloco de faturas no Painel, na tela do contrato
   // -------------------------------------------------------------------------

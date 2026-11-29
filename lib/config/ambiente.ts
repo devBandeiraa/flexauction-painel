@@ -40,6 +40,33 @@ function booleano(nome: string, padrao: boolean): boolean {
 }
 
 /**
+ * Lista de inteiros não negativos separados por vírgula, do maior para o menor
+ * e sem repetição. Vazia quando a variável não existe: ausência significa
+ * "ninguém definiu", e quem lê decide o que fazer com isso — nunca um padrão
+ * embutido. Valor torto é erro de inicialização, não silêncio: uma lista de
+ * prazos de cobrança lida pela metade avisaria o cliente no dia errado.
+ */
+function listaDeInteiros(nome: string): number[] {
+  const valor = process.env[nome];
+  if (valor === undefined || valor.trim() === '') return [];
+  const numeros = valor
+    .split(',')
+    .map((parte) => parte.trim())
+    .filter((parte) => parte !== '')
+    .map((parte) => {
+      const n = Number.parseInt(parte, 10);
+      if (!Number.isFinite(n) || n < 0 || String(n) !== parte) {
+        throw new Error(
+          `Variável de ambiente ${nome} aceita só inteiros não negativos separados por vírgula.`,
+        );
+      }
+      return n;
+    });
+  return [...new Set(numeros)].sort((a, b) => b - a);
+}
+
+
+/**
  * Endereço local? Decide se o atalho do segredo de desenvolvimento pode valer.
  * Qualquer outro host significa que a aplicação está servindo gente de fora.
  */
@@ -216,6 +243,26 @@ export const config = {
    */
   get pagamentoWebhookSegredo() {
     return texto('PAGAMENTO_WEBHOOK_SEGREDO', '');
+  },
+  /**
+   * Dias **antes** do vencimento em que o aviso de fatura sai, do mais longe
+   * para o mais perto. Nasce **vazia**: quantos dias de antecedência a Flex
+   * avisa é decisão comercial (seção 15 lista a política de cobrança entre as
+   * definições humanas pendentes), e inventar um número aqui faria a
+   * plataforma escrever ao cliente num prazo que ninguém combinou. Vazia, a
+   * rotina não manda aviso de calendário — o de falha de cobrança é evento e
+   * sai sempre.
+   */
+  get cobrancaAlertaDiasAntes() {
+    return listaDeInteiros('COBRANCA_ALERTA_DIAS_ANTES');
+  },
+  /** Dias **depois** do vencimento em que o aviso de atraso sai. Mesma regra. */
+  get cobrancaAlertaDiasDepois() {
+    return listaDeInteiros('COBRANCA_ALERTA_DIAS_DEPOIS');
+  },
+  /** Avisa no próprio dia do vencimento? Também desligado por padrão. */
+  get cobrancaAlertaNoVencimento() {
+    return booleano('COBRANCA_ALERTA_NO_VENCIMENTO', false);
   },
   get whatsappAdaptador() {
     return texto('WHATSAPP_ADAPTADOR', 'dev');

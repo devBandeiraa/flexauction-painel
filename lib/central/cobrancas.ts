@@ -28,6 +28,11 @@
  * requisição: a leitura acha as cobranças das faturas da própria empresa.
  */
 import { exigirEscopo, exigirPermissao, pode } from '../auth/rbac.ts';
+import {
+  ADAPTADOR_RESERVA,
+  eTipoAlertaCobranca,
+  ROTULO_TIPO_ALERTA_COBRANCA,
+} from '../financeiro/alertas-tipos.ts';
 import type { Banco } from '../db/driver.ts';
 import { formatarReais } from '../dominio/dinheiro.ts';
 import {
@@ -79,9 +84,25 @@ export type TentativaNaCentral = {
 };
 
 /** O histórico de cobrança de uma fatura. */
+export type AvisoNaCentral = {
+  id: string;
+  /** O que motivou o aviso, em português. */
+  rotulo: string;
+  assunto: string;
+  destinatario: string;
+  enviadoEm: string;
+};
+
 export type CobrancasDaFatura = {
   tentativas: TentativaNaCentral[];
   pagamentos: PagamentoNaCentral[];
+  /**
+   * Os avisos de cobrança que a plataforma mandou sobre esta fatura (tarefa
+   * 5.8). Ficam à vista do cliente porque "vocês nunca me avisaram" é a
+   * segunda frase de toda discussão de cobrança, e a primeira é "para qual
+   * e-mail?" — por isso o endereço aparece junto.
+   */
+  avisos: AvisoNaCentral[];
 };
 
 export type CobrancasNaCentral = {
@@ -117,6 +138,15 @@ type LinhaPagamento = {
   recebido_em: string | null;
   estornado_em: string | null;
   comprovante_referencia: string | null;
+};
+
+type LinhaAviso = {
+  id: string;
+  invoice_id: string;
+  tipo: string;
+  assunto: string;
+  destinatarios: string;
+  enviado_em: string;
 };
 
 function meioRotulo(meio: string): string {
@@ -168,11 +198,30 @@ export function minhasCobrancas(db: Banco, ctx: Contexto): CobrancasNaCentral {
     [organizacao, LIMITE_COBRANCAS_NA_CENTRAL],
   );
 
+  // Os avisos da mesma empresa, pela mesma regra das outras duas consultas:
+  // colunas nomeadas uma a uma e `organization_id` no WHERE. O corpo do
+  // e-mail não é lido — ele não está no banco, e o assunto é o que a tela
+  // mostra.
+  //
+  // Reserva **não** é aviso: a linha nasce antes do envio para travar o
+  // marco, e enquanto o adaptador for o sentinela o e-mail ainda não saiu.
+  // Mostrá-la diria ao cliente que ele foi avisado sobre dinheiro quando
+  // nada chegou — e o processo que morreu no meio do envio deixa exatamente
+  // essa linha para trás (achado da revisão).
+  const avisos = db.query<LinhaAviso>(
+    `SELECT id, invoice_id, tipo, assunto, destinatarios, enviado_em
+       FROM cobranca_alertas
+      WHERE organization_id = ? AND adaptador <> ?
+      ORDER BY enviado_em DESC
+      LIMIT ?`,
+    [organizacao, ADAPTADOR_RESERVA, LIMITE_COBRANCAS_NA_CENTRAL],
+  );
+
   const porFatura: Record<string, CobrancasDaFatura> = {};
   const entrada = (faturaId: string): CobrancasDaFatura => {
     const atual = porFatura[faturaId];
     if (atual) return atual;
-    const nova: CobrancasDaFatura = { tentativas: [], pagamentos: [] };
+    const nova: CobrancasDaFatura = { tentativas: [], pagamentos: [], avisos: [] };
     porFatura[faturaId] = nova;
     return nova;
   };
@@ -207,6 +256,21 @@ export function minhasCobrancas(db: Banco, ctx: Contexto): CobrancasNaCentral {
       recebidoEm: linha.recebido_em ? dataHoraBR(linha.recebido_em) : null,
       estornadoEm: linha.estornado_em ? dataHoraBR(linha.estornado_em) : null,
       comprovanteReferencia: linha.comprovante_referencia,
+    });
+  }
+
+  for (const linha of avisos) {
+    // Tipo fora do catálogo não é maquiado: a tela diria ao cliente que foi
+    // avisado de algo diferente do que está gravado.
+    if (!eTipoAlertaCobranca(linha.tipo)) {
+      throw new Error(`tipo de aviso de cobrança fora do catálogo: ${linha.tipo}`);
+    }
+    entrada(linha.invoice_id).avisos.push({
+      id: linha.id,
+      rotulo: ROTULO_TIPO_ALERTA_COBRANCA[linha.tipo],
+      assunto: linha.assunto,
+      destinatario: linha.destinatarios,
+      enviadoEm: dataHoraBR(linha.enviado_em),
     });
   }
 

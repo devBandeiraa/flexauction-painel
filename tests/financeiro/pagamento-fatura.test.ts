@@ -33,6 +33,7 @@ import { eventosDaEntidade } from '../ajuda/auditoria-bruta.ts';
 import { criarArmazenamentoLocal } from '../../lib/integracoes/armazenamento/index.ts';
 import { EscopoIncorretoError, PermissaoNegadaError } from '../../lib/auth/rbac.ts';
 import { definirEscritor } from '../../lib/log.ts';
+import { definirPortaEmail } from '../../lib/integracoes/email/index.ts';
 import {
   criarPortaPagamentoDev,
   GatewayIndisponivelError,
@@ -353,6 +354,68 @@ describe('recusa vira falha com motivo', () => {
     assert.equal(tentativas[0]?.resultado, 'FALHA');
     assert.equal(tentativas[0]?.erro_codigo, 'sem_saldo');
     assert.match(tentativas[0]?.erro_mensagem ?? '', /limite/i);
+  });
+
+  test('a recusa avisa o cliente, uma vez por tentativa (tarefa 5.8)', async () => {
+    const { c, faturaId } = await comFaturaAberta();
+    const ctx = ctxFinanceiro(c.db);
+    await comCartao(c, ctx);
+    // O aviso vai para o contato de cobrança da empresa, e sem ele nada sai —
+    // por isso o cenário ganha um.
+    c.db.run(
+      `INSERT INTO organization_contatos (id, organization_id, tipo, nome, email, criado_em, atualizado_em)
+       VALUES ('ctt_a_fin', 'org_a', 'FINANCEIRO', 'Financeiro Alfa', 'fin@alfa.test', ?, ?)`,
+      [T0.toISOString(), T0.toISOString()],
+    );
+
+    const enviadas: Array<{ assunto: string; texto: string; etiqueta: string }> = [];
+    definirPortaEmail({
+      adaptador: 'falso',
+      realizaOperacaoReal: false,
+      async enviar(mensagem) {
+        enviadas.push({
+          assunto: mensagem.assunto,
+          texto: mensagem.texto,
+          etiqueta: mensagem.etiqueta,
+        });
+        return {
+          id: `env_${enviadas.length}`,
+          adaptador: 'falso',
+          enviadoEm: T0.toISOString(),
+          repetido: false,
+        };
+      },
+    });
+
+    try {
+      const r = await pagarFaturaDaCentral(
+        c.db,
+        ctx,
+        { faturaId },
+        ESCRITA,
+        portaFalsa('RECUSADA'),
+      );
+      assert.equal(r.ok, false);
+
+      assert.equal(enviadas.length, 1);
+      assert.equal(enviadas[0]?.etiqueta, 'cobranca.alerta.falha_cobranca');
+      assert.match(enviadas[0]?.assunto ?? '', /Não conseguimos cobrar/);
+      // A frase do gateway não atravessa para o cliente (D-345): o aviso fala
+      // de cartão, e o "sem limite disponível" fica na tentativa, no Painel.
+      assert.doesNotMatch(enviadas[0]?.texto ?? '', /limite disponível/i);
+
+      // O marco é a tentativa, e ela é única: a linha do aviso também.
+      const avisos = c.db.query<{ marco: string; tipo: string }>(
+        'SELECT marco, tipo FROM cobranca_alertas WHERE organization_id = ?',
+        ['org_a'],
+      );
+      assert.equal(avisos.length, 1);
+      assert.equal(avisos[0]?.tipo, 'FALHA_COBRANCA');
+      const tentativas = tentativasNoBanco(c.db, faturaId);
+      assert.equal(avisos[0]?.marco, `tentativa:${tentativas[0]?.id}`);
+    } finally {
+      definirPortaEmail(null);
+    }
   });
 
   test('gateway que não responde não registra tentativa nenhuma', async () => {

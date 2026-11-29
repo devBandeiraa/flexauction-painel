@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
-import { CheckCircle2, FileText, Receipt, XCircle } from 'lucide-react';
+import { CheckCircle2, FileText, Mail, Receipt, XCircle } from 'lucide-react';
 import { Aviso } from '@/components/ui/Aviso';
 import { Botao } from '@/components/ui/Botao';
 import { Etiqueta } from '@/components/ui/Etiqueta';
@@ -135,6 +135,20 @@ function HistoricoDaFatura({
   const ultima = cobrancas.tentativas[0];
   const falhaRecente = ultima?.resultado === 'FALHA' ? ultima.falha : null;
 
+  // O resumo conta **tudo** o que a fatura tem, na ordem em que o recolhível
+  // mostra. Fatura paga por conciliação manual não tem tentativa, e fatura só
+  // avisada não tem nenhuma das duas: anunciar só a primeira contagem não-vazia
+  // esconderia as outras listas que vão abrir ali embaixo.
+  const contagem = (quantidade: number, singular: string, plural: string) =>
+    quantidade > 0 ? `${quantidade} ${quantidade === 1 ? singular : plural}` : null;
+  const resumo = [
+    contagem(quantas, 'tentativa', 'tentativas'),
+    contagem(cobrancas.pagamentos.length, 'pagamento', 'pagamentos'),
+    contagem(cobrancas.avisos.length, 'aviso', 'avisos'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <>
       {falhaRecente ? (
@@ -152,11 +166,7 @@ function HistoricoDaFatura({
             {/* Fatura paga por conciliação manual não tem tentativa nenhuma, e
                 "(0 tentativas)" diria que nada aconteceu numa fatura que tem
                 pagamento. Nesse caso o resumo conta os pagamentos. */}
-            {quantas > 0
-              ? ` (${quantas}${quantas === 1 ? ' tentativa' : ' tentativas'})`
-              : ` (${cobrancas.pagamentos.length}${
-                  cobrancas.pagamentos.length === 1 ? ' pagamento' : ' pagamentos'
-                })`}
+            {resumo ? ` (${resumo})` : ''}
           </span>
           <span className="hidden group-open:inline">Esconder as cobranças desta fatura</span>
           <span className="sr-only"> — fatura de {competencia}</span>
@@ -208,6 +218,31 @@ function HistoricoDaFatura({
               </li>
             ))}
           </ul>
+        ) : null}
+
+        {cobrancas.avisos.length > 0 ? (
+          <div className="mt-2.5 border-t border-line pt-2.5">
+            <p className="text-xs font-medium text-ink">Avisos enviados</p>
+            <ul className="mt-1.5 space-y-1.5">
+              {cobrancas.avisos.map((aviso) => (
+                <li key={aviso.id} className="flex items-start gap-2 text-xs leading-relaxed">
+                  <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 break-words text-muted">
+                    <span className="font-medium text-ink">{aviso.rotulo}</span>
+                    {' · '}
+                    {aviso.enviadoEm}
+                    {/* `anywhere` e não `break-all`: endereço de e-mail longo
+                        quebra nos pontos e arrobas que ele já tem, e só parte
+                        uma palavra quando não houver outro jeito — em 320 px
+                        ele não cabe inteiro de nenhuma forma. */}
+                    <span className="mt-0.5 block max-w-[62ch] break-words [overflow-wrap:anywhere]">
+                      Para {aviso.destinatario}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : null}
       </details>
     </>

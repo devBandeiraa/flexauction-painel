@@ -48,6 +48,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { banco } from '@/lib/db/driver';
 import { ipDaRequisicao } from '@/lib/seguranca/requisicao';
 import { consumirLimite } from '@/lib/seguranca/limite';
+import { alertarFalhaDeCobranca } from '@/lib/financeiro/alertas';
 import { receberEventoDoGateway } from '@/lib/financeiro/webhook';
 
 export const dynamic = 'force-dynamic';
@@ -125,6 +126,14 @@ export async function POST(requisicao: NextRequest): Promise<NextResponse> {
   );
 
   if (resultado.ok) {
+    // Cobrança recusada avisa o cliente (tarefa 5.8). Aqui e não dentro de
+    // `receberEventoDoGateway`, que é síncrona de propósito: o envio é rede, e
+    // ele acontece depois de o evento estar gravado. O envio não lança, então
+    // um aviso que falhe não transforma um evento aplicado em erro 500 — o
+    // gateway reenviaria um evento que já surtiu efeito.
+    if (resultado.situacao === 'APLICADO' && resultado.alertaDeFalha) {
+      await alertarFalhaDeCobranca(banco(), resultado.alertaDeFalha);
+    }
     return NextResponse.json({ situacao: resultado.situacao }, { status: 200 });
   }
 

@@ -73,6 +73,8 @@ export type PrefixoId =
   | 'cbt'
   // Evento de webhook do gateway (022_webhook_pagamento.sql, tarefa 5.6).
   | 'gwe'
+  // Aviso de cobrança enviado (023_alertas_cobranca.sql, tarefa 5.8).
+  | 'cba'
   // Documento da porta de emissão fiscal (seções 6.5 e 9, tarefa 5.13). Não há
   // tabela: a nota vive no emissor, e o id passa a ser o dele quando houver
   // fornecedor contratado.

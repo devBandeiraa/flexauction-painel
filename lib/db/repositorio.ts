@@ -86,6 +86,10 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   // pertence a empresa nenhuma —, e por isso toda leitura dela filtra por
   // empresa explicitamente, como as demais.
   gateway_eventos: 'organization_id',
+  // Avisos de cobrança enviados (023, tarefa 5.8). O histórico é do cliente e
+  // aparece na Central: leitura sem filtro mostraria a uma empresa para qual
+  // endereço a outra foi avisada.
+  cobranca_alertas: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {

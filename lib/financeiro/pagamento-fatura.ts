@@ -32,6 +32,7 @@
  * pagamento + fatura + tentativa + trilha, que entra inteiro ou não entra.
  */
 import { registrarAlteracao, registrarEvento } from '../auditoria.ts';
+import { alertarFalhaDeCobranca } from './alertas.ts';
 import type { Ator, Origem } from '../auditoria.ts';
 import type { ChavePermissao } from '../auth/permissoes.ts';
 import { exigirEscopo, pode } from '../auth/rbac.ts';
@@ -116,6 +117,13 @@ export type ResultadoPagamento =
       motivo: MotivoRecusaPagamento;
       /** O que o fornecedor disse, quando disse algo legível. */
       detalhe?: string;
+      /**
+       * A tentativa que acabou de ser gravada, quando a recusa veio do
+       * gateway. É dela que o aviso de falha (tarefa 5.8) tira o marco: o
+       * e-mail sai **fora** da transação, e quem o manda precisa saber qual
+       * acontecimento está avisando.
+       */
+      tentativaId?: string;
     };
 
 export type ContextoDeEscritaPagamento = {
@@ -460,6 +468,7 @@ function registrarDesfecho(
         ok: false,
         motivo: 'recusada',
         detalhe: cobranca.recusaMotivo ?? cobranca.recusaCodigo,
+        tentativaId,
       };
     }
 
@@ -568,8 +577,13 @@ export async function pagarFaturaDaCentral(
   // pode ler a linha de outra. Adaptador que devolva um id já usado por outra
   // empresa não derruba a Central com um 500: vira a mesma recusa em
   // português, e nada é gravado.
+  //
+  // O desfecho primeiro, o aviso depois. Esta é a ordem que importa: o
+  // pagamento é o fato, e o e-mail é consequência dele — mandar o aviso antes
+  // de gravar arriscaria avisar de uma falha que não ficou registrada.
+  let desfecho: ResultadoPagamento;
   try {
-    return registrarDesfecho(
+    desfecho = registrarDesfecho(
       db,
       {
         fatura,
@@ -583,9 +597,11 @@ export async function pagarFaturaDaCentral(
       cobranca,
     );
   } catch (erro) {
-    if (/UNIQUE constraint failed: payments\.gateway_pagamento_id/i.test(
-      erro instanceof Error ? erro.message : '',
-    )) {
+    if (
+      /UNIQUE constraint failed: payments\.gateway_pagamento_id/i.test(
+        erro instanceof Error ? erro.message : '',
+      )
+    ) {
       log.error('pagamento.fatura.id_de_cobranca_repetido', {
         organizacaoId: organizacao,
         faturaId: fatura.id,
@@ -595,5 +611,19 @@ export async function pagarFaturaDaCentral(
     }
     throw erro;
   }
-}
 
+  // Cobrança recusada avisa o cliente (tarefa 5.8, seção 5.5). Fora da
+  // transação, porque é rede; sem `await` solto, porque promessa não aguardada
+  // morre com a resposta do servidor; e sem `try`, porque
+  // `alertarFalhaDeCobranca` não lança — aviso que falha não desfaz pagamento.
+  if (!desfecho.ok && desfecho.motivo === 'recusada' && desfecho.tentativaId) {
+    await alertarFalhaDeCobranca(db, {
+      organizationId: organizacao,
+      invoiceId: fatura.id,
+      tentativaId: desfecho.tentativaId,
+      agora,
+    });
+  }
+
+  return desfecho;
+}
