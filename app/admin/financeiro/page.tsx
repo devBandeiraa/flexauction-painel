@@ -13,6 +13,7 @@ import {
   filtroDeContas,
   opcoesDosFiltros,
 } from '@/lib/financeiro/interno/contas-a-receber';
+import { ROTA_CONCILIACAO } from '@/lib/financeiro/interno/conciliacao';
 import { sairDoPainel } from '../acoes';
 
 export const metadata: Metadata = {
@@ -82,14 +83,25 @@ export default function FinanceiroPage({
 
           {/* Só quem emite vê o atalho: botão que leva a uma tela de "sem
               permissão" ensina errado o que o sistema faz. */}
-          {podeEditar ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {/* A conciliação é leitura antes de ser escrita: quem só lê também
+                precisa ver divergência, então o atalho não depende de
+                `financeiro.editar`. */}
+            <Link
+              href={ROTA_CONCILIACAO}
+              className="inline-flex h-10 items-center rounded-md border border-line-strong bg-surface px-4 text-[0.875rem] font-medium text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
+            >
+              Conciliação
+            </Link>
+            {podeEditar ? (
             <Link
               href={`${CAMINHO}/avulsa`}
               className="inline-flex h-10 items-center rounded-md bg-coral px-4 text-[0.875rem] font-medium text-white shadow-[0_1px_2px_rgba(16,24,40,0.08)] transition-colors duration-150 hover:bg-coral-deep focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
             >
               Nova cobrança avulsa
             </Link>
-          ) : null}
+            ) : null}
+          </div>
         </div>
 
         <ContasAReceber
