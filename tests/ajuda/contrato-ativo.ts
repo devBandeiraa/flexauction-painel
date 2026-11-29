@@ -82,7 +82,23 @@ function comLead(c: Cenario, organizacao: string, leadId: string, cnpj: string):
 export async function comContratoVigente(
   c: Cenario,
   armazenamento: PortaArmazenamento,
-  opcoes: { organizacao?: string; leadId?: string; cnpj?: string; base?: Date } = {},
+  opcoes: {
+    organizacao?: string;
+    leadId?: string;
+    cnpj?: string;
+    base?: Date;
+    /**
+     * A mensalidade do contrato, em centavos.
+     *
+     * Existe para o teste de isolamento financeiro (5.15): com o mesmo valor
+     * nas duas empresas, a superfície de dinheiro fica sem agulha — leitura que
+     * devolve só valor e estado passaria na varredura mesmo lendo a empresa
+     * errada. Quem não precisa de valor distinto não passa nada.
+     */
+    mensalidadeCentavos?: number;
+    /** A descrição do item da proposta, pela mesma razão do valor. */
+    descricaoDoItem?: string;
+  } = {},
 ): Promise<{ contratoId: string; versaoId: string }> {
   const organizacao = opcoes.organizacao ?? 'org_a';
   const leadId = opcoes.leadId ?? `led_ctr_${organizacao}`;
@@ -131,8 +147,8 @@ export async function comContratoVigente(
       propostaId,
       categoria: 'MENSALIDADE' as const,
       recorrencia: 'MENSAL' as const,
-      descricao: 'Mensalidade da plataforma',
-      valorUnitarioCentavos: 250_000,
+      descricao: opcoes.descricaoDoItem ?? 'Mensalidade da plataforma',
+      valorUnitarioCentavos: opcoes.mensalidadeCentavos ?? 250_000,
     },
     passo(2),
   );
