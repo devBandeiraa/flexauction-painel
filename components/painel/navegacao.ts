@@ -32,6 +32,15 @@ export function navegacaoDoPainel(ctx: Contexto, caminhoAtual: string): ItemNave
     itens.push({ rotulo: 'Clientes', href: '/admin/clientes' });
   }
 
+  // O financeiro depois da carteira: a conta a receber só existe depois de o
+  // cliente existir, e é nessa ordem que a equipe trabalha. Atrás de
+  // `financeiro.ler`, que o papel financeiro e o administrador master têm —
+  // e a permissão é conferida, não presumida, porque a seção 6.6 deixa a Flex
+  // editar papéis.
+  if (pode(ctx, 'financeiro.ler')) {
+    itens.push({ rotulo: 'Financeiro', href: '/admin/financeiro' });
+  }
+
   // Configuração vem depois do trabalho, e só para quem configura: hoje é o
   // administrador master, o único papel com `catalogo_documento.gerenciar`
   // (migração `010`). Quem não tem a permissão não vê o item, porque menu que
