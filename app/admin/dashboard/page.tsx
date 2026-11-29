@@ -2,11 +2,13 @@ import type { Metadata } from 'next';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { DashboardCarteira } from '@/components/painel/DashboardCarteira';
+import { DashboardReceita } from '@/components/painel/DashboardReceita';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { pode } from '@/lib/auth/rbac';
 import { Aviso } from '@/components/ui/Aviso';
 import { banco } from '@/lib/db/driver';
 import { PERMISSAO_LEITURA_EXECUTIVA, visaoDaCarteira } from '@/lib/metricas/carteira';
+import { visaoDaReceita } from '@/lib/metricas/receita';
 import { sairDoPainel } from '../acoes';
 
 /**
@@ -55,7 +57,12 @@ export default function DashboardExecutivoPage() {
     );
   }
 
-  const visao = visaoDaCarteira(db, ctx, new Date());
+  // Um instante só para as duas visões: dois `new Date()` daria à carteira e à
+  // receita dias de referência diferentes na virada da meia-noite, e a tela
+  // declara um único dia de referência no pé.
+  const agora = new Date();
+  const visao = visaoDaCarteira(db, ctx, agora);
+  const receita = visaoDaReceita(db, ctx, agora);
 
   return (
     <MolduraPainel {...moldura}>
@@ -65,12 +72,14 @@ export default function DashboardExecutivoPage() {
             Visão executiva
           </h1>
           <p className="max-w-[70ch] text-sm text-muted">
-            A carteira de clientes como ela está hoje e como andou nos últimos doze meses. Os
-            números de receita e os da operação entram nesta tela nas próximas entregas da fase.
+            A carteira de clientes e a receita como estão hoje, e como andaram nos últimos doze
+            meses. Os números da operação entram nesta tela na próxima entrega da fase.
           </p>
         </div>
 
         <DashboardCarteira visao={visao} />
+
+        <DashboardReceita receita={receita} />
       </div>
     </MolduraPainel>
   );

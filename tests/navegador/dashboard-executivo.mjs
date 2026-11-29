@@ -1,6 +1,6 @@
 /**
- * Verificação no navegador da visão executiva do Painel — carteira
- * (tarefa 7.1, seção 6.1).
+ * Verificação no navegador da visão executiva do Painel — carteira e receita
+ * (tarefas 7.1 e 7.2, seção 6.1).
  *
  *     CHROMIUM_BIN=<chromium> node tests/navegador/dashboard-executivo.mjs
  *
@@ -101,6 +101,51 @@ const EMPRESAS = [
   },
 ];
 
+/**
+ * Faturas da verificação da receita (tarefa 7.2).
+ *
+ * Três, uma para cada desenho que a seção de receita tem: uma vencida (entra em
+ * vencido e faz a tabela de devedores existir, com a razão social de 140
+ * caracteres como pior caso), uma a vencer (entra em "em aberto" e na previsão
+ * sem entrar em vencido) e uma paga (entra em faturado e recebido, e não em
+ * conta a receber).
+ *
+ * As datas são relativas ao dia de hoje, e não fixas: um vencimento fixo vira
+ * atraso de anos conforme o tempo passa, e a fatura "a vencer" deixaria de
+ * existir no dia seguinte ao escrito.
+ */
+const diaEm = (dias) =>
+  new Date(hoje.getTime() + dias * 86_400_000).toISOString().slice(0, 10);
+
+const VENCIDA_EM = diaEm(-40);
+const A_VENCER_EM = diaEm(20);
+const PAGA_EM = diaEm(-90);
+
+const FATURAS = [
+  {
+    id: 'inv_verif72_a',
+    org: 'org_verif71_a',
+    numero: 'V72-0001',
+    vencimento: VENCIDA_EM,
+    itens: [{ tipo: 'MENSALIDADE', quantidade: 1, unitario: 123_400 }],
+  },
+  {
+    id: 'inv_verif72_b',
+    org: 'org_verif71_c',
+    numero: 'V72-0002',
+    vencimento: A_VENCER_EM,
+    itens: [{ tipo: 'IMPLANTACAO', quantidade: 1, unitario: 250_000 }],
+  },
+  {
+    id: 'inv_verif72_c',
+    org: 'org_verif71_b',
+    numero: 'V72-0003',
+    vencimento: PAGA_EM,
+    itens: [{ tipo: 'SERVICO_ADICIONAL', quantidade: 2, unitario: 12_500 }],
+    paga: true,
+  },
+];
+
 const CONTAS = [
   {
     rotulo: 'financeiro',
@@ -129,6 +174,17 @@ const CONTAS = [
 ];
 
 function limpar() {
+  // A fatura é apagada **primeiro**, e só então o pagamento e os itens: dois
+  // gatilhos (item de fatura apresentada, pagamento recebido) barram a remoção
+  // enquanto a fatura existe, e deixam passar quando ela já não está lá. O
+  // gatilho que barra item apagado à mão
+  // de fatura já apresentada, e deixa passar o cascade (a fatura já não existe
+  // quando ele roda).
+  for (const f of FATURAS) {
+    db.run('DELETE FROM invoices WHERE id = ?', [f.id]);
+    db.run('DELETE FROM payments WHERE invoice_id = ?', [f.id]);
+    db.run('DELETE FROM invoice_itens WHERE invoice_id = ?', [f.id]);
+  }
   for (const e of EMPRESAS) {
     db.run('DELETE FROM organization_status_transicoes WHERE organization_id = ?', [e.id]);
     db.run('DELETE FROM organizations WHERE id = ?', [e.id]);
@@ -189,6 +245,62 @@ function semear() {
       [`mem_${c.usuario}`, c.usuario, c.papel, ts, ts],
     );
   }
+
+  // As faturas nascem rascunho e andam pelos estados, como os gatilhos de
+  // `021_financeiro.sql` exigem: abrir por `INSERT` direto é recusado, e com
+  // razão — abertura e pagamento são atos com data.
+  for (const f of FATURAS) {
+    let passo = 0;
+    const proximo = () => new Date(hoje.getTime() + (passo += 1000)).toISOString();
+    db.run(
+      `INSERT INTO invoices (id, organization_id, subscription_id, numero, competencia,
+                             status, status_em, vencimento_em, valor_total_centavos,
+                             valor_pago_centavos, criado_em, atualizado_em)
+       VALUES (?, ?, NULL, ?, ?, 'RASCUNHO', ?, ?, 0, 0, ?, ?)`,
+      [f.id, f.org, f.numero, f.vencimento.slice(0, 7), ts, f.vencimento, ts, ts],
+    );
+    let total = 0;
+    f.itens.forEach((item, indice) => {
+      total += item.quantidade * item.unitario;
+      db.run(
+        `INSERT INTO invoice_itens (id, organization_id, invoice_id, ordem, descricao,
+                                    tipo_receita, quantidade, valor_unitario_centavos, criado_em)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          `${f.id}_i${indice}`,
+          f.org,
+          f.id,
+          indice + 1,
+          'Item da verificação 7.2',
+          item.tipo,
+          item.quantidade,
+          item.unitario,
+          ts,
+        ],
+      );
+    });
+    db.run(
+      `UPDATE invoices SET status = 'ABERTA', status_em = ?, aberta_em = ?,
+              valor_total_centavos = ?, atualizado_em = ? WHERE id = ?`,
+      [proximo(), ts, total, ts, f.id],
+    );
+    if (f.paga) {
+      db.run(
+        `INSERT INTO payments (id, organization_id, invoice_id, status, valor_centavos, meio,
+                               origem, justificativa, registrado_por_user_id, recebido_em,
+                               criado_em, atualizado_em)
+         VALUES (?, ?, ?, 'RECEBIDO', ?, 'PIX', 'MANUAL', 'Pagamento da verificação 7.2',
+                 ?, ?, ?, ?)`,
+        [`${f.id}_p`, f.org, f.id, total, CONTAS[0].usuario, ts, ts, ts],
+      );
+      db.run(
+        `UPDATE invoices SET valor_pago_centavos = ?, status = 'PAGA', status_em = ?,
+                pago_em = ?, atualizado_em = ? WHERE id = ?`,
+        [total, proximo(), ts, ts, f.id],
+      );
+    }
+  }
+
 }
 
 /**
@@ -213,7 +325,24 @@ function esperadoDoBanco() {
     `SELECT COUNT(*) AS total FROM organizations
       WHERE cliente_desde IS NULL AND excluido_em IS NULL`,
   );
-  return { por, total, interessados: interessados?.total ?? 0 };
+  // O MRR que a tela deve mostrar, lido do banco com o **mesmo** universo do
+  // módulo (assinatura que cobra, de empresa promovida e não excluída). O
+  // banco de desenvolvimento tem a sua própria massa, então o número não pode
+  // ser uma constante escrita aqui.
+  const mrr = db.one(
+    `SELECT COUNT(*) AS assinaturas, COALESCE(SUM(s.valor_mensal_centavos), 0) AS soma
+       FROM subscriptions s
+       JOIN organizations o
+         ON o.id = s.organization_id AND o.excluido_em IS NULL AND o.cliente_desde IS NOT NULL
+      WHERE s.status IN ('ATIVA', 'EM_ATRASO')`,
+  );
+  return {
+    por,
+    total,
+    interessados: interessados?.total ?? 0,
+    assinaturas: mrr?.assinaturas ?? 0,
+    mrrCentavos: mrr?.soma ?? 0,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -317,6 +446,17 @@ const MEDIR = `(() => {
       return pe ? [...pe.querySelectorAll('th, td')].map(texto) : [];
     })(),
     evolucao: celulas(porId('exec-evolucao')),
+    receitaTipos: celulas(porId('exec-receita-composicao')),
+    receitaTiposPe: (() => {
+      const sec = porId('exec-receita-composicao');
+      if (!sec) return [];
+      return [...sec.querySelectorAll('tfoot tr')].map((tr) =>
+        [...tr.querySelectorAll('th, td')].map(texto),
+      );
+    })(),
+    devedores: celulas(porId('exec-receita-contas')),
+    temSecaoReceita: porId('exec-receita') !== null,
+    temPrevista: porId('exec-receita-prevista') !== null,
     navegacao: [...document.querySelectorAll('nav a')].map(texto),
     links: [...principal.querySelectorAll('a')].map((a) => ({
       href: new URL(a.getAttribute('href'), location.origin).pathname,
@@ -337,6 +477,7 @@ const ROTAS_PERMITIDAS = [
   '/admin/funil',
   '/admin/clientes',
   '/admin/financeiro',
+  '/admin/financeiro/relatorios',
   '/admin/infraestrutura',
   '/admin/implantacao',
   '/admin/releases',
@@ -373,6 +514,9 @@ async function medir(nome, url) {
     );
   }
   for (const link of m.links) {
+    // A ficha do cliente é rota dinâmica: o devedor da inadimplência aponta para
+    // ela, e listar cada id numa lista fixa seria lista que envelhece.
+    if (/^[/]admin[/]clientes[/][A-Za-z0-9_-]+$/.test(link.href)) continue;
     if (!ROTAS_PERMITIDAS.includes(link.href)) {
       problemas.push(`${nome}: link "${link.rotulo}" leva a ${link.href}, que não existe`);
     }
@@ -485,6 +629,116 @@ try {
       if (!/mês atual/i.test(ultima[0] ?? '')) {
         problemas.push(`${nome}: a última linha da evolução não está marcada como mês atual`);
       }
+
+      // ---------------------------------------------------------------------
+      // Receita (tarefa 7.2)
+      // ---------------------------------------------------------------------
+      if (!m.temSecaoReceita) {
+        problemas.push(`${nome}: a seção de receita não apareceu na tela`);
+      }
+
+      if (!conta.ticket) {
+        // Sem `financeiro.ler`, a seção diz o motivo e nenhum valor de receita
+        // escapa — nem o MRR, nem o vencido.
+        if (!/não tem acesso aos números de receita/i.test(m.corpoTexto)) {
+          problemas.push(`${nome}: a receita não disse por que está indisponível`);
+        }
+        if (rotulos.some((r) => r.toUpperCase() === 'MRR')) {
+          problemas.push(`${nome}: o MRR apareceu para quem não tem financeiro.ler`);
+        }
+        if (m.devedores.length > 0 || m.receitaTipos.length > 0) {
+          problemas.push(`${nome}: tabela de receita desenhada para quem não tem acesso`);
+        }
+        continue;
+      }
+
+      for (const esperado of ['MRR', 'ARR', 'FATURADO NO MÊS', 'VENCIDO', 'EM ABERTO',
+                              'TAXA DE INADIMPLÊNCIA', 'FATURADO A VENCER', 'PROJEÇÃO']) {
+        if (!rotulos.some((r) => r.toUpperCase() === esperado)) {
+          problemas.push(
+            `${nome}: a receita não tem "${esperado}" (tem ${JSON.stringify(rotulos)})`,
+          );
+        }
+      }
+
+      // O MRR da tela é a soma que o banco tem, em reais.
+      const mrr = m.faixa.find((f) => f.rotulo.toUpperCase() === 'MRR');
+      const arr = m.faixa.find((f) => f.rotulo.toUpperCase() === 'ARR');
+      if (ESPERADO.assinaturas === 0) {
+        if (!/—/.test(mrr?.valor ?? '')) {
+          problemas.push(`${nome}: sem assinatura cobrando, o MRR apareceu como "${mrr?.valor}"`);
+        }
+      } else {
+        const mrrNaTela = numeroDe(mrr?.valor);
+        if (Math.abs((mrrNaTela ?? 0) * 100 - ESPERADO.mrrCentavos) > 1) {
+          problemas.push(
+            `${nome}: o MRR da tela é ${mrr?.valor} e o banco soma ${ESPERADO.mrrCentavos} centavos`,
+          );
+        }
+        const arrNaTela = numeroDe(arr?.valor);
+        if (Math.abs((arrNaTela ?? 0) - (mrrNaTela ?? 0) * 12) > 0.02) {
+          problemas.push(`${nome}: o ARR (${arr?.valor}) não é doze vezes o MRR (${mrr?.valor})`);
+        }
+      }
+
+      // Vencido nunca é maior que o que está em aberto, e a taxa é a razão dos
+      // dois: é a conferência que pega agregado somado com universo diferente.
+      const emAberto = numeroDe(m.faixa.find((f) => f.rotulo.toUpperCase() === 'EM ABERTO')?.valor) ?? 0;
+      const vencidoFaixa = m.faixa.filter((f) => f.rotulo.toUpperCase() === 'VENCIDO');
+      const vencido = numeroDe(vencidoFaixa[vencidoFaixa.length - 1]?.valor) ?? 0;
+      const taxa = numeroDe(
+        m.faixa.find((f) => f.rotulo.toUpperCase() === 'TAXA DE INADIMPLÊNCIA')?.valor,
+      );
+      if (vencido > emAberto + 0.01) {
+        problemas.push(`${nome}: o vencido (${vencido}) é maior que o em aberto (${emAberto})`);
+      }
+      if (emAberto > 0 && taxa !== null) {
+        const esperada = (vencido / emAberto) * 100;
+        if (Math.abs(taxa - esperada) > 0.15) {
+          problemas.push(
+            `${nome}: a taxa de inadimplência é ${taxa}% e vencido/em aberto dá ${esperada.toFixed(1)}%`,
+          );
+        }
+      }
+      // A massa tem uma fatura vencida: a tabela de devedores tem de existir e
+      // trazer a empresa de razão social longa.
+      if (m.devedores.length === 0) {
+        problemas.push(`${nome}: nenhum devedor listado, e a massa tem uma fatura vencida`);
+      }
+      const somaDevedores = m.devedores.reduce((soma, linha) => soma + (numeroDe(linha[1]) ?? 0), 0);
+      if (somaDevedores > vencido + 0.01) {
+        problemas.push(
+          `${nome}: os devedores listados somam ${somaDevedores} e o vencido total é ${vencido}`,
+        );
+      }
+
+      // Faturado por tipo: as linhas fecham com o total do pé, e o recebido
+      // nunca passa o faturado.
+      if (m.receitaTipos.length === 0) {
+        problemas.push(`${nome}: a composição da receita está vazia, e a massa tem faturas`);
+      }
+      const somaTipos = m.receitaTipos.reduce((soma, l) => soma + (numeroDe(l[1]) ?? 0), 0);
+      const totalFaturado = numeroDe(m.receitaTiposPe[0]?.[1]);
+      const recebido = numeroDe(m.receitaTiposPe[1]?.[1]) ?? 0;
+      if (totalFaturado !== null && Math.abs(somaTipos - totalFaturado) > 0.01) {
+        problemas.push(
+          `${nome}: os tipos de receita somam ${somaTipos} e o total faturado é ${totalFaturado}`,
+        );
+      }
+      if (totalFaturado !== null && recebido > totalFaturado + 0.01) {
+        problemas.push(`${nome}: o recebido (${recebido}) passou o faturado (${totalFaturado})`);
+      }
+
+      // Previsão: as duas colunas aparecem e a tela não oferece a soma delas.
+      if (!m.temPrevista) {
+        problemas.push(`${nome}: a receita prevista não apareceu`);
+      }
+      if (/total previsto/i.test(m.corpoTexto)) {
+        problemas.push(`${nome}: a tela somou projeção com faturado num total previsto`);
+      }
+      if (!/não é fatura/i.test(m.corpoTexto)) {
+        problemas.push(`${nome}: a regra da projeção não está escrita junto do número`);
+      }
     }
   }
 
@@ -513,6 +767,12 @@ try {
       }
       if (/Composição da carteira/i.test(m.corpoTexto)) {
         problemas.push(`vazio-${rotulo}: a tela desenhou a tabela de zeros em vez do estado vazio`);
+      }
+      const mrrVazio = m.faixa.find((f) => f.rotulo.toUpperCase() === 'MRR');
+      if (mrrVazio && !/—/.test(mrrVazio.valor)) {
+        problemas.push(
+          `vazio-${rotulo}: sem cliente na carteira, o MRR apareceu como "${mrrVazio.valor}"`,
+        );
       }
       const churn = m.faixa.find((f) => /churn/i.test(f.rotulo));
       if (!/—/.test(churn?.valor ?? '')) {
