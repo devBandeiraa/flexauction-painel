@@ -118,6 +118,13 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
     'CLIENTE_REPRESENTANTE_LEGAL',
   ];
 
+  /**
+   * `infra.ler`: administrador, técnico e consulta (`001_base.sql`) — e **não**
+   * o financeiro nem o representante legal. É o item da tarefa 6.4: quem não vê
+   * ambiente não vê a página, e o menu não leva a uma recusa.
+   */
+  const COM_INFRA = ['CLIENTE_ADMIN', 'CLIENTE_TECNICO', 'CLIENTE_CONSULTA'];
+
   test('todo perfil de cliente vê início, cadastro, minha empresa e documentos', () => {
     const cenario = cenarioDuasEmpresas();
 
@@ -151,6 +158,7 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
           ...(COM_FINANCEIRO.includes(papel)
             ? ['/central/pagamentos', '/central/cobranca']
             : []),
+          ...(COM_INFRA.includes(papel) ? ['/central/infraestrutura'] : []),
           // "Chamados" segue `suporte.ler`, que todo perfil de cliente tem
           // (`001_base.sql`): acompanhar o atendimento da empresa não é
           // privilégio de ninguém. Quem **abre** chamado é outro recorte
@@ -192,6 +200,7 @@ describe('a navegação da Central não oferece o que o perfil não abre', () =>
         '/central/contratos',
         '/central/pagamentos',
         '/central/cobranca',
+        '/central/infraestrutura',
         '/central/suporte',
         '/central/ajuda',
       ],

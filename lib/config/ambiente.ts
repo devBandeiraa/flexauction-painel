@@ -287,6 +287,18 @@ export const config = {
   get whatsappAtivo() {
     return booleano('WHATSAPP_ATIVO', false);
   },
+  get monitoramentoAdaptador() {
+    return texto('MONITORAMENTO_ADAPTADOR', 'dev');
+  },
+  /**
+   * A coleta de telemetria está ligada? Nasce desligada: nenhum monitoramento
+   * foi contratado, e a seção 5.6 só autoriza mostrar consumo "quando houver
+   * telemetria confiável". Com o adaptador `dev` a coleta, mesmo ligada, grava
+   * amostra marcada como simulada, que a Central não exibe (tarefa 6.5).
+   */
+  get monitoramentoAtivo() {
+    return booleano('MONITORAMENTO_ATIVO', false);
+  },
   get fiscalAdaptador() {
     return texto('FISCAL_ADAPTADOR', 'dev');
   },
