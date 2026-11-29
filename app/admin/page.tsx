@@ -93,9 +93,18 @@ export default function AdminPage() {
           </dl>
         </section>
 
-        <Aviso tom="informacao" titulo="O que ainda não existe aqui">
-          Ficha do cliente, propostas, contratos, financeiro, infraestrutura, suporte e relatórios
-          são construídos nas fases seguintes. Nada nesta tela mostra dado de exemplo.
+        <Aviso tom="informacao" titulo="Onde fica o resto da operação">
+          Interessados, funil, clientes, financeiro, infraestrutura, implantação, versões,
+          suporte e documentos têm área própria na barra acima — cada uma aparece para quem tem
+          permissão nela. Proposta e contrato não têm lista própria: eles são abertos de dentro
+          da ficha do cliente a que pertencem. A leitura de cima de tudo isso é a{' '}
+          <Link
+            href="/admin/dashboard"
+            className="font-medium underline decoration-1 underline-offset-2"
+          >
+            visão executiva
+          </Link>
+          . Nada nesta tela mostra dado de exemplo.
         </Aviso>
       </div>
     </MolduraPainel>
