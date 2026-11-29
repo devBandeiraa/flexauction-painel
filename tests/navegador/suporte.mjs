@@ -1,5 +1,6 @@
 /**
- * Verificação no navegador do suporte na Central (tarefa 6.11, seção 5.8).
+ * Verificação no navegador do suporte nas duas pontas: a Central da empresa
+ * (tarefa 6.11, seção 5.8) e a fila do Painel (tarefa 6.13, seção 6.8).
  *
  *     CHROMIUM_BIN=<chromium> node tests/navegador/suporte.mjs
  *
@@ -38,6 +39,7 @@ const { gerarTokenCsrf } = await import('../../lib/seguranca/csrf.ts');
 const { contextoDaSessao } = await import('../../lib/tenant/contexto.ts');
 const { abrirChamado } = await import('../../lib/suporte/chamados.ts');
 const { CAMPOS_CHAMADO } = await import('../../lib/suporte/chamado-tipos.ts');
+const { CAMPOS_FILA } = await import('../../lib/suporte/fila-tipos.ts');
 const { abrirNavegador, novaAba } = await import('./cdp.mjs');
 
 const BASE = process.env.APP_URL ?? process.env.VERIF_BASE ?? 'http://localhost:3001';
@@ -45,6 +47,8 @@ const DESTINO = process.argv[2] ?? 'docs/relatorios/capturas/fase-6';
 const ROTA = '/central/suporte';
 const ROTA_NOVO = `${ROTA}/novo`;
 const ROTA_ANEXO = `${ROTA}/anexo`;
+const ROTA_FILA = '/admin/suporte';
+const ROTA_ANEXO_FILA = `${ROTA_FILA}/anexo`;
 const db = abrirBanco('var/flex-dev.sqlite');
 const ts = new Date().toISOString();
 
@@ -103,6 +107,18 @@ const FLEX = {
   usuario: 'usr_verif611_flex',
   nome: 'Sofia Suporte (Flex)',
   email: 'verif611flex@flex.test',
+  papel: 'SUPORTE',
+};
+
+/**
+ * Usuário da Flex **sem** `suporte.ler`: é ele que prova que a fila recusa
+ * quem não é do suporte em vez de mostrar chamado de cliente a qualquer perfil.
+ */
+const FLEX_SEM_SUPORTE = {
+  usuario: 'usr_verif613_comercial',
+  nome: 'Cora Comercial (Flex)',
+  email: 'verif613comercial@flex.test',
+  papel: 'COMERCIAL',
 };
 
 function limpar() {
@@ -123,9 +139,11 @@ function limpar() {
       db.run('DELETE FROM users WHERE id = ?', [userId]);
     }
   }
-  db.run('DELETE FROM sessions WHERE user_id = ?', [FLEX.usuario]);
-  db.run('DELETE FROM memberships WHERE user_id = ?', [FLEX.usuario]);
-  db.run('DELETE FROM users WHERE id = ?', [FLEX.usuario]);
+  for (const flex of [FLEX, FLEX_SEM_SUPORTE]) {
+    db.run('DELETE FROM sessions WHERE user_id = ?', [flex.usuario]);
+    db.run('DELETE FROM memberships WHERE user_id = ?', [flex.usuario]);
+    db.run('DELETE FROM users WHERE id = ?', [flex.usuario]);
+  }
 }
 
 function contextoDe(userId, organizationId, escopo) {
@@ -168,20 +186,22 @@ function mensagemDaFlex(ticketId, organizationId, visibilidade, corpo, sufixo) {
 async function criarMassa() {
   limpar();
 
-  db.run(
-    `INSERT INTO users (id, escopo, nome, email, senha_hash, email_confirmado_em,
-                        criado_em, atualizado_em)
-     VALUES (?, 'FLEX', ?, ?, 'nao-usada', ?, ?, ?)`,
-    [FLEX.usuario, FLEX.nome, FLEX.email, ts, ts, ts],
-  );
-  const papelFlex = db.one("SELECT id FROM roles WHERE chave = 'SUPORTE'");
-  if (!papelFlex) throw new Error('papel SUPORTE não está no banco');
-  db.run(
-    `INSERT INTO memberships (id, user_id, organization_id, role_id, principal,
-                              criado_em, atualizado_em)
-     VALUES (?, ?, NULL, ?, 1, ?, ?)`,
-    [`mem_${FLEX.usuario}`, FLEX.usuario, papelFlex.id, ts, ts],
-  );
+  for (const flex of [FLEX, FLEX_SEM_SUPORTE]) {
+    db.run(
+      `INSERT INTO users (id, escopo, nome, email, senha_hash, email_confirmado_em,
+                          criado_em, atualizado_em)
+       VALUES (?, 'FLEX', ?, ?, 'nao-usada', ?, ?, ?)`,
+      [flex.usuario, flex.nome, flex.email, ts, ts, ts],
+    );
+    const papelFlex = db.one('SELECT id FROM roles WHERE chave = ?', [flex.papel]);
+    if (!papelFlex) throw new Error(`papel ${flex.papel} não está no banco`);
+    db.run(
+      `INSERT INTO memberships (id, user_id, organization_id, role_id, principal,
+                                criado_em, atualizado_em)
+       VALUES (?, ?, NULL, ?, 1, ?, ?)`,
+      [`mem_${flex.usuario}`, flex.usuario, papelFlex.id, ts, ts],
+    );
+  }
 
   for (const c of CONTAS) {
     db.run(
@@ -279,7 +299,7 @@ async function criarMassa() {
 
     // Um chamado curto e um fechado, para a lista ter mais de uma linha e mais
     // de um estado.
-    exigir(
+    const duvida = exigir(
       await abrirChamado(
         db,
         ctx,
@@ -312,7 +332,7 @@ async function criarMassa() {
       [ts, fechado.id],
     );
 
-    chamados[c.rotulo] = { pior: pior.id, fechado: fechado.id };
+    chamados[c.rotulo] = { pior: pior.id, duvida: duvida.id, fechado: fechado.id };
   }
 
   return chamados;
@@ -345,6 +365,22 @@ function cookiesDe(conta) {
   };
 }
 
+/** Sessão do Painel para um usuário da Flex. */
+function cookiesDaFlex(flex) {
+  const { sessao, token } = criarSessao(
+    db,
+    { userId: flex.usuario, escopo: 'FLEX', organizationId: null },
+    new Date(),
+  );
+  return {
+    sessao: token,
+    csrf: {
+      nome: nomeCookieCsrf('PAINEL', sessao.id),
+      valor: gerarTokenCsrf(vinculoDe('PAINEL', sessao.id)),
+    },
+  };
+}
+
 const nav = await abrirNavegador(9611);
 const aba = await novaAba(nav);
 
@@ -363,7 +399,7 @@ const MEDIR = `(() => {
     const s = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
   };
-  const principal = document.querySelector('main#conteudo');
+  const principal = document.querySelector('main#conteudo') || document.querySelector('main');
   const texto = (el) => (el ? el.textContent.replace(/\\s+/g, ' ').trim() : '');
   return JSON.stringify({
     h1: texto(principal.querySelector('h1')),
@@ -443,6 +479,59 @@ const RESPONDER = `(() => {
   form.requestSubmit(form.querySelector('button[type=submit]'));
   return 'enviado';
 })()`;
+
+/** Classifica a prioridade pela tela da fila. */
+const CLASSIFICAR_NA_FILA = `(() => {
+  const campo = document.querySelector('main select[name="${CAMPOS_FILA.prioridade}"]');
+  if (!campo) return 'sem seletor de prioridade';
+  campo.value = 'ALTA';
+  campo.dispatchEvent(new Event('change', { bubbles: true }));
+  const form = campo.closest('form');
+  if (!form) return 'seletor fora de formulário';
+  form.requestSubmit(form.querySelector('button[type=submit]'));
+  return 'enviado';
+})()`;
+
+/** Atribui o chamado ao usuário de suporte da massa. */
+const ATRIBUIR_NA_FILA = `(() => {
+  const campo = document.querySelector('main select[name="${CAMPOS_FILA.responsavel}"]');
+  if (!campo) return 'sem seletor de responsável';
+  campo.value = '${FLEX.usuario}';
+  campo.dispatchEvent(new Event('change', { bubbles: true }));
+  const form = campo.closest('form');
+  if (!form) return 'seletor fora de formulário';
+  form.requestSubmit(form.querySelector('button[type=submit]'));
+  return 'enviado';
+})()`;
+
+/** Escreve no chamado com a visibilidade pedida. */
+function escreverNaFila(visibilidade, corpo) {
+  return `(() => {
+    const radio = document.querySelector(
+      'main input[name="${CAMPOS_FILA.visibilidade}"][value="${visibilidade}"]',
+    );
+    if (!radio) return 'sem escolha de visibilidade';
+    radio.click();
+    const area = document.querySelector('main textarea[name="${CAMPOS_FILA.corpo}"]');
+    if (!area) return 'sem caixa de texto';
+    area.value = ${JSON.stringify(corpo)};
+    area.dispatchEvent(new Event('change', { bubbles: true }));
+    const form = area.closest('form');
+    if (!form) return 'caixa fora de formulário';
+    form.requestSubmit(form.querySelector('button[type=submit]'));
+    return 'enviado';
+  })()`;
+}
+
+const COMENTAR_INTERNAMENTE = escreverNaFila(
+  'INTERNA',
+  'ESCRITO-PELA-FILA: cliente já ligou duas vezes, combinar com o jurídico antes de responder.',
+);
+
+const RESPONDER_AO_CLIENTE = escreverNaFila(
+  'PUBLICA',
+  'Trocar o responsável financeiro é feito na Central, em Contatos. Mandamos o caminho por e-mail.',
+);
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -819,6 +908,266 @@ try {
     problemas.push(`resposta: a visibilidade gravada é ${mensagemGravada.visibilidade}`);
   }
 
+  // -------------------------------------------------------------------------
+  // A fila do Painel (tarefa 6.13, seção 6.8)
+  // -------------------------------------------------------------------------
+  const cookiesSuporte = cookiesDaFlex(FLEX);
+  await aba.cookie(NOME_COOKIE.FLEX, cookiesSuporte.sessao, '/admin');
+  await aba.cookie(cookiesSuporte.csrf.nome, cookiesSuporte.csrf.valor, '/');
+
+  for (const [rotulo, largura, altura, celular] of LARGURAS) {
+    // --- a fila ------------------------------------------------------------
+    const nomeFila = `6-13-fila-${rotulo}`;
+    await aba.tamanho(largura, altura, celular);
+    await aba.ir(`${BASE}${ROTA_FILA}`, 2000);
+
+    let rolagemFila = await aba.avaliar('document.documentElement.scrollWidth');
+    let janelaFila = await aba.avaliar('window.innerWidth');
+    const fila = JSON.parse(await aba.avaliar(MEDIR));
+    const arquivoFila = await aba.capturar(`${DESTINO}/${nomeFila}.png`, true);
+    console.log(
+      `${nomeFila} | h1="${fila.h1}" | largura=${rolagemFila}/${janelaFila} | ${arquivoFila}`,
+    );
+
+    conferirLargura(nomeFila, fila, largura, rolagemFila, janelaFila);
+    if (fila.h1 !== 'Suporte') {
+      problemas.push(`${nomeFila}: a manchete é "${fila.h1}" e deveria ser "Suporte"`);
+    }
+    if (!/CH-20/.test(fila.corpoTexto)) {
+      problemas.push(`${nomeFila}: nenhum protocolo aparece na fila`);
+    }
+    // A fila atravessa a carteira: as empresas com chamado têm de aparecer.
+    for (const conta of CONTAS.filter((c) => c.comChamado)) {
+      if (!fila.corpoTexto.includes(`Verificação 6.11 ${conta.rotulo}`)) {
+        problemas.push(`${nomeFila}: a empresa ${conta.rotulo} não aparece na fila`);
+      }
+    }
+    if (
+      !/SLA não definido|Dentro do prazo|Próximo do limite|Prazo estourado/.test(fila.corpoTexto)
+    ) {
+      problemas.push(`${nomeFila}: a fila não diz o prazo de nenhuma linha`);
+    }
+    if (!/a classificar|sem responsável/i.test(fila.corpoTexto)) {
+      problemas.push(`${nomeFila}: a fila não conta o que falta fazer`);
+    }
+
+    // --- o detalhe ---------------------------------------------------------
+    const nomeFichaFila = `6-13-chamado-${rotulo}`;
+    await aba.ir(`${BASE}${ROTA_FILA}/${chamados.admin.pior}`, 2000);
+    rolagemFila = await aba.avaliar('document.documentElement.scrollWidth');
+    janelaFila = await aba.avaliar('window.innerWidth');
+    const fichaFila = JSON.parse(await aba.avaliar(MEDIR));
+    const arquivoFichaFila = await aba.capturar(`${DESTINO}/${nomeFichaFila}.png`, true);
+    console.log(
+      `${nomeFichaFila} | secoes=${JSON.stringify(fichaFila.secoes)} | ` +
+        `largura=${rolagemFila}/${janelaFila} | ${arquivoFichaFila}`,
+    );
+
+    conferirLargura(nomeFichaFila, fichaFila, largura, rolagemFila, janelaFila);
+
+    // Aqui o comentário interno **tem** de aparecer: é a tela da equipe.
+    if (!fichaFila.corpoInteiro.includes('COMENTARIO-INTERNO-NAO-PODE-VAZAR')) {
+      problemas.push(`${nomeFichaFila}: o comentário interno não chega à tela da equipe`);
+    }
+    if (!/Interno/i.test(fichaFila.corpoTexto)) {
+      problemas.push(`${nomeFichaFila}: a nota interna não é marcada como interna`);
+    }
+    for (const secao of ['Prazo de SLA', 'Responsável', 'Classificação', 'Escrever no chamado']) {
+      if (!fichaFila.secoes.includes(secao)) {
+        problemas.push(`${nomeFichaFila}: a seção "${secao}" não aparece`);
+      }
+    }
+    if (!/sugeriu|Cliente pediu/i.test(fichaFila.corpoTexto)) {
+      problemas.push(`${nomeFichaFila}: a prioridade sugerida pelo cliente não é mostrada`);
+    }
+    if (fichaFila.radios !== 2) {
+      problemas.push(
+        `${nomeFichaFila}: a escolha de quem lê tem ${fichaFila.radios} opções e deveria ter 2`,
+      );
+    }
+    for (const fora of fichaFila.links.filter(
+      (l) =>
+        l.protocolo.startsWith('http') &&
+        !l.href.startsWith('/admin/') &&
+        l.href !== '/' &&
+        l.href !== ROTA_ANEXO_FILA,
+    )) {
+      problemas.push(`${nomeFichaFila}: link para rota inexistente ${JSON.stringify(fora)}`);
+    }
+  }
+
+  // --- recorte vazio -------------------------------------------------------
+  await aba.tamanho(1440, 900, false);
+  await aba.ir(`${BASE}${ROTA_FILA}?cliente=org_que_nao_existe&situacao=TODOS`, 2000);
+  const filaVazia = JSON.parse(await aba.avaliar(MEDIR));
+  await aba.capturar(`${DESTINO}/6-13-fila-vazia-1440.png`, true);
+  console.log(`6-13-fila-vazia | avisos=${filaVazia.avisos.length}`);
+  if (!/Nenhum chamado/i.test(filaVazia.corpoTexto)) {
+    problemas.push('fila vazia: o recorte sem linha não é dito');
+  }
+
+  // --- classificação pela tela ---------------------------------------------
+  const alvoDaFila = chamados.admin.duvida;
+  await aba.ir(`${BASE}${ROTA_FILA}/${alvoDaFila}`, 2000);
+  const cliqueClassificar = await aba.avaliar(CLASSIFICAR_NA_FILA);
+  await esperar(3200);
+  const depoisDeClassificar = JSON.parse(await aba.avaliar(MEDIR));
+  await aba.capturar(`${DESTINO}/6-13-classificacao-1440.png`, true);
+  console.log(`6-13-classificacao | envio=${cliqueClassificar}`);
+
+  if (cliqueClassificar !== 'enviado') {
+    problemas.push(`classificação: não foi possível enviar (${cliqueClassificar})`);
+  }
+  if (!/Chamado classificado/i.test(depoisDeClassificar.corpoTexto)) {
+    problemas.push('classificação: a tela não confirma a gravação');
+  }
+  const classificado = db.one('SELECT prioridade, status FROM tickets WHERE id = ?', [alvoDaFila]);
+  if (classificado?.prioridade !== 'ALTA') {
+    problemas.push(`classificação: a prioridade gravada é ${classificado?.prioridade}`);
+  }
+  if (!/Dentro do prazo|Próximo do limite|Prazo estourado/.test(depoisDeClassificar.corpoTexto)) {
+    problemas.push('classificação: o prazo não apareceu depois de classificar');
+  }
+
+  // --- comentário interno escrito pela tela --------------------------------
+  const cliqueInterno = await aba.avaliar(COMENTAR_INTERNAMENTE);
+  await esperar(3400);
+  const depoisDoInterno = JSON.parse(await aba.avaliar(MEDIR));
+  await aba.capturar(`${DESTINO}/6-13-comentario-interno-1440.png`, true);
+  console.log(`6-13-comentario-interno | envio=${cliqueInterno}`);
+
+  if (cliqueInterno !== 'enviado') {
+    problemas.push(`comentário interno: não foi possível enviar (${cliqueInterno})`);
+  }
+  if (!/Comentário interno gravado|O cliente não o vê/i.test(depoisDoInterno.corpoTexto)) {
+    problemas.push('comentário interno: a tela não confirma que o cliente não o vê');
+  }
+  const internoGravado = db.one(
+    "SELECT visibilidade, lado FROM ticket_mensagens WHERE ticket_id = ? AND corpo LIKE '%ESCRITO-PELA-FILA%'",
+    [alvoDaFila],
+  );
+  if (!internoGravado) {
+    problemas.push('comentário interno: a mensagem não está no banco');
+  } else {
+    if (internoGravado.visibilidade !== 'INTERNA') {
+      problemas.push(`comentário interno: a visibilidade gravada é ${internoGravado.visibilidade}`);
+    }
+    if (internoGravado.lado !== 'FLEX') {
+      problemas.push(`comentário interno: o lado gravado é ${internoGravado.lado}`);
+    }
+  }
+  const semPrimeiraResposta = db.one('SELECT primeira_resposta_em FROM tickets WHERE id = ?', [
+    alvoDaFila,
+  ]);
+  if (semPrimeiraResposta?.primeira_resposta_em !== null) {
+    problemas.push('comentário interno: marcou a primeira resposta do SLA');
+  }
+
+  // O cliente dono do chamado volta à Central: a nota não pode estar lá.
+  const donoDoChamado = CONTAS[0];
+  const cookiesDono = cookiesDe(donoDoChamado);
+  await aba.cookie(NOME_COOKIE.CLIENTE, cookiesDono.sessao, '/central');
+  await aba.cookie(cookiesDono.csrf.nome, cookiesDono.csrf.valor, '/');
+  await aba.ir(`${BASE}${ROTA}/${alvoDaFila}`, 2000);
+  const naCentralDepois = JSON.parse(await aba.avaliar(MEDIR));
+  await aba.capturar(`${DESTINO}/6-13-central-sem-a-nota-1440.png`, true);
+  console.log(`6-13-central-sem-a-nota | h1="${naCentralDepois.h1}"`);
+
+  if (naCentralDepois.corpoInteiro.includes('ESCRITO-PELA-FILA')) {
+    problemas.push('vazamento: o comentário interno escrito na fila apareceu na Central');
+  }
+  if (!/Alta/i.test(naCentralDepois.corpoTexto)) {
+    problemas.push('classificação: a prioridade definida pela Flex não chega à Central');
+  }
+
+  // --- resposta ao cliente pela fila ---------------------------------------
+  await aba.cookie(NOME_COOKIE.FLEX, cookiesSuporte.sessao, '/admin');
+  await aba.cookie(cookiesSuporte.csrf.nome, cookiesSuporte.csrf.valor, '/');
+  await aba.ir(`${BASE}${ROTA_FILA}/${alvoDaFila}`, 2000);
+  const cliquePublico = await aba.avaliar(RESPONDER_AO_CLIENTE);
+  await esperar(3400);
+  const depoisDaPublicaNaFila = JSON.parse(await aba.avaliar(MEDIR));
+  await aba.capturar(`${DESTINO}/6-13-resposta-ao-cliente-1440.png`, true);
+  console.log(`6-13-resposta-ao-cliente | envio=${cliquePublico}`);
+
+  if (cliquePublico !== 'enviado') {
+    problemas.push(`resposta ao cliente: não foi possível enviar (${cliquePublico})`);
+  }
+  const comPrimeiraResposta = db.one(
+    'SELECT primeira_resposta_em, status FROM tickets WHERE id = ?',
+    [alvoDaFila],
+  );
+  if (!comPrimeiraResposta?.primeira_resposta_em) {
+    problemas.push('resposta ao cliente: a primeira resposta do SLA não foi marcada');
+  }
+  if (comPrimeiraResposta?.status !== 'EM_ATENDIMENTO') {
+    problemas.push(`resposta ao cliente: o estado ficou ${comPrimeiraResposta?.status}`);
+  }
+  if (!/No prazo|Dentro do prazo|Prazo estourado|Próximo do limite/.test(
+    depoisDaPublicaNaFila.corpoTexto,
+  )) {
+    problemas.push('resposta ao cliente: o prazo não é mostrado depois da resposta');
+  }
+
+  // --- atribuição pela tela ------------------------------------------------
+  const cliqueAtribuir = await aba.avaliar(ATRIBUIR_NA_FILA);
+  await esperar(3200);
+  const depoisDeAtribuir = JSON.parse(await aba.avaliar(MEDIR));
+  await aba.capturar(`${DESTINO}/6-13-atribuicao-1440.png`, true);
+  console.log(`6-13-atribuicao | envio=${cliqueAtribuir}`);
+
+  if (cliqueAtribuir !== 'enviado') {
+    problemas.push(`atribuição: não foi possível enviar (${cliqueAtribuir})`);
+  }
+  if (!/Responsável atualizado/i.test(depoisDeAtribuir.corpoTexto)) {
+    problemas.push('atribuição: a tela não confirma a gravação');
+  }
+  const atribuido = db.one('SELECT responsavel_user_id FROM tickets WHERE id = ?', [alvoDaFila]);
+  if (atribuido?.responsavel_user_id !== FLEX.usuario) {
+    problemas.push(`atribuição: o responsável gravado é ${atribuido?.responsavel_user_id}`);
+  }
+
+  // --- anexo do chamado, entregue só por link assinado ---------------------
+  const anexoDaFila = db.one(
+    'SELECT id, ticket_id FROM ticket_anexos WHERE ticket_id = ? LIMIT 1',
+    [chamados.admin.pior],
+  );
+  if (anexoDaFila) {
+    await aba.ir(
+      `${BASE}${ROTA_ANEXO_FILA}?chamado=${anexoDaFila.ticket_id}&anexo=${anexoDaFila.id}`,
+      2400,
+    );
+    const buscaAnexoFila = await aba.avaliar('location.search');
+    console.log(`6-13-anexo | assinado=${buscaAnexoFila.includes('t=')}`);
+    if (!buscaAnexoFila.includes('t=')) {
+      problemas.push('anexo da fila: o arquivo não saiu por link assinado');
+    }
+  }
+
+  // --- quem não é do suporte não abre a fila -------------------------------
+  const cookiesComercial = cookiesDaFlex(FLEX_SEM_SUPORTE);
+  await aba.cookie(NOME_COOKIE.FLEX, cookiesComercial.sessao, '/admin');
+  await aba.cookie(cookiesComercial.csrf.nome, cookiesComercial.csrf.valor, '/');
+  await aba.ir(`${BASE}${ROTA_FILA}`, 2000);
+  const recusada = JSON.parse(await aba.avaliar(MEDIR));
+  await aba.capturar(`${DESTINO}/6-13-fila-sem-permissao-1440.png`, true);
+  console.log(`6-13-fila-sem-permissao | avisos=${recusada.avisos.length}`);
+
+  if (!/não acessa a fila de chamados/i.test(recusada.corpoTexto)) {
+    problemas.push('sem permissão: a fila não diz o que falta a quem não é do suporte');
+  }
+  if (/CH-20/.test(recusada.corpoInteiro)) {
+    problemas.push('sem permissão: protocolo de chamado chegou a quem não tem suporte.ler');
+  }
+  for (const conta of CONTAS) {
+    if (recusada.corpoInteiro.includes(conta.cnpj)) {
+      problemas.push('sem permissão: CNPJ de cliente chegou a quem não tem suporte.ler');
+    }
+  }
+  if (recusada.links.some((l) => l.href === ROTA_FILA)) {
+    problemas.push('sem permissão: o menu oferece a fila a quem não a abre');
+  }
+
   const erros = [
     ...aba.falhas,
     ...aba.console.filter((l) => l.tipo === 'error').map((l) => l.texto),
@@ -841,4 +1190,7 @@ if (problemas.length > 0) {
   for (const p of problemas) console.error(` - ${p}`);
   process.exit(1);
 }
-console.log('\nSem problemas: suporte da Central verificado nas três contas.');
+console.log(
+  '\nSem problemas: suporte da Central verificado nas três contas, e a fila do Painel ' +
+    'verificada em 1440, 390 e 320.',
+);
