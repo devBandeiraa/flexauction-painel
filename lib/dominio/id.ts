@@ -96,7 +96,11 @@ export type PrefixoId =
   | 'cmn'
   | 'bcn'
   // Amostra de telemetria de consumo (026_telemetria.sql, tarefa 6.5).
-  | 'tlm';
+  | 'tlm'
+  // Solicitação de mudança de infraestrutura e a janela de manutenção que a
+  // execução dela exige (024_infraestrutura.sql, tarefa 6.8).
+  | 'chg'
+  | 'mnt';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

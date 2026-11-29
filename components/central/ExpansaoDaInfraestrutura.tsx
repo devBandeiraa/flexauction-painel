@@ -12,6 +12,7 @@ import {
 } from '@/lib/central/expansao';
 import { entregaDaOpcao, type OpcaoDeUpgrade } from '@/lib/infraestrutura/catalogo-tipos';
 import { ROTA_INFRA_CENTRAL } from '@/lib/central/infraestrutura';
+import { PedirExpansao, type AcaoPedido } from '@/components/central/PedirExpansao';
 
 /**
  * Expandir a infraestrutura, na Central (seção 5.6; tarefa 6.7).
@@ -33,15 +34,25 @@ import { ROTA_INFRA_CENTRAL } from '@/lib/central/infraestrutura';
  * cada linha leva para a sua própria simulação.
  *
  * O resultado nunca aparece como aprovação: a frase "estimativa" vem junto do
- * número, e o aceite é a tarefa 6.8. Quem não pode cobrar não mostra valor
+ * número, e o aceite vem depois, sobre o pedido gravado (tarefa 6.8). Quem não pode cobrar não mostra valor
  * nenhum: no modelo do provedor a simulação devolve `SEM_COBRANCA_DA_FLEX` e
  * esta tela não tem como inventar um preço.
  */
 export type ExpansaoDaInfraestruturaProps = {
   dados: ExpansaoDaEmpresa;
+  /**
+   * O que a tarefa 6.8 acrescenta: pedir a mudança simulada. `null` quando o
+   * perfil não tem `infra.solicitar` — e então a seção continua sendo vitrine e
+   * calculadora, sem botão que levaria a uma recusa.
+   */
+  pedido?: {
+    ambientes: readonly { id: string; nome: string }[];
+    tokenCsrf: string;
+    acao: AcaoPedido;
+  } | null;
 };
 
-export function ExpansaoDaInfraestrutura({ dados }: ExpansaoDaInfraestruturaProps) {
+export function ExpansaoDaInfraestrutura({ dados, pedido }: ExpansaoDaInfraestruturaProps) {
   const { simulacao } = dados;
   // A opção escolhida sobrevive à recusa de quantidade: quem errou o número
   // não perde a escolha do que queria (achado da revisão da 6.7).
@@ -121,9 +132,7 @@ export function ExpansaoDaInfraestrutura({ dados }: ExpansaoDaInfraestruturaProp
             </p>
           </form>
 
-          {simulacao ? (
-            <Resultado dados={dados} />
-          ) : null}
+          {simulacao ? <Resultado dados={dados} pedido={pedido ?? null} /> : null}
 
           <div className="mt-6 border-t border-line pt-4">
             <h3 className="text-[0.8125rem] font-medium uppercase tracking-[0.04em] text-muted">
@@ -200,7 +209,13 @@ function LinhaDoCatalogo({
   );
 }
 
-function Resultado({ dados }: { dados: ExpansaoDaEmpresa }) {
+function Resultado({
+  dados,
+  pedido,
+}: {
+  dados: ExpansaoDaEmpresa;
+  pedido: ExpansaoDaInfraestruturaProps['pedido'];
+}) {
   const simulacao = dados.simulacao;
   if (!simulacao) return null;
 
@@ -209,6 +224,20 @@ function Resultado({ dados }: { dados: ExpansaoDaEmpresa }) {
       {simulacao.opcao.nome}: {entregaDaOpcao(simulacao.opcao, simulacao.unidades)}
     </h3>
   );
+
+  // O formulário de pedido fica dentro do resultado, nos três caminhos: pedir
+  // uma expansão sem ter visto o que ela custa (ou que ela não custa) é
+  // exatamente o que a seção 5.6 chama de "confirmação de preço".
+  const formulario = pedido ? (
+    <PedirExpansao
+      codigo={simulacao.opcao.codigo}
+      unidades={simulacao.unidades}
+      ambientes={pedido.ambientes}
+      temValor={simulacao.tipo === 'CALCULADA'}
+      tokenCsrf={pedido.tokenCsrf}
+      acao={pedido.acao}
+    />
+  ) : null;
 
   if (simulacao.tipo === 'SEM_COBRANCA_DA_FLEX') {
     return (
@@ -225,6 +254,7 @@ function Resultado({ dados }: { dados: ExpansaoDaEmpresa }) {
             {simulacao.opcao.observacaoTecnica}
           </p>
         ) : null}
+        {formulario}
       </div>
     );
   }
@@ -244,6 +274,7 @@ function Resultado({ dados }: { dados: ExpansaoDaEmpresa }) {
             {simulacao.opcao.observacaoTecnica}
           </p>
         ) : null}
+        {formulario}
       </div>
     );
   }
@@ -338,6 +369,7 @@ function Resultado({ dados }: { dados: ExpansaoDaEmpresa }) {
           {simulacao.opcao.observacaoTecnica}
         </p>
       ) : null}
+      {formulario}
     </div>
   );
 }

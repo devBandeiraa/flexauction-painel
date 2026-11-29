@@ -106,3 +106,67 @@ const DATA_ISO = new Intl.DateTimeFormat('en-CA', {
 export function dataDoDia(momento: Date): string {
   return DATA_ISO.format(momento);
 }
+
+/**
+ * Fuso fixo da operação. O Brasil não tem horário de verão desde 2019, então
+ * Brasília é `-03:00` todo dia do ano — e um deslocamento fixo é o que permite
+ * converter o que a pessoa digitou sem depender do fuso da máquina do servidor.
+ */
+export const OFFSET_BRASILIA = '-03:00';
+
+const INSTANTE_LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+
+/**
+ * O que o `input[type=datetime-local]` manda (`2026-12-05T02:00`) virado em
+ * instante UTC (`2026-12-05T05:00:00.000Z`).
+ *
+ * `new Date('2026-12-05T02:00')` sem fuso é interpretado **no fuso do
+ * servidor**: em uma máquina em UTC, a janela combinada para as 2h da manhã
+ * ficaria gravada como 2h UTC e a tela a mostraria às 23h do dia anterior.
+ * Então a conversão é explícita, com o deslocamento de Brasília escrito.
+ *
+ * `null` quando o texto não é um instante possível — inclusive `2026-02-31`,
+ * que `Date` aceitaria rolando para março.
+ */
+export function instanteDeBrasilia(local: string): string | null {
+  const partes = INSTANTE_LOCAL.exec(local.trim());
+  if (!partes) return null;
+  const [, ano, mes, dia, hora, minuto] = partes;
+  // Ano fora desta faixa produz ISO expandido (`+010000-01-01T...`), que
+  // compara **antes** de `2026-...` em texto e furaria toda comparação de
+  // instante feita por string, no código e no `CHECK` do banco.
+  const numeroDoAno = Number(ano);
+  if (numeroDoAno < 1900 || numeroDoAno > 2999) return null;
+  const momento = new Date(`${ano}-${mes}-${dia}T${hora}:${minuto}:00${OFFSET_BRASILIA}`);
+  if (Number.isNaN(momento.getTime())) return null;
+  // Conferência de volta, como em `dataBR`: dia impossível rola em silêncio.
+  const voltou = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(momento);
+  if (voltou !== `${ano}-${mes}-${dia}`) return null;
+  return momento.toISOString();
+}
+
+/**
+ * O caminho de volta: instante UTC no formato que o `datetime-local` aceita de
+ * novo, em Brasília. Serve para o formulário reabrir com o que já está
+ * agendado, em vez de pedir à pessoa que digite tudo outra vez.
+ */
+export function localDeBrasilia(iso: string): string {
+  const momento = new Date(iso);
+  if (Number.isNaN(momento.getTime())) return '';
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(momento);
+  const parte = (tipo: string) => partes.find((p) => p.type === tipo)?.value ?? '';
+  return `${parte('year')}-${parte('month')}-${parte('day')}T${parte('hour')}:${parte('minute')}`;
+}

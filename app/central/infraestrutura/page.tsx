@@ -12,8 +12,15 @@ import {
   ROTA_INFRA_CENTRAL,
 } from '@/lib/central/infraestrutura';
 import { CAMPO_SIMULACAO, minhaExpansao } from '@/lib/central/expansao';
+import { MudancasDaInfraestrutura } from '@/components/central/MudancasDaInfraestrutura';
+import {
+  meusAmbientes,
+  minhasMudancas,
+  podePedirMudanca,
+} from '@/lib/infraestrutura/solicitacoes';
 import { banco } from '@/lib/db/driver';
 import { sairDaCentral } from '../acoes';
+import { aceitarValorDaMudanca, pedirMudancaDeInfraestrutura } from './acoes';
 
 export const metadata: Metadata = {
   title: 'Infraestrutura contratada',
@@ -70,11 +77,36 @@ export default function InfraestruturaPage({ searchParams }: InfraestruturaPageP
     unidades: searchParams?.[CAMPO_SIMULACAO.unidades],
   });
 
+  // Pedir é outra permissão que ver (`infra.solicitar`, da tarefa 6.8): quem só
+  // lê continua vendo o catálogo e a simulação, sem botão que levaria a uma
+  // recusa. A lista de pedidos, ao contrário, é leitura e aparece para os dois.
+  const pode = podePedirMudanca(ctx);
+  const pedidos = minhasMudancas(db, ctx);
+
   return (
     <MolduraCentral {...moldura}>
       <div className="space-y-6">
         <InfraestruturaDaEmpresa dados={minhaInfraestrutura(db, ctx)} />
-        {expansao ? <ExpansaoDaInfraestrutura dados={expansao} /> : null}
+        {expansao ? (
+          <ExpansaoDaInfraestrutura
+            dados={expansao}
+            pedido={
+              pode
+                ? {
+                    ambientes: meusAmbientes(db, ctx),
+                    tokenCsrf: moldura.tokenCsrf,
+                    acao: pedirMudancaDeInfraestrutura,
+                  }
+                : null
+            }
+          />
+        ) : null}
+        <MudancasDaInfraestrutura
+          pedidos={pedidos}
+          tokenCsrf={moldura.tokenCsrf}
+          acaoAceite={aceitarValorDaMudanca}
+          podeAceitar={pode}
+        />
       </div>
     </MolduraCentral>
   );

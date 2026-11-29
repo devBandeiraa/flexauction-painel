@@ -7,8 +7,10 @@
  * Os dois pontos da seção 5.6 que faltavam depois da 6.6: **apresentar opções
  * de upgrade** (mais memória, CPU, armazenamento, máquina adicional,
  * homologação, redundância) e **simular o impacto no preço e a eventual
- * cobrança proporcional**. Pedir, aprovar, aceitar e executar é a tarefa 6.8;
- * aqui nada é escrito e nenhum estado muda — é vitrine e calculadora.
+ * cobrança proporcional**. Aqui nada é escrito e nenhum estado muda — é vitrine
+ * e calculadora. Pedir, aprovar, aceitar e executar é `solicitacoes.ts` (tarefa
+ * 6.8), e a tela monta o formulário de pedido **dentro** do resultado desta
+ * simulação, para o pedido sair do número que a pessoa acabou de ver.
  *
  * A conta é feita **no servidor**, sempre: a escolha chega pela URL
  * (`?opcao=...&unidades=...`), o servidor lê o catálogo, lê o modelo de

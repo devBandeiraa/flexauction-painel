@@ -16,7 +16,7 @@
  * organização, e o usuário da Flex tem de dizer de qual empresa fala.
  *
  * A simulação não escreve nada e não muda estado nenhum: é estimativa. Pedir,
- * aprovar e aceitar é a tarefa 6.8, e é lá que entra trilha de auditoria.
+ * aprovar e aceitar é `solicitacoes.ts` (tarefa 6.8), e é lá que entra a trilha.
  */
 import { exigirPermissao } from '../auth/rbac.ts';
 import { ePeriodicidadePagamento } from '../dominio/proposta.ts';

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { InfraInventario, OrdenarInventarioPor } from '@/components/painel/InfraInventario';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
@@ -12,6 +13,7 @@ import {
   filtroDoInventario,
   inventarioDeAmbientes,
 } from '@/lib/infraestrutura/inventario';
+import { ROTA_FILA_MUDANCAS, podeDecidirMudanca } from '@/lib/infraestrutura/solicitacoes';
 import { sairDoPainel } from '../acoes';
 
 export const metadata: Metadata = {
@@ -35,9 +37,10 @@ type Params = { searchParams?: Record<string, string | string[] | undefined> };
  * e **de novo** dentro de `inventarioDeAmbientes` — a guarda da leitura é
  * própria, não emprestada desta tela (D-250).
  *
- * Esta tela só lê. Cadastrar ambiente, pedir upgrade e registrar manutenção são
- * as tarefas seguintes da fase, e nenhum botão aqui promete o que ainda não
- * existe (seção 14).
+ * Esta tela só lê. A única saída dela é o atalho para a fila de solicitações de
+ * mudança (tarefa 6.8), e ele aparece apenas para quem tem a permissão de
+ * decidir: atalho que leva a uma recusa ensina errado o que o sistema faz.
+ * Cadastrar ambiente e registrar manutenção continuam fora daqui.
  */
 export default function InfraestruturaPage({ searchParams }: Params) {
   const { sessao, ctx } = exigirSessaoDaPagina('PAINEL', CAMINHO);
@@ -90,6 +93,19 @@ export default function InfraestruturaPage({ searchParams }: Params) {
                   pagina.empresas === 1 ? 'empresa' : 'empresas'
                 }`}
           </p>
+          {/* A fila de mudanças é outra permissão (`infra.aprovar`, tarefa
+              6.8): quem só lê o inventário não vê o atalho, porque ele levaria
+              a uma tela de "sem permissão". */}
+          {podeDecidirMudanca(ctx) ? (
+            <p className="pt-1">
+              <Link
+                href={ROTA_FILA_MUDANCAS}
+                className="rounded text-[0.8125rem] font-medium text-coral-text underline decoration-coral/35 decoration-1 underline-offset-[3px] transition-colors duration-150 ease-out hover:decoration-coral focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/15"
+              >
+                Solicitações de mudança
+              </Link>
+            </p>
+          ) : null}
         </div>
 
         <OrdenarInventarioPor filtro={filtro} caminho={CAMINHO} />
