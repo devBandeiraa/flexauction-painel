@@ -25,6 +25,13 @@ import type { Porta } from '../porta.ts';
 export const MODELOS_WHATSAPP = {
   /** Cadastro enviado: avisa o protocolo e onde acompanhar. */
   cadastroEnviado: 'flex_cadastro_enviado',
+  /**
+   * Notificação do centro de avisos (seção 6.10): dois parâmetros, o título do
+   * aviso e uma linha de resumo. Modelo único para todos os tipos, de
+   * propósito — cada tipo com o seu modelo significaria aprovar um texto novo
+   * no provedor a cada aviso que a plataforma passar a mandar.
+   */
+  notificacao: 'flex_notificacao',
 } as const;
 
 export type MensagemWhatsApp = {

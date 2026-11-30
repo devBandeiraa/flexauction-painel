@@ -2,6 +2,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { LogOut } from 'lucide-react';
 import { Marca } from '@/components/marca/Marca';
+import { SinoDaArea } from '@/components/notificacoes/SinoDaArea';
 import { cn } from '@/lib/utils';
 
 export type ItemNavegacao = {
@@ -18,6 +19,11 @@ export type MolduraPainelProps = {
   navegacao: readonly ItemNavegacao[];
   acaoSair: (dados: FormData) => Promise<void>;
   tokenCsrf: string;
+  /**
+   * Caminho da tela atual. Só o sino de notificações usa: a navegação já
+   * recebe o seu `atual` por item, de `navegacaoDoPainel`.
+   */
+  caminhoAtual?: string;
   children: React.ReactNode;
 };
 
@@ -39,6 +45,7 @@ export function MolduraPainel({
   navegacao,
   acaoSair,
   tokenCsrf,
+  caminhoAtual,
   children,
 }: MolduraPainelProps) {
   return (
@@ -79,6 +86,11 @@ export function MolduraPainel({
           ) : null}
 
           <div className="ml-auto flex items-center gap-3">
+            {/* O sino antes do nome e do "Sair": ele é o único controle do
+                cabeçalho que muda de estado sozinho, e fica onde o olho já
+                passa ao voltar para a aba. */}
+            <SinoDaArea area="PAINEL" caminhoAtual={caminhoAtual} />
+
             {/* O nome vai até 120 caracteres (`TEXT` no banco): sem teto e sem
                 truncagem, entre 768 e ~900 px ele empurrava o cabeçalho e punha
                 a página inteira a rolar na horizontal, em todas as telas. */}

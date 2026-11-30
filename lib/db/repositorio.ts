@@ -148,6 +148,15 @@ export const TABELAS_MULTI_TENANT: Record<string, string> = {
   // `tipos_documento` e `motivos_perda`. Qual versão um cliente recebeu, em que
   // ambiente e se ela falhou é dado de operação dele, e de ninguém mais.
   deployments: 'organization_id',
+  // Notificações e histórico de envio (107, tarefa 7.7). O tenant é anulável
+  // nas duas, e aqui nulo significa **aviso interno da Flex**, nunca "vale para
+  // todas" como em `comunicados`: a migração proíbe empresa em aviso de área
+  // `PAINEL` e a exige em aviso de área `CENTRAL`. Por isso quem lê monta
+  // `organization_id = ?` para a sessão de cliente e `organization_id IS NULL`
+  // para a da Flex — ver `recorteDaCaixa` em `lib/notificacoes/notificacoes.ts`,
+  // que ainda soma o recorte por destinatário, mais estreito que o por empresa.
+  notificacoes: 'organization_id',
+  notificacao_envios: 'organization_id',
 };
 
 export class ConsultaSemFiltroError extends Error {
