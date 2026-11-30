@@ -1140,16 +1140,27 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
       '/admin/implantacao',
       '/admin/releases',
       '/admin/suporte',
+      // Os relatórios de gestão (6.10, tarefa 7.8) entram pela mesma
+      // `relatorio.ler` da visão executiva: a lista das oito leituras é a mesma
+      // para quem a tem, e o relatório que o perfil não pode abrir aparece
+      // desabilitado dentro da tela, com o nome da permissão que falta.
+      '/admin/relatorios',
       // A auditoria é do administrador master e de mais ninguém: `auditoria.ler`
       // é de área `PAINEL`, e ele é o único papel que recebe todas elas na
       // migração `001` (tarefa 7.5).
       '/admin/auditoria',
       '/admin/configuracoes/documentos',
     ],
-    COMERCIAL: ['/admin/dashboard', '/admin/interessados', '/admin/funil', '/admin/clientes'],
+    COMERCIAL: [
+      '/admin/dashboard',
+      '/admin/interessados',
+      '/admin/funil',
+      '/admin/clientes',
+      '/admin/relatorios',
+    ],
     // O financeiro entra para quem tem `financeiro.ler`: o papel financeiro e
     // o administrador master (tarefa 5.10).
-    FINANCEIRO: ['/admin/dashboard', '/admin/clientes', '/admin/financeiro'],
+    FINANCEIRO: ['/admin/dashboard', '/admin/clientes', '/admin/financeiro', '/admin/relatorios'],
     // A infraestrutura entra para quem tem `infra.ler`: técnico, suporte e
     // administrador master (migração `001`, tarefa 6.1). O suporte a vê porque
     // atender chamado sem saber se o ambiente está no ar é atender às cegas.

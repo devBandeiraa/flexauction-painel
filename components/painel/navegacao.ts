@@ -82,6 +82,14 @@ export function navegacaoDoPainel(ctx: Contexto, caminhoAtual: string): ItemNave
     itens.push({ rotulo: 'Suporte', href: '/admin/suporte' });
   }
 
+  // Os relatórios de gestão (6.10) depois das áreas de operação e antes da
+  // auditoria: eles são leitura do que já aconteceu nas áreas, não uma área. A
+  // mesma permissão da visão executiva — relatório que o perfil não pode abrir
+  // aparece desabilitado dentro da tela, com a permissão que falta.
+  if (pode(ctx, 'relatorio.ler')) {
+    itens.push({ rotulo: 'Relatórios', href: '/admin/relatorios' });
+  }
+
   // A auditoria depois do trabalho e antes da configuração: ela não é uma área
   // de operação, e sim a leitura do que já aconteceu em todas elas. Atrás de
   // `auditoria.ler`, que hoje só o administrador master tem — ele é o único

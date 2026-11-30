@@ -62,16 +62,20 @@ export function MolduraPainel({
             <Marca area="Painel" />
           </Link>
 
+          {/* A faixa rola em vez de transbordar: com doze áreas (a de
+              relatórios entrou na 7.8) os últimos itens passavam por baixo do
+              sino e do nome do usuário em 1440 px. A barra de rolagem fica
+              escondida, como na faixa de celular logo abaixo. */}
           {navegacao.length > 0 ? (
-            <nav aria-label="Áreas do Painel" className="hidden min-w-0 md:block">
-              <ul className="flex items-center gap-1">
+            <nav aria-label="Áreas do Painel" className="hidden min-w-0 flex-1 md:block">
+              <ul className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {navegacao.map((item) => (
-                  <li key={item.href}>
+                  <li key={item.href} className="shrink-0">
                     <Link
                       href={item.href}
                       aria-current={item.atual ? 'page' : undefined}
                       className={cn(
-                        'inline-flex h-9 items-center rounded-md px-3 text-[0.8125rem] font-medium transition-colors duration-150',
+                        'inline-flex h-9 items-center whitespace-nowrap rounded-md px-3 text-[0.8125rem] font-medium transition-colors duration-150',
                         item.atual
                           ? 'bg-surface-sunken text-ink'
                           : 'text-muted hover:bg-surface-sunken hover:text-ink',
@@ -85,7 +89,7 @@ export function MolduraPainel({
             </nav>
           ) : null}
 
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex shrink-0 items-center gap-3">
             {/* O sino antes do nome e do "Sair": ele é o único controle do
                 cabeçalho que muda de estado sozinho, e fica onde o olho já
                 passa ao voltar para a aba. */}
