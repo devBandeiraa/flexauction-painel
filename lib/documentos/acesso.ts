@@ -110,6 +110,32 @@ export type MotivoRecusaAcesso =
    */
   | 'arquivo_indisponivel';
 
+/**
+ * Os motivos de recusa, em lista, para validar valor que vem de fora.
+ *
+ * A lista nasce de um `Record<MotivoRecusaAcesso, true>`, e não de um array com
+ * `satisfies`: o array aceitaria lista incompleta sem erro, e um motivo novo
+ * ficaria de fora da guarda em silêncio — a ficha deixaria de avisar aquela
+ * recusa. O `Record` cobra o motivo novo no typecheck.
+ */
+const TODOS_OS_MOTIVOS: Record<MotivoRecusaAcesso, true> = {
+  link_invalido: true,
+  sem_permissao: true,
+  sem_permissao_sensivel: true,
+  nao_encontrado: true,
+  arquivo_nao_liberado: true,
+  arquivo_indisponivel: true,
+};
+
+export const MOTIVOS_RECUSA_ACESSO = Object.keys(
+  TODOS_OS_MOTIVOS,
+) as readonly MotivoRecusaAcesso[];
+
+/** Texto de fora é motivo conhecido? `includes` não alcança o protótipo. */
+export function eMotivoRecusaAcesso(valor: unknown): valor is MotivoRecusaAcesso {
+  return typeof valor === 'string' && (MOTIVOS_RECUSA_ACESSO as readonly string[]).includes(valor);
+}
+
 export type ContextoAcesso = {
   ator: Ator;
   origem: Origem;
@@ -571,5 +597,46 @@ export function mensagemRecusaAcesso(motivo: MotivoRecusaAcesso): string {
       return 'O arquivo está indisponível por verificação de segurança.';
     case 'arquivo_indisponivel':
       return 'O arquivo está registrado, mas não foi possível lê-lo agora. Avise a equipe Flex.';
+  }
+}
+
+/**
+ * O aviso que a ficha do interessado mostra quando a rota do arquivo recusa a
+ * abertura e devolve `?aviso=`.
+ *
+ * O valor vem da URL, logo vem de quem quiser: a tradução é feita **aqui**, com
+ * `switch` sobre o motivo conhecido, e não por índice em objeto literal na
+ * tela. `MAPA[valor] ?? padrao` alcançaria a cadeia de protótipos, e
+ * `?aviso=__proto__` devolveria objeto onde o tipo promete texto — objeto como
+ * filho de React derruba o render da ficha inteira (tarefa 7.14, D-405).
+ * Motivo desconhecido não vira aviso: é link velho ou URL mexida à mão, não
+ * fato sobre o arquivo.
+ */
+export function avisoDeAberturaDoPainel(bruto: string | string[] | undefined): string | null {
+  const valor = Array.isArray(bruto) ? bruto[0] : bruto;
+  if (typeof valor !== 'string' || !eMotivoRecusaAcesso(valor)) return null;
+  switch (valor) {
+    case 'link_invalido':
+      return 'O link do arquivo expirou. Abra o documento de novo.';
+    case 'sem_permissao':
+      return 'Seu perfil não pode abrir documentos.';
+    case 'sem_permissao_sensivel':
+      return (
+        'Este documento é de tipo restrito e seu perfil não pode abri-lo. A tentativa ficou ' +
+        'registrada.'
+      );
+    case 'nao_encontrado':
+      return 'Não encontramos este arquivo.';
+    case 'arquivo_nao_liberado':
+      return (
+        'O arquivo não foi entregue por verificação de segurança: a varredura antivírus não o ' +
+        'liberou.'
+      );
+    case 'arquivo_indisponivel':
+      return (
+        'O arquivo está registrado no cadastro, mas não foi possível lê-lo no armazenamento. A ' +
+        'falha ficou na trilha de acesso — avise quem cuida da infraestrutura antes de cobrar o ' +
+        'reenvio.'
+      );
   }
 }

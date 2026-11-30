@@ -25,6 +25,7 @@ import { historicoDoLead, resumoDeInteracoes } from '@/lib/crm/interacoes';
 import { HistoricoInteressado } from '@/components/painel/HistoricoInteressado';
 import { DocumentosInteressado } from '@/components/painel/DocumentosInteressado';
 import { visaoDaAnalise } from '@/lib/documentos/visao-analise';
+import { avisoDeAberturaDoPainel } from '@/lib/documentos/acesso';
 import { motivosDePerdaAtivos } from '@/lib/crm/funil';
 import { dataDoDia } from '@/lib/dominio/formato';
 import { sairDoPainel } from '../../acoes';
@@ -164,13 +165,9 @@ export default function FichaInteressadoPage({
     ? visaoDaAnalise(db, ctx, ficha.id, ficha.organizationId)
     : null;
   // Motivo da recusa devolvido pela rota do arquivo. Vem da URL, então é
-  // tratado como texto desconhecido: o componente só reconhece os motivos que
-  // conhece e, fora deles, mostra a frase genérica.
-  const avisoDeAbertura = (() => {
-    const bruto = searchParams?.aviso;
-    const valor = Array.isArray(bruto) ? bruto[0] : bruto;
-    return typeof valor === 'string' && valor !== '' ? valor.slice(0, 60) : null;
-  })();
+  // traduzido na biblioteca, contra a lista de motivos (D-405): a tela recebe
+  // texto pronto, e motivo desconhecido não vira aviso nenhum.
+  const avisoDeAbertura = avisoDeAberturaDoPainel(searchParams?.aviso);
 
   return (
     <MolduraPainel {...moldura}>

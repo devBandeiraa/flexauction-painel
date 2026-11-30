@@ -348,6 +348,60 @@ emNegociacao(alvoParcial);
 
 await percorrer(depoisDeResponder);
 
+// ---------------------------------------------------------------------------
+// Tarefa 7.14: `?aviso=` da rota do arquivo vem da URL
+// ---------------------------------------------------------------------------
+// A ficha traduzia o motivo da recusa por índice em objeto literal, e
+// `?aviso=__proto__` devolvia objeto onde o tipo promete texto — objeto como
+// filho de React derruba o render da ficha inteira. Aqui a ficha abre com o
+// motivo inventado e com um motivo conhecido: nos dois casos a página desenha,
+// sem erro de console, e só o motivo conhecido vira aviso.
+const avisosDaUrl = [
+  ['7-14-01-aviso-inventado-desktop', `${fichaDe(alvoCompleto)}?aviso=__proto__`, 1440, 1400, false],
+  ['7-14-02-aviso-inventado-celular', `${fichaDe(alvoCompleto)}?aviso=__proto__`, 390, 844, true],
+  ['7-14-03-aviso-conhecido-desktop', `${fichaDe(alvoCompleto)}?aviso=nao_encontrado`, 1440, 1400, false],
+  ['7-14-04-aviso-conhecido-celular', `${fichaDe(alvoCompleto)}?aviso=nao_encontrado`, 390, 844, true],
+];
+await percorrer(avisosDaUrl);
+
+// `String.raw` e não aspas: dentro de string comum, `\s` colapsa para `s`,
+// a expressão vira `replace(/s+/g, ...)` e apaga todo "s" do texto da página —
+// as duas conferências abaixo passariam sem conferir nada.
+const LER_CORPO = String.raw`document.body.innerText.replace(/\s+/g, " ").trim()`;
+
+// Sem acento e em minúscula: o texto volta do navegador podendo vir decomposto
+// (NFD), e comparar "Dossiês" letra a letra escaparia da prova.
+const semAcento = (texto) =>
+  texto
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+const FRASE_RECUSA = semAcento('Não encontramos este arquivo');
+
+for (const [nome, caminho] of [
+  ['aviso inventado', `${fichaDe(alvoCompleto)}?aviso=__proto__`],
+  ['aviso conhecido', `${fichaDe(alvoCompleto)}?aviso=nao_encontrado`],
+]) {
+  await aba.tamanho(1440, 1400, false);
+  await aba.ir(`${BASE}${caminho}`, 1600);
+  const corpo = semAcento(String(await aba.avaliar(LER_CORPO)));
+  if (corpo.includes('[object')) {
+    problemas.push(`${nome}: a tela mostra "[object ..." em vez de texto`);
+  }
+  const temDocumentos = corpo.includes(semAcento('Dossiês'));
+  if (!temDocumentos) {
+    problemas.push(`${nome}: o painel de documentos não está na página`);
+  }
+  if (nome === 'aviso conhecido' && !corpo.includes(FRASE_RECUSA)) {
+    problemas.push('aviso conhecido: o motivo da recusa não virou frase na ficha');
+  }
+  if (nome === 'aviso inventado' && corpo.includes(FRASE_RECUSA)) {
+    problemas.push('aviso inventado: motivo que não existe virou aviso de recusa');
+  }
+  console.log(`${nome} | documentos=${temDocumentos} | ${corpo.slice(0, 120)}`);
+}
+
 const erros = [
   ...aba.falhas,
   ...aba.console.filter((l) => l.tipo === 'error').map((l) => l.texto),

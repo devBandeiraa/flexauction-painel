@@ -40,7 +40,11 @@ export type DocumentosInteressadoProps = {
   visao: VisaoAnalise;
   tokenCsrf: string;
   acao: AcaoAnalise;
-  /** Motivo devolvido pela rota do arquivo quando a abertura foi recusada. */
+  /**
+   * Frase pronta da recusa da rota do arquivo. A tradução do motivo da URL é
+   * da biblioteca (`avisoDeAberturaDoPainel`, D-405): aqui não há mapa para
+   * indexar com texto de fora.
+   */
   avisoDeAbertura?: string | null;
 };
 
@@ -92,19 +96,6 @@ const DECISOES: Array<{
 ];
 
 /** Mensagem da recusa de abertura devolvida pela rota do arquivo. */
-const AVISO_DE_ABERTURA: Record<string, string> = {
-  link_invalido: 'O link do arquivo expirou. Abra o documento de novo.',
-  sem_permissao: 'Seu perfil não pode abrir documentos.',
-  sem_permissao_sensivel:
-    'Este documento é de tipo restrito e seu perfil não pode abri-lo. A tentativa ficou registrada.',
-  nao_encontrado: 'Não encontramos este arquivo.',
-  arquivo_nao_liberado:
-    'O arquivo não foi entregue por verificação de segurança: a varredura antivírus não o liberou.',
-  arquivo_indisponivel:
-    'O arquivo está registrado no cadastro, mas não foi possível lê-lo no armazenamento. A falha ' +
-    'ficou na trilha de acesso — avise quem cuida da infraestrutura antes de cobrar o reenvio.',
-};
-
 /**
  * O envio da decisão: estado, bloqueio de clique repetido e releitura.
  *
@@ -734,8 +725,7 @@ export function DocumentosInteressado({
       {avisoDeAbertura ? (
         <div className="border-b border-line px-4 py-3">
           <Aviso tom="erro" urgente>
-            {AVISO_DE_ABERTURA[avisoDeAbertura] ??
-              'Não foi possível abrir o arquivo. Tente de novo pelo botão Abrir.'}
+            {avisoDeAbertura}
           </Aviso>
         </div>
       ) : null}

@@ -18,6 +18,9 @@ import {
   entregarDocumento,
   acessosDoDocumento,
   mensagemRecusaAcesso,
+  avisoDeAberturaDoPainel,
+  eMotivoRecusaAcesso,
+  MOTIVOS_RECUSA_ACESSO,
   type ContextoAcesso,
   type MotivoRecusaAcesso,
 } from '../../lib/documentos/acesso.ts';
@@ -583,5 +586,34 @@ describe('mensagens', () => {
       assert.ok(mensagemRecusaAcesso(motivo).length > 0, motivo);
     }
     assert.ok(!/assinatura|expirou às|organização/i.test(mensagemRecusaAcesso('link_invalido')));
+  });
+
+  test('o aviso da ficha do Painel traduz todo motivo conhecido', () => {
+    for (const motivo of MOTIVOS_RECUSA_ACESSO) {
+      const frase = avisoDeAberturaDoPainel(motivo);
+      assert.equal(typeof frase, 'string', motivo);
+      assert.ok((frase ?? '').length > 0, motivo);
+    }
+    // Lista do Next: o parâmetro repetido chega como array.
+    assert.equal(
+      avisoDeAberturaDoPainel(['nao_encontrado', 'link_invalido']),
+      avisoDeAberturaDoPainel('nao_encontrado'),
+    );
+    assert.equal(avisoDeAberturaDoPainel('qualquer_coisa'), null);
+    assert.equal(avisoDeAberturaDoPainel(''), null);
+    assert.equal(avisoDeAberturaDoPainel(undefined), null);
+  });
+
+  test('regressão: chave herdada do protótipo não vira aviso na ficha', () => {
+    // A ficha fazia `MAPA[valor] ?? padrão` com o valor cru de `?aviso=`: a
+    // cadeia de protótipos devolvia objeto em `__proto__` e função em
+    // `constructor`, onde o tipo promete texto, e objeto como filho de React
+    // derruba o render da ficha inteira — qualquer sessão do Painel, com uma
+    // URL. Varredura da tarefa 7.14, mesmo defeito da revisão da 7.9.
+    for (const chave of ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf']) {
+      assert.equal(eMotivoRecusaAcesso(chave), false, chave);
+      const resposta = avisoDeAberturaDoPainel(chave);
+      assert.equal(resposta, null, `${chave} devolveu ${typeof resposta}`);
+    }
   });
 });
