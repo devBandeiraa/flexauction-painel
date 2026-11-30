@@ -3,22 +3,26 @@ import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { DashboardCarteira } from '@/components/painel/DashboardCarteira';
 import { DashboardReceita } from '@/components/painel/DashboardReceita';
+import { DashboardOperacao } from '@/components/painel/DashboardOperacao';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { pode } from '@/lib/auth/rbac';
 import { Aviso } from '@/components/ui/Aviso';
 import { banco } from '@/lib/db/driver';
 import { PERMISSAO_LEITURA_EXECUTIVA, visaoDaCarteira } from '@/lib/metricas/carteira';
 import { visaoDaReceita } from '@/lib/metricas/receita';
+import { visaoDaOperacao } from '@/lib/metricas/operacional';
 import { sairDoPainel } from '../acoes';
 
 /**
- * Visão executiva do Painel (seção 6.1; tarefa 7.1).
+ * Visão executiva do Painel (seção 6.1; tarefas 7.1 a 7.3).
  *
- * A tela cresce com a fase: hoje ela mostra a **carteira**. A parte financeira
- * (MRR, ARR, contas a receber, inadimplência) e a operacional (contratos a
- * vencer, chamados, ambientes indisponíveis) entram nas tarefas 7.2 e 7.3, em
- * seções próprias desta mesma página — e nada é desenhado antes de existir,
- * porque bloco vazio prometendo número é caminho inventado (seção 14).
+ * A tela tem as três seções que a seção 6.1 pede, nesta ordem: **carteira**,
+ * **receita** e **operação**. Nenhuma foi desenhada antes de existir, porque
+ * bloco vazio prometendo número é caminho inventado (seção 14).
+ *
+ * As três leituras dividem a mesma guarda executiva (escopo FLEX +
+ * `relatorio.ler`), e cada bloco de dentro pede a permissão da área de onde o
+ * dado vem — financeiro, contrato, suporte, infraestrutura.
  *
  * A guarda da leitura mora em `lib/metricas/carteira.ts` e é chamada por cada
  * função de lá. A página não a repete nem a substitui: ela escolhe a área da
@@ -63,6 +67,7 @@ export default function DashboardExecutivoPage() {
   const agora = new Date();
   const visao = visaoDaCarteira(db, ctx, agora);
   const receita = visaoDaReceita(db, ctx, agora);
+  const operacao = visaoDaOperacao(db, ctx, agora);
 
   return (
     <MolduraPainel {...moldura}>
@@ -72,14 +77,17 @@ export default function DashboardExecutivoPage() {
             Visão executiva
           </h1>
           <p className="max-w-[70ch] text-sm text-muted">
-            A carteira de clientes e a receita como estão hoje, e como andaram nos últimos doze
-            meses. Os números da operação entram nesta tela na próxima entrega da fase.
+            A carteira de clientes e a receita como estão hoje e como andaram nos últimos doze
+            meses, e a operação como está agora. Todo número vem de registro do sistema, não de
+            estimativa.
           </p>
         </div>
 
         <DashboardCarteira visao={visao} />
 
         <DashboardReceita receita={receita} />
+
+        <DashboardOperacao operacao={operacao} />
       </div>
     </MolduraPainel>
   );

@@ -1,24 +1,27 @@
 /**
- * Verificação no navegador da visão executiva do Painel — carteira e receita
- * (tarefas 7.1 e 7.2, seção 6.1).
+ * Verificação no navegador da visão executiva do Painel — carteira, receita e
+ * operação (tarefas 7.1 a 7.3, seção 6.1).
  *
  *     CHROMIUM_BIN=<chromium> node tests/navegador/dashboard-executivo.mjs
  *
- * Um comando, três larguras, três contas, mais o estado de carteira vazia.
+ * Um comando, três larguras, quatro contas, mais o estado de carteira vazia.
  * **Falha** quando o console tem erro, quando a página rola na horizontal,
  * quando alguma tabela larga não tem rolagem própria, quando a soma das linhas
  * da composição não fecha com o total que a tela afirma, quando um número que a
  * tela mostra não bate com a massa, ou quando algum link leva a rota que não
  * existe.
  *
- * As três contas são os três desenhos possíveis:
+ * As quatro contas são os quatro desenhos possíveis:
  *
  *  1. **financeiro** — tem `relatorio.ler` e `financeiro.ler`: vê a carteira e
  *     o ticket médio;
  *  2. **comercial** — tem `relatorio.ler` e não `financeiro.ler`: vê a
  *     carteira e, no lugar do ticket, o motivo de não ver;
  *  3. **técnico** — não tem `relatorio.ler`: não vê o item na barra e a rota
- *     o recusa.
+ *     o recusa;
+ *  4. **master** — tem tudo: é a única que vê os três blocos da operação com
+ *     número, e as outras duas que leem a tela mostram o motivo no lugar do
+ *     bloco cuja permissão de área lhes falta.
  *
  * A massa é própria, criada e removida por este script, e cobre o pior caso:
  * razão social de 140 caracteres, um encerramento no mês de referência, uma
@@ -170,6 +173,16 @@ const CONTAS = [
     papel: 'rol_tecnico',
     le: false,
     ticket: false,
+  },
+  {
+    // A conta que vê as três seções inteiras, incluindo a operação (7.3):
+    // nenhuma das outras tem `suporte.ler` e `infra.ler` ao mesmo tempo.
+    rotulo: 'master',
+    usuario: 'usr_verif71_m',
+    nome: 'Marta Master',
+    papel: 'rol_admin_master',
+    le: true,
+    ticket: true,
   },
 ];
 
@@ -364,8 +377,210 @@ function cookiesDe(conta) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Massa da operação (tarefa 7.3)
+// ---------------------------------------------------------------------------
+
+/**
+ * Chamados, incidentes, manutenção, ambientes e atualizações da empresa Alfa da
+ * massa, para a seção de operação não ser verificada só em estado vazio.
+ *
+ * Contrato não é semeado aqui: `trg_contratos_status_exige_evidencia` e
+ * `trg_contrato_versoes_proposta_aceita_insert` cobram proposta aceita, aceite
+ * e documento congelado, e fabricar isso por SQL seria inventar a prova. Os
+ * números de contrato da tela são conferidos contra o que o banco de
+ * desenvolvimento tem, como já é feito com o MRR.
+ */
+const AMBIENTES_OP = [
+  ['env_verif73_1', 'org_verif71_a', 'ATIVO', '9.9.0', 'OK'],
+  ['env_verif73_2', 'org_verif71_a', 'INDISPONIVEL', '9.8.0', 'FALHA'],
+  ['env_verif73_3', 'org_verif71_c', 'ATIVO', null, 'SEM_DADO'],
+];
+const CHAMADOS_OP = [
+  ['tk_verif73_1', 'org_verif71_a', 'ABERTO', 'CRITICA', 5, false, false],
+  ['tk_verif73_2', 'org_verif71_a', 'EM_ATENDIMENTO', 'MEDIA', 1, true, true],
+  ['tk_verif73_3', 'org_verif71_c', 'ABERTO', null, 3, false, false],
+];
+
+const diaOp = (dias) => new Date(hoje.getTime() + dias * 86_400_000).toISOString();
+
+function limparOperacao() {
+  for (const [id] of CHAMADOS_OP) db.run('DELETE FROM tickets WHERE id = ?', [id]);
+  db.run('DELETE FROM deployments WHERE id LIKE ?', ['dep_verif73%']);
+  db.run('DELETE FROM releases WHERE id LIKE ?', ['rel_verif73%']);
+  db.run('DELETE FROM incidentes WHERE id LIKE ?', ['inc_verif73%']);
+  db.run('DELETE FROM manutencoes WHERE id LIKE ?', ['man_verif73%']);
+  for (const [id] of AMBIENTES_OP) db.run('DELETE FROM environments WHERE id = ?', [id]);
+  db.run('DELETE FROM infrastructures WHERE id LIKE ?', ['inf_verif73%']);
+}
+
+function semearOperacao() {
+  limparOperacao();
+
+  for (const [id, org] of [
+    ['inf_verif73_a', 'org_verif71_a'],
+    ['inf_verif73_c', 'org_verif71_c'],
+  ]) {
+    db.run(
+      `INSERT INTO infrastructures (id, organization_id, provedor, responsabilidade_financeira,
+                                    vigencia_inicio, criado_em, atualizado_em)
+       VALUES (?, ?, 'Provedor da verificação', 'FATURADO_FLEX', ?, ?, ?)`,
+      [id, org, diaOp(-200).slice(0, 10), ts, ts],
+    );
+  }
+
+  for (const [id, org, status, versao, servico] of AMBIENTES_OP) {
+    db.run(
+      `INSERT INTO environments (id, organization_id, infrastructure_id, nome, tipo, status,
+                                 versao_sistema, status_aplicacao, status_banco, status_backup,
+                                 status_monitoramento, criado_em, atualizado_em)
+       VALUES (?, ?, ?, ?, 'PRODUCAO', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        org,
+        org === 'org_verif71_a' ? 'inf_verif73_a' : 'inf_verif73_c',
+        `Produção ${id.slice(-1)} da verificação`,
+        status,
+        versao,
+        servico,
+        servico === 'FALHA' ? 'OK' : servico,
+        servico === 'FALHA' ? 'OK' : servico,
+        servico === 'FALHA' ? 'OK' : servico,
+        ts,
+        ts,
+      ],
+    );
+  }
+
+  for (const [id, org, status, prioridade, abertoHa, respondido, responsavel] of CHAMADOS_OP) {
+    db.run(
+      `INSERT INTO tickets (id, organization_id, codigo, categoria, assunto, descricao,
+                            prioridade_sugerida, prioridade, status, responsavel_user_id,
+                            aberto_em, primeira_resposta_em, atualizado_em)
+       VALUES (?, ?, ?, 'TECNICO', ?, 'Chamado da verificação da tarefa 7.3.', 'MEDIA', ?, ?, ?,
+               ?, ?, ?)`,
+      [
+        id,
+        org,
+        id.toUpperCase(),
+        // Assunto longo: é o pior caso da coluna na tabela do dashboard.
+        'Ambiente de produção fora do ar depois da janela de manutenção combinada para a madrugada',
+        prioridade,
+        status,
+        responsavel ? CONTAS[0].usuario : null,
+        diaOp(-abertoHa),
+        respondido ? diaOp(-abertoHa + 0.1) : null,
+        ts,
+      ],
+    );
+  }
+
+  db.run(
+    `INSERT INTO incidentes (id, organization_id, environment_id, titulo, severidade, status,
+                             detectado_em, criado_em, atualizado_em)
+     VALUES ('inc_verif73_1', 'org_verif71_a', 'env_verif73_2', 'Banco de dados sem resposta',
+             'CRITICA', 'ABERTO', ?, ?, ?),
+            ('inc_verif73_2', 'org_verif71_c', NULL, 'Lentidão na listagem de lotes',
+             'BAIXA', 'EM_ANALISE', ?, ?, ?)`,
+    [diaOp(-1), ts, ts, diaOp(-4), ts, ts],
+  );
+  db.run(
+    `INSERT INTO manutencoes (id, organization_id, environment_id, titulo, status,
+                              indisponibilidade_prevista, inicio_previsto, fim_previsto,
+                              criado_em, atualizado_em)
+     VALUES ('man_verif73_1', 'org_verif71_a', 'env_verif73_1', 'Troca de disco do banco',
+             'PLANEJADA', 1, ?, ?, ?, ?)`,
+    [diaOp(3), diaOp(3.2), ts, ts],
+  );
+
+  db.run(
+    `INSERT INTO releases (id, versao, tipo, resumo, publicado_em, criado_em, atualizado_em)
+     VALUES ('rel_verif73_1', '9.9.0', 'MAIOR', 'Versão da verificação', ?, ?, ?)`,
+    [diaOp(-10).slice(0, 10), ts, ts],
+  );
+  db.run(
+    `INSERT INTO deployments (id, organization_id, release_id, environment_id, estado,
+                              agendado_para, criado_em, atualizado_em)
+     VALUES ('dep_verif73_1', 'org_verif71_a', 'rel_verif73_1', 'env_verif73_2', 'AGENDADO',
+             ?, ?, ?)`,
+    [diaOp(2), ts, ts],
+  );
+}
+
+/**
+ * O que a seção de operação tem de dizer, lido do banco pelas mesmas regras do
+ * módulo — mas por consultas escritas aqui, sem importar o módulo: é o banco de
+ * desenvolvimento, que tem massa própria além da desta verificação.
+ */
+function esperadoDaOperacao() {
+  // O módulo compara datas pelo dia civil de Brasília; usar a data UTC aqui
+  // acusaria divergência inexistente entre 00h e 03h UTC.
+  const hojeISO = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const limite = diaOp(90).slice(0, 10);
+  const contratos = db.one(
+    `SELECT COUNT(*) AS ativos,
+            SUM(CASE WHEN c.vigencia_fim_em >= ? AND c.vigencia_fim_em <= ? THEN 1 ELSE 0 END)
+              AS a_vencer
+       FROM contratos c
+       JOIN organizations o ON o.id = c.organization_id AND o.excluido_em IS NULL
+      WHERE c.status = 'ATIVO' AND c.excluido_em IS NULL`,
+    [hojeISO, limite],
+  );
+  const chamados = db.one(
+    `SELECT COUNT(*) AS abertos
+       FROM tickets t
+       JOIN organizations o ON o.id = t.organization_id AND o.excluido_em IS NULL
+      WHERE t.status NOT IN ('RESOLVIDO', 'FECHADO')`,
+  );
+  const ambientes = db.one(
+    `SELECT COUNT(*) AS total,
+            SUM(CASE WHEN e.status = 'INDISPONIVEL' THEN 1 ELSE 0 END) AS indisponiveis
+       FROM environments e
+       JOIN organizations o ON o.id = e.organization_id AND o.excluido_em IS NULL
+      WHERE e.excluido_em IS NULL`,
+  );
+  const incidentes = db.one(
+    `SELECT COUNT(*) AS abertos
+       FROM incidentes i
+       JOIN organizations o ON o.id = i.organization_id AND o.excluido_em IS NULL
+      WHERE i.status <> 'RESOLVIDO' AND i.excluido_em IS NULL`,
+  );
+  const deploys = db.one(
+    `SELECT COUNT(*) AS em_aberto
+       FROM deployments d
+       JOIN organizations o ON o.id = d.organization_id AND o.excluido_em IS NULL
+      WHERE d.estado IN ('AGENDADO', 'EXECUTANDO') AND d.excluido_em IS NULL`,
+  );
+  return {
+    contratosAtivos: contratos?.ativos ?? 0,
+    contratosAVencer: contratos?.a_vencer ?? 0,
+    chamadosAbertos: chamados?.abertos ?? 0,
+    ambientes: ambientes?.total ?? 0,
+    indisponiveis: ambientes?.indisponiveis ?? 0,
+    incidentesAbertos: incidentes?.abertos ?? 0,
+    atualizacoesEmAberto: deploys?.em_aberto ?? 0,
+  };
+}
+
+/** As permissões que o papel da conta tem, lidas do banco. */
+function permissoesDoPapel(papelId) {
+  return new Set(
+    db
+      .query(
+        `SELECT p.chave AS chave
+           FROM role_permissions rp
+           JOIN permissions p ON p.id = rp.permission_id
+          WHERE rp.role_id = ?`,
+        [papelId],
+      )
+      .map((l) => l.chave),
+  );
+}
+
 semear();
+semearOperacao();
 const ESPERADO = esperadoDoBanco();
+const OPERACAO = esperadoDaOperacao();
 
 const nav = await abrirNavegador(9391);
 const aba = await novaAba(nav);
@@ -455,6 +670,14 @@ const MEDIR = `(() => {
       );
     })(),
     devedores: celulas(porId('exec-receita-contas')),
+    opFaixas: celulas(porId('exec-op-faixas')),
+    opProximos: celulas(porId('exec-op-proximos')),
+    opChamadosStatus: celulas(porId('exec-op-chamados-status')),
+    opChamadosPrioridade: celulas(porId('exec-op-chamados-prioridade')),
+    opAmbientes: celulas(porId('exec-op-ambientes')),
+    opIncidentes: celulas(porId('exec-op-incidentes')),
+    opVersoes: celulas(porId('exec-op-versoes')),
+    temSecaoOperacao: porId('exec-operacao') !== null,
     temSecaoReceita: porId('exec-receita') !== null,
     temPrevista: porId('exec-receita-prevista') !== null,
     navegacao: [...document.querySelectorAll('nav a')].map(texto),
@@ -478,7 +701,11 @@ const ROTAS_PERMITIDAS = [
   '/admin/clientes',
   '/admin/financeiro',
   '/admin/financeiro/relatorios',
+  '/admin/contratos',
+  '/admin/propostas',
+  '/admin/auditoria',
   '/admin/infraestrutura',
+  '/admin/infraestrutura/historico',
   '/admin/implantacao',
   '/admin/releases',
   '/admin/suporte',
@@ -516,7 +743,9 @@ async function medir(nome, url) {
   for (const link of m.links) {
     // A ficha do cliente é rota dinâmica: o devedor da inadimplência aponta para
     // ela, e listar cada id numa lista fixa seria lista que envelhece.
-    if (/^[/]admin[/]clientes[/][A-Za-z0-9_-]+$/.test(link.href)) continue;
+    if (/^[/]admin[/]clientes[/][A-Za-z0-9_-]+([/]infraestrutura)?$/.test(link.href)) continue;
+    // O contrato a vencer aponta para a própria ficha, também rota dinâmica.
+    if (/^[/]admin[/]contratos[/][A-Za-z0-9_-]+$/.test(link.href)) continue;
     if (!ROTAS_PERMITIDAS.includes(link.href)) {
       problemas.push(`${nome}: link "${link.rotulo}" leva a ${link.href}, que não existe`);
     }
@@ -635,6 +864,104 @@ try {
       // ---------------------------------------------------------------------
       if (!m.temSecaoReceita) {
         problemas.push(`${nome}: a seção de receita não apareceu na tela`);
+      }
+
+      // ---------------------------------------------------------------------
+      // Operação (tarefa 7.3)
+      // ---------------------------------------------------------------------
+      if (!m.temSecaoOperacao) {
+        problemas.push(`${nome}: a seção de operação não apareceu na tela`);
+      }
+      const permissoes = permissoesDoPapel(conta.papel);
+      const valorDaFaixa = (rotulo) =>
+        numeroDe(m.faixa.find((f) => f.rotulo.toUpperCase() === rotulo)?.valor);
+
+      if (permissoes.has('contrato.ler')) {
+        if (valorDaFaixa('CONTRATOS ATIVOS') !== OPERACAO.contratosAtivos) {
+          problemas.push(
+            `${nome}: a tela diz ${valorDaFaixa('CONTRATOS ATIVOS')} contrato(s) ativo(s) e o banco tem ${OPERACAO.contratosAtivos}`,
+          );
+        }
+        if (valorDaFaixa('A VENCER EM 90 DIAS') !== OPERACAO.contratosAVencer) {
+          problemas.push(
+            `${nome}: a tela diz ${valorDaFaixa('A VENCER EM 90 DIAS')} contrato(s) a vencer e o banco tem ${OPERACAO.contratosAVencer}`,
+          );
+        }
+        // As três faixas aparecem sempre, mesmo valendo zero, e somam o total
+        // que a faixa afirma: é a conferência que pega faixa com piso errado.
+        if (m.opFaixas.length !== 3) {
+          problemas.push(`${nome}: a tabela de faixas tem ${m.opFaixas.length} linhas, não 3`);
+        }
+        const somaFaixas = m.opFaixas.reduce((s, l) => s + (numeroDe(l[1]) ?? 0), 0);
+        if (somaFaixas !== OPERACAO.contratosAVencer) {
+          problemas.push(
+            `${nome}: as faixas somam ${somaFaixas} e o número de contratos a vencer é ${OPERACAO.contratosAVencer}`,
+          );
+        }
+      } else if (!/não tem acesso aos contratos a vencer/i.test(m.corpoTexto)) {
+        problemas.push(`${nome}: os contratos não disseram por que estão indisponíveis`);
+      }
+
+      if (permissoes.has('suporte.ler')) {
+        if (valorDaFaixa('CHAMADOS ABERTOS') !== OPERACAO.chamadosAbertos) {
+          problemas.push(
+            `${nome}: a tela diz ${valorDaFaixa('CHAMADOS ABERTOS')} chamado(s) aberto(s) e o banco tem ${OPERACAO.chamadosAbertos}`,
+          );
+        }
+        const somaStatus = m.opChamadosStatus.reduce((s, l) => s + (numeroDe(l[1]) ?? 0), 0);
+        if (OPERACAO.chamadosAbertos > 0 && somaStatus !== OPERACAO.chamadosAbertos) {
+          problemas.push(
+            `${nome}: as linhas de situação somam ${somaStatus} e os abertos são ${OPERACAO.chamadosAbertos}`,
+          );
+        }
+        const somaPrioridade = m.opChamadosPrioridade.reduce(
+          (s, l) => s + (numeroDe(l[1]) ?? 0),
+          0,
+        );
+        if (OPERACAO.chamadosAbertos > 0 && somaPrioridade !== OPERACAO.chamadosAbertos) {
+          problemas.push(
+            `${nome}: as linhas de prioridade somam ${somaPrioridade} e os abertos são ${OPERACAO.chamadosAbertos}`,
+          );
+        }
+      } else {
+        if (!/não tem acesso aos números de suporte/i.test(m.corpoTexto)) {
+          problemas.push(`${nome}: o suporte não disse por que está indisponível`);
+        }
+        if (m.opChamadosStatus.length > 0) {
+          problemas.push(`${nome}: tabela de chamados desenhada para quem não tem suporte.ler`);
+        }
+      }
+
+      if (permissoes.has('infra.ler')) {
+        for (const [rotulo, esperado] of [
+          ['AMBIENTES INDISPONÍVEIS', OPERACAO.indisponiveis],
+          ['INCIDENTES ABERTOS', OPERACAO.incidentesAbertos],
+          ['ATUALIZAÇÕES EM ABERTO', OPERACAO.atualizacoesEmAberto],
+        ]) {
+          if (valorDaFaixa(rotulo) !== esperado) {
+            problemas.push(
+              `${nome}: a tela diz ${valorDaFaixa(rotulo)} em "${rotulo}" e o banco tem ${esperado}`,
+            );
+          }
+        }
+        const somaParque = m.opAmbientes.reduce((s, l) => s + (numeroDe(l[1]) ?? 0), 0);
+        if (somaParque !== OPERACAO.ambientes) {
+          problemas.push(
+            `${nome}: o parque por estado soma ${somaParque} e o banco tem ${OPERACAO.ambientes} ambiente(s)`,
+          );
+        }
+        if (m.opIncidentes.length !== 4) {
+          problemas.push(
+            `${nome}: a tabela de severidade tem ${m.opIncidentes.length} linhas, não 4`,
+          );
+        }
+      } else {
+        if (!/não tem acesso aos números de infraestrutura/i.test(m.corpoTexto)) {
+          problemas.push(`${nome}: a infraestrutura não disse por que está indisponível`);
+        }
+        if (m.opAmbientes.length > 0) {
+          problemas.push(`${nome}: tabela de ambientes desenhada para quem não tem infra.ler`);
+        }
       }
 
       if (!conta.ticket) {
@@ -795,6 +1122,7 @@ try {
     problemas.push(...erros.map((t) => `console: ${String(t).slice(0, 300)}`));
   }
 } finally {
+  limparOperacao();
   limpar();
   aba.fechar();
   nav.proc.kill();
@@ -805,4 +1133,6 @@ if (problemas.length > 0) {
   for (const p of problemas) console.error(` - ${p}`);
   process.exit(1);
 }
-console.log('\nSem problemas: visão executiva verificada em três contas, três larguras e vazia.');
+console.log(
+  '\nSem problemas: visão executiva verificada em quatro contas, três larguras e vazia.',
+);
