@@ -155,6 +155,11 @@ export const MENSAGEM_AVISO_EXPORTACAO: Record<string, string> = {
 export function avisoDeExportacao(bruto: string | string[] | undefined): string | null {
   const valor = Array.isArray(bruto) ? bruto[0] : bruto;
   if (typeof valor !== 'string' || valor === '') return null;
+  // `Object.hasOwn` antes do índice: o objeto literal alcança a cadeia de
+  // protótipos, e `?aviso=__proto__` devolveria objeto onde o tipo promete
+  // string — que o React recusa como filho, derrubando o render da tela.
+  // Achado da revisão da 7.9, corrigido aqui e lá.
+  if (!Object.hasOwn(MENSAGEM_AVISO_EXPORTACAO, valor)) return null;
   return MENSAGEM_AVISO_EXPORTACAO[valor] ?? null;
 }
 

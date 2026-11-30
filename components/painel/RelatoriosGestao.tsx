@@ -1,6 +1,6 @@
 import * as React from 'react';
 import Link from 'next/link';
-import { BarChart3 } from 'lucide-react';
+import { BarChart3, Download } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Aviso } from '@/components/ui/Aviso';
 import { dataBR } from '@/lib/dominio/formato';
@@ -20,6 +20,11 @@ import {
   type RelatorioMontado,
 } from '@/lib/relatorios/gestao';
 import type { Celula } from '@/lib/financeiro/interno/planilha';
+import {
+  FORMATOS,
+  ROTULO_FORMATO,
+  urlDeExportacaoDeGestao,
+} from '@/lib/relatorios/exportacao';
 
 export type RelatoriosGestaoProps = {
   relatorio: RelatorioMontado;
@@ -28,6 +33,12 @@ export type RelatoriosGestaoProps = {
   responsaveis: readonly OpcaoResponsavel[];
   /** Relatórios que o perfil não pode abrir, com a permissão que falta. */
   bloqueados: readonly { chave: ChaveRelatorio; falta: string }[];
+  /**
+   * O perfil tem `relatorio.exportar`. Falso esconde o controle inteiro, em
+   * vez de mostrá-lo desabilitado: controle desabilitado anuncia uma porta que
+   * não abre. A rota recusa de novo (tarefa 7.9).
+   */
+  podeExportar?: boolean;
   caminho?: string;
 };
 
@@ -379,6 +390,66 @@ function Vazio({
   );
 }
 
+// ---------------------------------------------------------------------------
+// Exportação (tarefa 7.9)
+// ---------------------------------------------------------------------------
+
+/**
+ * Baixar o relatório que está na tela, com o recorte que está na tela.
+ *
+ * Dois links de verdade (`<a download>`) para a rota, e nenhum JavaScript:
+ * um `<button>` com `fetch` tiraria o "abrir em nova aba", o "salvar como" e o
+ * menu de contexto que a pessoa já sabe usar. A diferença em relação ao
+ * controle do financeiro é que aqui há **um** relatório por vez — o escolhido
+ * na faixa de abas — então o cartão vira um par de botões ao lado do título,
+ * e não uma lista de fontes.
+ *
+ * O texto embaixo diz as duas coisas que mudam a decisão de quem clica: que o
+ * arquivo leva o recorte aplicado (ou que não há recorte) e que a saída fica
+ * registrada na auditoria. Recorte vazio é dito como tal, em vez de entregar
+ * um arquivo só de cabeçalho sem avisar.
+ */
+function Exportar({
+  relatorio,
+  filtro,
+}: {
+  relatorio: RelatorioMontado;
+  filtro: FiltroGestao;
+}) {
+  const vazio = relatorio.linhas.length === 0;
+  const recorte = semRecorte(filtro);
+
+  return (
+    // O bloco encosta à direita; o texto dentro dele continua alinhado à
+    // esquerda. Três linhas com a margem esquerda irregular custam leitura, e
+    // esta é a frase que diz à pessoa o que vai dentro do arquivo.
+    <div className="shrink-0 sm:w-[16rem]">
+      <div className="flex items-center gap-2 sm:justify-end">
+        <Download className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+        {FORMATOS.map((formato) => (
+          <a
+            key={formato}
+            href={urlDeExportacaoDeGestao(formato, filtro)}
+            download
+            aria-label={`Baixar ${relatorio.definicao.titulo.toLowerCase()} em ${ROTULO_FORMATO[formato]}`}
+            className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-[0.8125rem] font-medium tabular-nums text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
+          >
+            {ROTULO_FORMATO[formato]}
+          </a>
+        ))}
+      </div>
+      <p className="mt-2 text-xs leading-relaxed text-muted">
+        {vazio
+          ? 'O recorte não tem nenhuma linha: o arquivo sai só com o cabeçalho e as notas.'
+          : recorte
+            ? 'O arquivo sai com o relatório inteiro.'
+            : 'O arquivo sai com o recorte aplicado abaixo.'}{' '}
+        Toda exportação fica na auditoria, com quem baixou, o quê e com que recorte.
+      </p>
+    </div>
+  );
+}
+
 /**
  * A central de relatórios da seção 6.10 (tarefa 7.8).
  *
@@ -399,6 +470,7 @@ export function RelatoriosGestao({
   clientes,
   responsaveis,
   bloqueados,
+  podeExportar = false,
   caminho = ROTA_RELATORIOS_GESTAO,
 }: RelatoriosGestaoProps) {
   const definicao = relatorio.definicao;
@@ -407,11 +479,17 @@ export function RelatoriosGestao({
     <div className="space-y-4">
       <AbasDeRelatorio filtro={filtro} bloqueados={bloqueados} caminho={caminho} />
 
-      <div className="space-y-1">
-        <h2 className="font-display text-base font-semibold tracking-[-0.01em] text-navy">
-          {definicao.titulo}
-        </h2>
-        <p className="max-w-prose text-sm leading-relaxed text-muted">{definicao.resposta}</p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div className="min-w-0 space-y-1">
+          <h2 className="font-display text-base font-semibold tracking-[-0.01em] text-navy">
+            {definicao.titulo}
+          </h2>
+          <p className="max-w-prose text-sm leading-relaxed text-muted">{definicao.resposta}</p>
+        </div>
+
+        {podeExportar ? (
+          <Exportar relatorio={relatorio} filtro={filtro} />
+        ) : null}
       </div>
 
       <Filtros
