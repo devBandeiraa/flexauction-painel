@@ -85,6 +85,12 @@ export const LIMITES_CATALOGO = {
   descricao: { maximo: 500 },
   condicao: { minimo: 10, maximo: 300 },
   ordem: { minimo: 0, maximo: 9999 },
+  /**
+   * Prazo de validade, em meses. Teto de 600 (50 anos): acima disso o prazo
+   * não é prazo, e a automação `documento.validade` nunca chegaria ao marco.
+   * O mínimo é 1 porque o CHECK da migração `108` já cobra `> 0`.
+   */
+  validadeMeses: { minimo: 1, maximo: 600 },
 } as const;
 
 /** Formato da chave: maiúscula, dígito e sublinhado, começando por letra. */
@@ -132,6 +138,12 @@ export type CamposTipo = {
   escopo?: EscopoDocumento | string;
   formatosMime?: readonly string[];
   tamanhoMaximoBytes?: number | null;
+  /**
+   * Prazo de validade em meses. `null` significa "não vence" — é o padrão de
+   * todo tipo nascido antes da migração `108`, e o que a automação
+   * `documento.validade` lê para decidir se há o que avisar.
+   */
+  validadeMeses?: number | null;
   sensivel?: boolean;
   multiplos?: boolean;
   ordem?: number;
@@ -179,6 +191,7 @@ export type MotivoRecusaCatalogo =
   | 'tamanho_invalido'
   | 'tamanho_acima_do_global'
   | 'ordem_invalida'
+  | 'validade_invalida'
   | 'multiplos_em_uso'
   | 'pendencia_viva'
   | 'dossie_vivo'
@@ -308,6 +321,7 @@ type Validado = {
   escopo: EscopoDocumento;
   formatos: string[];
   tamanhoMaximoBytes: number | null;
+  validadeMeses: number | null;
   sensivel: number;
   multiplos: number;
   ordem: number;
@@ -409,6 +423,24 @@ function validar(campos: CamposTipo, atual: LinhaTipo | null): Validado | Recusa
     tamanhoMaximoBytes = campos.tamanhoMaximoBytes;
   }
 
+  // Prazo de validade: ausente preserva, `null` apaga ("não vence"), inteiro
+  // dentro da faixa vale. Mesma convenção do teto de tamanho.
+  let validadeMeses: number | null;
+  if (campos.validadeMeses === undefined) {
+    validadeMeses = atual?.validade_meses ?? null;
+  } else if (campos.validadeMeses === null) {
+    validadeMeses = null;
+  } else {
+    if (
+      !eInteiro(campos.validadeMeses) ||
+      campos.validadeMeses < LIMITES_CATALOGO.validadeMeses.minimo ||
+      campos.validadeMeses > LIMITES_CATALOGO.validadeMeses.maximo
+    ) {
+      return recusar('validade_invalida', 'validadeMeses');
+    }
+    validadeMeses = campos.validadeMeses;
+  }
+
   let ordem: number;
   if (campos.ordem === undefined) {
     ordem = atual?.ordem ?? 0;
@@ -434,6 +466,7 @@ function validar(campos: CamposTipo, atual: LinhaTipo | null): Validado | Recusa
     escopo,
     formatos,
     tamanhoMaximoBytes,
+    validadeMeses,
     sensivel: booleano(campos.sensivel, atual?.sensivel),
     multiplos: booleano(campos.multiplos, atual?.multiplos),
     ordem,
@@ -461,6 +494,7 @@ function paraTrilha(valido: Validado) {
     escopo: valido.escopo,
     formatos_mime: JSON.stringify(valido.formatos),
     tamanho_maximo_bytes: valido.tamanhoMaximoBytes,
+    validade_meses: valido.validadeMeses,
     sensivel: valido.sensivel,
     multiplos: valido.multiplos,
     ordem: valido.ordem,
@@ -508,9 +542,9 @@ export function criarTipoDocumento(
       db.run(
         `INSERT INTO tipos_documento (
            id, chave, nome, descricao, obrigatoriedade, condicao, escopo,
-           formatos_mime, tamanho_maximo_bytes, sensivel, multiplos, ordem, ativo,
-           criado_em, atualizado_em, atualizado_por_user_id
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           formatos_mime, tamanho_maximo_bytes, validade_meses, sensivel, multiplos,
+           ordem, ativo, criado_em, atualizado_em, atualizado_por_user_id
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           chave,
@@ -521,6 +555,7 @@ export function criarTipoDocumento(
           valido.escopo,
           JSON.stringify(valido.formatos),
           valido.tamanhoMaximoBytes,
+          valido.validadeMeses,
           valido.sensivel,
           valido.multiplos,
           valido.ordem,
@@ -646,6 +681,7 @@ export function editarTipoDocumento(
       escopo: atual.escopo as EscopoDocumento,
       formatos: formatosDoTipo(atual),
       tamanhoMaximoBytes: atual.tamanho_maximo_bytes,
+      validadeMeses: atual.validade_meses ?? null,
       sensivel: atual.sensivel,
       multiplos: atual.multiplos,
       ordem: atual.ordem,
@@ -664,7 +700,8 @@ export function editarTipoDocumento(
     db.run(
       `UPDATE tipos_documento
           SET nome = ?, descricao = ?, obrigatoriedade = ?, condicao = ?, escopo = ?,
-              formatos_mime = ?, tamanho_maximo_bytes = ?, sensivel = ?, multiplos = ?,
+              formatos_mime = ?, tamanho_maximo_bytes = ?, validade_meses = ?,
+              sensivel = ?, multiplos = ?,
               ordem = ?, ativo = ?, atualizado_em = ?, atualizado_por_user_id = ?
         WHERE id = ?`,
       [
@@ -675,6 +712,7 @@ export function editarTipoDocumento(
         valido.escopo,
         JSON.stringify(valido.formatos),
         valido.tamanhoMaximoBytes,
+        valido.validadeMeses,
         valido.sensivel,
         valido.multiplos,
         valido.ordem,
@@ -751,6 +789,8 @@ export function mensagemRecusaCatalogo(
       return 'O tamanho máximo tem de ser um número de bytes maior que zero.';
     case 'tamanho_acima_do_global':
       return `O tamanho máximo não pode passar do limite da plataforma (${detalhe ?? ''} bytes).`;
+    case 'validade_invalida':
+      return `O prazo de validade é um número inteiro de meses, de ${LIMITES_CATALOGO.validadeMeses.minimo} a ${LIMITES_CATALOGO.validadeMeses.maximo}. Deixe em branco se o documento não vence.`;
     case 'ordem_invalida':
       return `A ordem vai de ${LIMITES_CATALOGO.ordem.minimo} a ${LIMITES_CATALOGO.ordem.maximo}.`;
     case 'multiplos_em_uso':

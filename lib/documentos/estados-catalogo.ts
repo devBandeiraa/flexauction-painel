@@ -27,6 +27,12 @@ export const CAMPO_CATALOGO = {
   formatos: 'formatosMime',
   /** Em MiB na tela, convertido para bytes na borda. Vazio é "sem teto próprio". */
   tamanho: 'tamanhoMaximoMiB',
+  /**
+   * Prazo de validade em meses. Vazio é "não vence" — e é por isso que o campo
+   * é de texto e não `type="number"`: o navegador apaga o que não sabe ler, e
+   * string vazia aqui **apaga** o prazo gravado.
+   */
+  validade: 'validadeMeses',
   sensivel: 'sensivel',
   multiplos: 'multiplos',
   ordem: 'ordem',

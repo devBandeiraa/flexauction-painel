@@ -500,6 +500,9 @@ function FormularioTipo({
         ) : null}
       </fieldset>
 
+      {/* Os dois campos opcionais do tipo, um por linha e não em duas colunas:
+          a ajuda de cada um tem três linhas de texto, e lado a lado elas
+          deixavam os dois campos em alturas diferentes. */}
       <Campo
         id={`${idBase}-tamanho`}
         name={CAMPO_CATALOGO.tamanho}
@@ -513,6 +516,24 @@ function FormularioTipo({
         inputMode="decimal"
         defaultValue={tamanhoDesenhado}
         erro={campos[CAMPO_CATALOGO.tamanho]}
+        className="sm:max-w-[16rem]"
+      />
+
+      {/* Prazo de validade: é o que faz a automação `documento.validade`
+          avisar a empresa antes de o documento vencer. Em branco o documento
+          não vence, que é o padrão de todo tipo já existente — por isso a
+          ajuda diz o que o branco significa, e não só "opcional". Texto e não
+          `type="number"`: campo vazio aqui **apaga** o prazo gravado, e o
+          navegador esvazia o que ele mesmo não sabe ler. */}
+      <Campo
+        id={`${idBase}-validade`}
+        name={CAMPO_CATALOGO.validade}
+        rotulo="Prazo de validade deste tipo, em meses (opcional)"
+        ajuda={`Em branco o documento não vence. ${visao.avisoDaValidade} Vale também para o que já foi aprovado: documento aprovado há mais tempo que o prazo entra como vencido. De ${limites.validadeMeses.minimo} a ${limites.validadeMeses.maximo} meses.`}
+        type="text"
+        inputMode="numeric"
+        defaultValue={tipo?.validadeMeses == null ? '' : String(tipo.validadeMeses)}
+        erro={campos[CAMPO_CATALOGO.validade]}
         className="sm:max-w-[16rem]"
       />
 
@@ -721,6 +742,7 @@ function LinhaDoCatalogo({
           `Posição ${tipo.ordem}`,
           tipo.rotuloFormatos,
           `Até ${tipo.rotuloTamanho}`,
+          tipo.rotuloValidade,
           ...usoEmPalavras(tipo),
           tipo.atualizadoPor
             ? `Configurado por ${tipo.atualizadoPor} em ${tipo.atualizadoEm}`

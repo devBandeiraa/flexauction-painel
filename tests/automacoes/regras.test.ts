@@ -23,7 +23,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { cenarioDuasEmpresas, T0, type Cenario } from '../ajuda/cenario.ts';
+import { cenarioDuasEmpresas, ctxComPapel, T0, type Cenario } from '../ajuda/cenario.ts';
 import {
   aceitarAditivo,
   comAditivoApresentado,
@@ -37,7 +37,16 @@ import {
   chamadosSemResposta,
   contratosVencendo,
   documentosComValidade,
+  politicasDeSla,
 } from '../../lib/automacoes/regras.ts';
+import { PRIORIDADES_TICKET } from '../../lib/suporte/estados.ts';
+import {
+  COLUNAS_POLITICA_SLA,
+  converterPolitica,
+  tabelaDeSla,
+  type LinhaPolitica,
+} from '../../lib/suporte/sla.ts';
+import type { Contexto } from '../../lib/tenant/contexto.ts';
 import { areaDaAutomacao, AUTOMACOES, chaveDoAviso } from '../../lib/automacoes/catalogo.ts';
 
 definirEscritor(() => {});
@@ -459,4 +468,161 @@ describe('chamado sem primeira resposta além do prazo', () => {
   });
 
   after(() => c.db.close());
+});
+
+// ---------------------------------------------------------------------------
+// Um só conversor de política de SLA (tarefa B-7.12, D-B78)
+// ---------------------------------------------------------------------------
+
+/**
+ * A tabela de SLA tem dois leitores: a fila do Painel (`tabelaDeSla`, com
+ * sessão e recorte por página) e a rodada de automações (`politicasDeSla`, sem
+ * sessão e varrendo todas as empresas). O `WHERE` é diferente de propósito; o
+ * resto — colunas lidas e linha→política — tem de ser o mesmo código, senão as
+ * duas cópias divergem em silêncio e a fila passa a dizer "dentro do prazo"
+ * enquanto o aviso diz "estourou".
+ *
+ * Estes testes prendem as duas pontas pelo resultado, não pela forma: mesma
+ * entrada no banco, mesma política de saída nos dois chamadores, inclusive no
+ * caso que o conversor decide sozinho (`doContrato`, derivado de
+ * `organization_id` nulo).
+ */
+describe('conversor único de política de SLA', () => {
+  let c: Cenario;
+  let suporte: Contexto;
+
+  before(() => {
+    c = cenarioDuasEmpresas();
+    suporte = ctxComPapel(c.db, 'SUPORTE');
+    // Override do contrato da Alfa: prazo menor que o padrão da Flex.
+    c.db.run(
+      `INSERT INTO sla_politicas (id, organization_id, prioridade,
+                                  primeira_resposta_minutos, resolucao_minutos,
+                                  criado_em, atualizado_em)
+       VALUES ('sla_alfa_alta', 'org_a', 'ALTA', 30, 120, ?, ?)`,
+      [AGORA, AGORA],
+    );
+  });
+
+  after(() => c.db.close());
+
+  it('os dois chamadores devolvem a mesma política para a mesma entrada', () => {
+    const daFila = tabelaDeSla(c.db, suporte, [c.orgA, c.orgB]);
+    const daRodada = politicasDeSla(c.db);
+
+    for (const organizacao of [c.orgA, c.orgB]) {
+      for (const prioridade of PRIORIDADES_TICKET) {
+        assert.deepEqual(
+          daRodada.aplicavel(organizacao, prioridade),
+          daFila.aplicavel(organizacao, prioridade),
+          `divergência em ${organizacao}/${prioridade}`,
+        );
+      }
+    }
+  });
+
+  it('o recorte da fila não traz o prazo contratado de empresa fora da página', () => {
+    // O teste de equivalência acima cobre as duas empresas do cenário, então
+    // não notaria a perda do `WHERE` de `tabelaDeSla`. Uma terceira empresa,
+    // fora do recorte, prende essa ponta aqui também: a fila cai no padrão da
+    // Flex, a rodada (que varre tudo de propósito) vê o override.
+    c.db.run(
+      `INSERT INTO organizations (id, razao_social, cnpj, criado_em, atualizado_em)
+       VALUES ('org_c', 'Gama Leilões Ltda', '33333333000193', ?, ?)`,
+      [AGORA, AGORA],
+    );
+    c.db.run(
+      `INSERT INTO sla_politicas (id, organization_id, prioridade,
+                                  primeira_resposta_minutos, resolucao_minutos,
+                                  criado_em, atualizado_em)
+       VALUES ('sla_gama_alta', 'org_c', 'ALTA', 15, 60, ?, ?)`,
+      [AGORA, AGORA],
+    );
+
+    const daFila = tabelaDeSla(c.db, suporte, [c.orgA, c.orgB]);
+    assert.equal(
+      daFila.aplicavel('org_c', 'ALTA')?.id,
+      'sla_padrao_alta',
+      'fora do recorte, a fila não vê o prazo contratado da Gama',
+    );
+    assert.equal(politicasDeSla(c.db).aplicavel('org_c', 'ALTA')?.id, 'sla_gama_alta');
+
+    // E com a Gama no recorte, os dois voltam a dizer o mesmo.
+    assert.equal(
+      tabelaDeSla(c.db, suporte, [c.orgA, 'org_c']).aplicavel('org_c', 'ALTA')?.id,
+      'sla_gama_alta',
+    );
+  });
+
+  it('o override do contrato vence o padrão da Flex nos dois, com o mesmo prazo', () => {
+    const daFila = tabelaDeSla(c.db, suporte, [c.orgA]);
+    const daRodada = politicasDeSla(c.db);
+
+    const fila = daFila.aplicavel(c.orgA, 'ALTA');
+    const rodada = daRodada.aplicavel(c.orgA, 'ALTA');
+    assert.equal(fila?.id, 'sla_alfa_alta');
+    assert.equal(rodada?.id, 'sla_alfa_alta');
+    assert.equal(rodada?.primeiraRespostaMinutos, 30);
+    assert.equal(fila?.primeiraRespostaMinutos, 30);
+    // Beta não tem override: cai no padrão nos dois leitores.
+    assert.equal(daRodada.aplicavel(c.orgB, 'ALTA')?.id, 'sla_padrao_alta');
+  });
+
+  it('`doContrato` sai do conversor, e não do chamador', () => {
+    const daRodada = politicasDeSla(c.db);
+    assert.equal(daRodada.aplicavel(c.orgA, 'ALTA')?.doContrato, true);
+    assert.equal(daRodada.aplicavel(c.orgB, 'ALTA')?.doContrato, false);
+    assert.equal(daRodada.aplicavel(c.orgB, 'ALTA')?.organizationId, null);
+
+    // Direto no conversor: é `organization_id` nulo que define a resposta.
+    assert.equal(
+      converterPolitica({
+        id: 'sla_x',
+        organization_id: null,
+        prioridade: 'BAIXA',
+        primeira_resposta_minutos: 960,
+        resolucao_minutos: 5760,
+      }).doContrato,
+      false,
+    );
+    assert.equal(
+      converterPolitica({
+        id: 'sla_y',
+        organization_id: 'org_a',
+        prioridade: 'BAIXA',
+        primeira_resposta_minutos: 960,
+        resolucao_minutos: 5760,
+      }).doContrato,
+      true,
+    );
+  });
+
+  it('a lista de colunas basta para o conversor, sem campo em branco', () => {
+    // O teste acima compara o resultado dos dois leitores; este prende a lista
+    // de colunas. Coluna que saia de `COLUNAS_POLITICA_SLA` não derruba o
+    // `SELECT`: ela chega ao conversor como `undefined` e vira `NaN` ou
+    // `'undefined'` na política, que é o jeito silencioso de quebrar.
+    const linhas = c.db.query<LinhaPolitica>(
+      `SELECT ${COLUNAS_POLITICA_SLA} FROM sla_politicas ORDER BY id`,
+    );
+    assert.ok(linhas.length > 0);
+    const politicas = linhas.map(converterPolitica);
+    for (const politica of politicas) {
+      assert.match(politica.id, /^sla_/);
+      assert.ok((PRIORIDADES_TICKET as readonly string[]).includes(politica.prioridade));
+      assert.ok(Number.isInteger(politica.primeiraRespostaMinutos));
+      assert.ok(Number.isInteger(politica.resolucaoMinutos));
+      assert.equal(politica.doContrato, politica.organizationId !== null);
+    }
+    // `organization_id` precisa de assert próprio: sem a coluna no `SELECT`,
+    // `String(undefined)` daria `'undefined'` — diferente de `null`, e a
+    // igualdade acima continuaria verdadeira com a política padrão da Flex
+    // virando override de contrato de uma empresa que não existe.
+    assert.equal(
+      politicas.find((p) => p.id === 'sla_padrao_alta')?.organizationId,
+      null,
+      'a política padrão da Flex não tem empresa',
+    );
+    assert.equal(politicas.find((p) => p.id === 'sla_alfa_alta')?.organizationId, c.orgA);
+  });
 });

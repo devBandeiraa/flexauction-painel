@@ -88,6 +88,11 @@ export type TipoDocumento = {
   escopo: string;
   formatos_mime: string;
   tamanho_maximo_bytes: number | null;
+  /**
+   * Prazo de validade do documento, em meses (migração `108`). Nulo é "não
+   * vence", e é o que a automação `documento.validade` lê.
+   */
+  validade_meses?: number | null;
   sensivel: number;
   multiplos: number;
   ordem: number;

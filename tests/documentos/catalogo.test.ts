@@ -888,3 +888,119 @@ describe('achados da revisão independente da 3.7', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Prazo de validade (migração 108, tarefa B-7.11)
+// ---------------------------------------------------------------------------
+
+/**
+ * O prazo de validade é o que faz a automação `documento.validade` ter algo a
+ * avisar. Antes desta tarefa a coluna só se preenchia por migração ou seed, e
+ * nenhum tipo nascia com prazo.
+ *
+ * Os três casos que importam: o padrão é "não vence" (nenhum tipo muda de
+ * comportamento por esta tarefa), o branco **apaga** o prazo gravado, e a
+ * alteração entra na trilha com valor anterior e valor novo.
+ */
+describe('prazo de validade do tipo', () => {
+  test('tipo nasce sem prazo: o padrão é não vencer', () => {
+    tipoId(criar());
+    assert.equal(tipoPorChave(cenario.db, 'BALANCO_PATRIMONIAL')!.validade_meses, null);
+  });
+
+  test('o prazo informado na criação é gravado em meses', () => {
+    tipoId(criar({ validadeMeses: 12 }));
+    assert.equal(tipoPorChave(cenario.db, 'BALANCO_PATRIMONIAL')!.validade_meses, 12);
+  });
+
+  test('campo ausente preserva o prazo; nulo apaga', () => {
+    const id = tipoId(criar({ validadeMeses: 6 }));
+
+    assert.equal(editar(id, { nome: 'Balanço patrimonial consolidado' }).ok, true);
+    assert.equal(tipoPorChave(cenario.db, 'BALANCO_PATRIMONIAL')!.validade_meses, 6);
+
+    assert.equal(editar(id, { validadeMeses: null }).ok, true);
+    assert.equal(
+      tipoPorChave(cenario.db, 'BALANCO_PATRIMONIAL')!.validade_meses,
+      null,
+      'em branco significa "não vence", e isso tem de apagar o prazo',
+    );
+  });
+
+  test('o prazo é inteiro positivo dentro da faixa', () => {
+    for (const valor of [0, -1, 7.5, LIMITES_CATALOGO.validadeMeses.maximo + 1, Number.NaN]) {
+      assert.equal(
+        recusa(criar({ validadeMeses: valor })),
+        'validade_invalida',
+        `${valor} não é prazo de validade`,
+      );
+      assert.equal(tipoPorChave(cenario.db, 'BALANCO_PATRIMONIAL'), null);
+    }
+
+    tipoId(criar({ validadeMeses: LIMITES_CATALOGO.validadeMeses.maximo }));
+    assert.equal(
+      tipoPorChave(cenario.db, 'BALANCO_PATRIMONIAL')!.validade_meses,
+      LIMITES_CATALOGO.validadeMeses.maximo,
+    );
+  });
+
+  test('o prazo recusado tem frase que diz o que fazer, sem jargão', () => {
+    const frase = mensagemRecusaCatalogo('validade_invalida');
+    assert.match(frase, /meses/);
+    assert.match(frase, /em branco/i);
+  });
+
+  test('a alteração do prazo entra na trilha com valor anterior e valor novo', () => {
+    const id = tipoId(criar({ validadeMeses: 12 }));
+    assert.equal(editar(id, { validadeMeses: 24 }).ok, true);
+
+    const linhas = trilha(cenario.db, ACAO_CATALOGO.alterado).filter(
+      (l) => l.campo === 'validade_meses',
+    );
+    assert.equal(linhas.length, 1, 'uma linha de trilha para o campo do prazo');
+    assert.equal(linhas[0]?.valor_anterior, '12');
+    assert.equal(linhas[0]?.valor_novo, '24');
+    assert.equal(linhas[0]?.entidade, 'tipos_documento');
+    assert.equal(linhas[0]?.entidade_id, id);
+    assert.equal(linhas[0]?.ator_email, 'caio@flex.test');
+    // Configuração da plataforma, não dado de cliente: evento sem tenant.
+    assert.equal(linhas[0]?.organization_id, null);
+  });
+
+  test('reenviar o mesmo prazo não grava nem gera linha de trilha', () => {
+    const id = tipoId(criar({ validadeMeses: 12 }));
+    const resultado = editar(id, { validadeMeses: 12 });
+    assert.equal(resultado.ok, true);
+    assert.equal((resultado as { ok: true; alterou: boolean }).alterou, false);
+    assert.equal(
+      trilha(cenario.db, ACAO_CATALOGO.alterado).filter((l) => l.campo === 'validade_meses')
+        .length,
+      0,
+    );
+  });
+
+  test('quem não configura o catálogo não muda o prazo', () => {
+    const id = tipoId(criar({ validadeMeses: 12 }));
+    for (const papel of ['COMERCIAL', 'FINANCEIRO', 'SUPORTE', 'TECNICO']) {
+      const ctx = ctxComPapel(cenario.db, papel);
+      assert.throws(
+        () => editarTipoDocumento(cenario.db, ctx, { tipoId: id, validadeMeses: 1 }, CTX),
+        PermissaoNegadaError,
+        `${papel} não mexe no prazo`,
+      );
+    }
+    // Sessão de cliente não entra no catálogo nem com o papel mais alto dele.
+    assert.throws(
+      () =>
+        editarTipoDocumento(cenario.db, cenario.ctxClienteA, { tipoId: id, validadeMeses: 1 }, CTX),
+      PermissaoNegadaError,
+    );
+    assert.equal(tipoPorChave(cenario.db, 'BALANCO_PATRIMONIAL')!.validade_meses, 12);
+  });
+
+  test('o prazo aparece na visão que a tela desenha, em palavras', () => {
+    const id = tipoId(criar({ validadeMeses: 1 }));
+    const um = catalogoComUso(cenario.db, cenario.ctxFlex).find(({ tipo }) => tipo.id === id);
+    assert.equal(um?.tipo.validade_meses, 1);
+  });
+});

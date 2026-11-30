@@ -58,6 +58,7 @@ const DO_CAMPO_DA_REGRA: Record<string, string> = {
   escopo: CAMPO_CATALOGO.escopo,
   formatosMime: CAMPO_CATALOGO.formatos,
   tamanhoMaximoBytes: CAMPO_CATALOGO.tamanho,
+  validadeMeses: CAMPO_CATALOGO.validade,
   ordem: CAMPO_CATALOGO.ordem,
   multiplos: CAMPO_CATALOGO.multiplos,
   sensivel: CAMPO_CATALOGO.sensivel,
@@ -104,6 +105,26 @@ function tamanhoEmBytes(bruto: string): LeituraNumero {
     return { ok: false, mensagem: 'O tamanho informado é menor que um byte.' };
   }
   return { ok: true, valor: bytes };
+}
+
+/**
+ * Prazo de validade em meses. Vazio significa "não vence", e é esse vazio que
+ * apaga o prazo gravado — por isso o campo da tela é de texto: em
+ * `type="number"` o navegador sanitiza "12 meses" para string vazia, e a
+ * digitação recusada viraria **remoção** silenciosa do prazo. Mesmo motivo do
+ * campo de tamanho.
+ */
+function validadeLida(bruto: string): LeituraNumero {
+  if (bruto === '') return { ok: true, valor: null };
+  const recusa = {
+    ok: false as const,
+    mensagem:
+      'Informe o prazo de validade em meses inteiros — por exemplo 12. Deixe em branco se o documento não vence.',
+  };
+  if (!/^[0-9]{1,4}$/.test(bruto)) return recusa;
+  const numero = Number(bruto);
+  if (!Number.isInteger(numero) || numero <= 0) return recusa;
+  return { ok: true, valor: numero };
 }
 
 function ordemLida(bruto: string): LeituraNumero {
@@ -223,6 +244,15 @@ function camposDoFormulario(
     return { estado: { campos: { [CAMPO_CATALOGO.tamanho]: tamanho.mensagem }, tentativa } };
   }
 
+  // Campo **ausente** preserva o prazo gravado; presente e vazio apaga. A tela
+  // envia sempre, porque meses não têm arredondamento e o reenvio do mesmo
+  // número não muda nada.
+  const enviouValidade = dados.has(CAMPO_CATALOGO.validade);
+  const validade = validadeLida(texto(dados, CAMPO_CATALOGO.validade));
+  if (!validade.ok) {
+    return { estado: { campos: { [CAMPO_CATALOGO.validade]: validade.mensagem }, tentativa } };
+  }
+
   const ordem = ordemLida(texto(dados, CAMPO_CATALOGO.ordem));
   if (!ordem.ok) {
     return { estado: { campos: { [CAMPO_CATALOGO.ordem]: ordem.mensagem }, tentativa } };
@@ -237,6 +267,7 @@ function camposDoFormulario(
       escopo: texto(dados, CAMPO_CATALOGO.escopo),
       formatosMime: lista(dados, CAMPO_CATALOGO.formatos),
       ...(enviouTamanho ? { tamanhoMaximoBytes: tamanho.valor } : {}),
+      ...(enviouValidade ? { validadeMeses: validade.valor } : {}),
       sensivel: caixa(dados, CAMPO_CATALOGO.sensivel),
       multiplos: caixa(dados, CAMPO_CATALOGO.multiplos),
       ...(ordem.valor === null ? {} : { ordem: ordem.valor }),

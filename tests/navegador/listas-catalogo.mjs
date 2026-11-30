@@ -332,6 +332,121 @@ try {
   removerClienteDaCarteira();
 }
 
+// --- 5. Prazo de validade no formulário do tipo (tarefa B-7.11) -------------
+/**
+ * O campo do prazo vive nos **dois** formulários da tela: o de criação, dentro
+ * do `<details>` colapsado do topo, e o de edição, que a linha do catálogo
+ * monta no clique. A medição é sempre a do painel de edição aberto, pelo `id`
+ * que o botão "Editar" aponta em `aria-controls` — medir pelo primeiro campo do
+ * documento dava a geometria de uma subárvore escondida, e o script ficava
+ * verde mesmo com o campo ausente do formulário que o operador vê.
+ *
+ * O que ela vigia, e a captura não prova: o campo existe com rótulo ligado, a
+ * ajuda diz a antecedência **configurada** (e não "30 dias" fixo), o prazo vem
+ * abaixo do tamanho e na mesma coluna, nada passa da borda do formulário, e
+ * abrir o formulário não põe a página a rolar na horizontal em 320 px.
+ */
+const medirValidade = (idPainel) => `(() => {
+  const painel = document.getElementById('${idPainel}');
+  if (!painel) return JSON.stringify({ erro: 'sem-painel' });
+  const campo = painel.querySelector('input[name="validadeMeses"]');
+  if (!campo) return JSON.stringify({ erro: 'sem-campo' });
+  const visivel = campo.getClientRects().length > 0;
+  const rotulo = campo.labels && campo.labels[0] ? campo.labels[0].textContent.trim() : null;
+  const ajudaId = (campo.getAttribute('aria-describedby') || '').split(' ')[0];
+  const ajuda = ajudaId ? (document.getElementById(ajudaId) || {}).textContent : null;
+  const tamanho = painel.querySelector('input[name="tamanhoMaximoMiB"]');
+  const a = campo.getBoundingClientRect();
+  const b = tamanho ? tamanho.getBoundingClientRect() : null;
+  const forma = campo.closest('form');
+  const limite = forma ? forma.getBoundingClientRect() : null;
+  return JSON.stringify({
+    visivel,
+    rotulo,
+    ajuda: (ajuda || '').trim(),
+    empilhado: b ? a.top > b.top + 8 && Math.abs(a.left - b.left) < 2 : null,
+    estouraForma: limite ? a.right > limite.right + 1 : null,
+    largura: Math.round(a.width),
+  });
+})()`;
+
+for (const [rotulo, largura, altura, celular] of [LARGURAS[1], LARGURAS[3], LARGURAS[4]]) {
+  const nome = `b-7-11-validade-${rotulo}`;
+  await abrir(nome, CATALOGO, largura, altura, celular);
+
+  // O clique devolve o `id` do painel que ele abriu: é ele, e não a ordem dos
+  // campos no documento, que diz qual formulário medir.
+  const idPainel = await aba.avaliar(`(() => {
+    const botao = [...document.querySelectorAll('button[aria-controls]')].find(
+      (b) => b.textContent.trim().startsWith('Editar'),
+    );
+    if (!botao) return 'sem-botao';
+    if (botao.getAttribute('aria-expanded') !== 'true') botao.click();
+    return botao.getAttribute('aria-controls');
+  })()`);
+  if (!idPainel || idPainel === 'sem-botao') {
+    problemas.push(`${nome}: o botão de editar o tipo não está na lista`);
+    continue;
+  }
+
+  await new Promise((r) => setTimeout(r, 400));
+
+  const medida = JSON.parse(await aba.avaliar(medirValidade(idPainel)));
+  if (medida.erro) {
+    problemas.push(
+      `${nome}: o campo do prazo de validade não está no formulário de edição (${medida.erro})`,
+    );
+  } else {
+    if (!medida.visivel) {
+      problemas.push(`${nome}: o campo do prazo existe no DOM mas não está visível`);
+    }
+    if (!/validade/i.test(String(medida.rotulo))) {
+      problemas.push(`${nome}: o campo do prazo não tem rótulo ligado (veio "${medida.rotulo}")`);
+    }
+    // A antecedência é configurável: a ajuda tem de vir do servidor.
+    if (!/avisa a empresa/.test(medida.ajuda)) {
+      problemas.push(`${nome}: a ajuda do prazo não diz o que a plataforma faz — "${medida.ajuda}"`);
+    }
+    if (medida.estouraForma) {
+      problemas.push(`${nome}: o campo do prazo passa da borda do formulário`);
+    }
+    // Um por linha, e não em duas colunas: a ajuda de cada um tem três
+    // linhas, e lado a lado os dois campos ficavam em alturas diferentes.
+    if (medida.empilhado !== true) {
+      problemas.push(
+        `${nome}: o campo do prazo deveria vir abaixo do de tamanho, na mesma coluna`,
+      );
+    }
+    console.log(
+      `    prazo: rotulo ok | empilhado=${medida.empilhado} | largura=${medida.largura}px`,
+    );
+  }
+
+  // A linha de dados de cada tipo diz o prazo em palavras. A conferência é
+  // literal porque o defeito desta tela foi literal: sem a migração `108` a
+  // coluna vinha `undefined` e a lista anunciava "Vence em undefined meses".
+  // `innerText` e não `textContent`: o segundo traz junto o payload do React
+  // que vive em `<script>`, onde `$undefined` é vocabulário normal — e a
+  // conferência de valor não resolvido acusava a página inteira.
+  const textoDaLista = String(await aba.avaliar('document.body.innerText'));
+  if (!/(Vence em \d+ (mês|meses))|(Não vence)/.test(textoDaLista)) {
+    problemas.push(`${nome}: nenhum tipo diz se vence ou não vence`);
+  }
+  const naoResolvido = ['undefined', 'NaN', '[object Object]'].find((t) =>
+    textoDaLista.includes(t),
+  );
+  if (naoResolvido) {
+    problemas.push(`${nome}: a página mostra um valor não resolvido: "${naoResolvido}"`);
+  }
+
+  const rolagem = await aba.avaliar('document.documentElement.scrollWidth');
+  const visivel = await aba.avaliar('window.innerWidth');
+  if (rolagem > visivel + 1) {
+    problemas.push(`${nome}: com o formulário aberto a página rola na horizontal`);
+  }
+  await aba.capturar(`${DESTINO}/${nome}-formulario.png`, true);
+}
+
 // ---------------------------------------------------------------------------
 // Desfecho
 // ---------------------------------------------------------------------------

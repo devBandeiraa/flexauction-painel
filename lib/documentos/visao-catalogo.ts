@@ -63,6 +63,29 @@ function tetoEmMiB(bytes: number): number {
   return Math.floor((bytes / BYTES_POR_MIB) * 100) / 100;
 }
 
+/**
+ * A frase da ajuda do prazo, derivada dos marcos configurados.
+ *
+ * Lista vazia desliga só o aviso de "a vencer": o de "vencido" não tem marco e
+ * continua saindo (`documentosComValidade`), e é isso que a frase diz.
+ */
+function fraseDoAviso(marcos: readonly number[]): string {
+  const antes = [...new Set(marcos.filter((d) => Number.isInteger(d) && d >= 0))].sort(
+    (a, b) => b - a,
+  );
+  if (antes.length === 0) {
+    return 'A plataforma avisa a empresa quando o documento vencer.';
+  }
+  const emDias = antes.map((d) =>
+    d === 0 ? 'no dia do vencimento' : d === 1 ? '1 dia antes' : `${d} dias antes`,
+  );
+  const lista =
+    emDias.length === 1
+      ? emDias[0]
+      : `${emDias.slice(0, -1).join(', ')} e ${emDias[emDias.length - 1]}`;
+  return `A plataforma avisa a empresa ${lista}, e também depois que o prazo passar.`;
+}
+
 export type FormatoDisponivel = { mime: string; rotulo: string };
 
 export type TipoNoCatalogo = {
@@ -83,6 +106,10 @@ export type TipoNoCatalogo = {
   tamanhoMaximoBytes: number | null;
   tamanhoMaximoMiB: number | null;
   rotuloTamanho: string;
+  /** Prazo de validade em meses. Nulo é "não vence". */
+  validadeMeses: number | null;
+  /** "Vence em 12 meses" ou "Não vence", para a linha da lista. */
+  rotuloValidade: string;
   sensivel: boolean;
   multiplos: boolean;
   ordem: number;
@@ -116,6 +143,13 @@ export type VisaoCatalogo = {
   tetoGlobalBytes: number;
   tetoGlobalMiB: number;
   rotuloTetoGlobal: string;
+  /**
+   * O que a plataforma faz com o prazo de validade, em uma frase, derivada de
+   * `AUTOMACAO_DOCUMENTO_DIAS_ANTES`. Escrita aqui e não no componente porque
+   * a antecedência é configurável: fixar "30 dias antes" na tela seria a tela
+   * afirmando algo que a rodada não cumpre.
+   */
+  avisoDaValidade: string;
   /** Limites de texto e de ordem, para a tela cobrar antes do servidor. */
   limites: typeof LIMITES_CATALOGO;
   /**
@@ -208,6 +242,16 @@ export function visaoDoCatalogo(db: Banco, ctx: Contexto): VisaoCatalogo {
         tipo.tamanho_maximo_bytes === null
           ? `${tamanhoLegivel(tetoGlobalBytes)} (limite da plataforma)`
           : tamanhoLegivel(tipo.tamanho_maximo_bytes),
+      // `== null` e não `=== null`: a coluna é nova (migração `108`), e banco
+      // sem a migração devolve `undefined` num `SELECT *` — a tela anunciava
+      // "Vence em undefined meses". Achado na verificação no navegador.
+      validadeMeses: tipo.validade_meses ?? null,
+      rotuloValidade:
+        tipo.validade_meses == null
+          ? 'Não vence'
+          : tipo.validade_meses === 1
+            ? 'Vence em 1 mês'
+            : `Vence em ${tipo.validade_meses} meses`,
       sensivel,
       multiplos,
       ordem: tipo.ordem,
@@ -234,6 +278,7 @@ export function visaoDoCatalogo(db: Banco, ctx: Contexto): VisaoCatalogo {
     tetoGlobalMiB: tetoEmMiB(tetoGlobalBytes),
     rotuloTetoGlobal: tamanhoLegivel(tetoGlobalBytes),
     limites: LIMITES_CATALOGO,
+    avisoDaValidade: fraseDoAviso(config.automacaoDocumentoDiasAntes),
     ordemSugerida: Math.min(
       LIMITES_CATALOGO.ordem.maximo,
       tipos.reduce((maior, t) => Math.max(maior, t.ordem), 0) + 10,
