@@ -236,6 +236,16 @@ export function aceitesParados(db: Banco, hoje: string): AvisoDevido[] {
  * carrega a data de validade, e não o dia da rodada: assim "venceu em 10/02"
  * sai **uma vez**, e não todo dia enquanto ninguém reenvia. Reenviado e
  * reaprovado, nasce outra validade e, com ela, outra janela.
+ *
+ * Quem manda na validade é a **última versão aprovada**, não a versão atual: a
+ * empresa que reenvia e tem a nova versão recusada (ou devolvida para
+ * reenviar) fica sem documento válido, e era justamente aí que o aviso sumia —
+ * a versão atual não era `APROVADO` e o documento saía da consulta. A janela
+ * continua sendo a data de validade da versão aprovada, então a recusa não
+ * cria aviso novo nem duplica o que já saiu (D-B72). Versão atual ainda
+ * pendente de análise segue calada de propósito: a bola está com a Flex, e
+ * pedir "envie a versão atualizada" a quem já enviou seria mentir sobre o
+ * estado.
  */
 export function documentosComValidade(db: Banco, hoje: string): AvisoDevido[] {
   // A lista de marcos governa só o aviso de "a vencer". O de "vencido" não tem
@@ -253,16 +263,26 @@ export function documentosComValidade(db: Banco, hoje: string): AvisoDevido[] {
     titulo: string | null;
   }>(
     `SELECT d.id AS documento_id, d.organization_id, d.titulo,
-            v.decidido_em, t.validade_meses, t.nome
-       FROM documento_versoes v
-       JOIN documentos d ON d.id = v.documento_id AND d.organization_id = v.organization_id
+            va.decidido_em, t.validade_meses, t.nome
+       FROM documentos d
        JOIN tipos_documento t ON t.id = d.tipo_documento_id
-      WHERE v.atual = 1
-        AND v.decisao = 'APROVADO'
-        AND v.decidido_em IS NOT NULL
-        AND d.excluido_em IS NULL
+       JOIN documento_versoes vat
+            ON vat.documento_id = d.id
+           AND vat.organization_id = d.organization_id
+           AND vat.atual = 1
+       JOIN documento_versoes va
+            ON va.id = (SELECT v2.id
+                          FROM documento_versoes v2
+                         WHERE v2.documento_id = d.id
+                           AND v2.organization_id = d.organization_id
+                           AND v2.decisao = 'APROVADO'
+                           AND v2.decidido_em IS NOT NULL
+                         ORDER BY v2.decidido_em DESC, v2.numero DESC
+                         LIMIT 1)
+      WHERE d.excluido_em IS NULL
         AND t.validade_meses IS NOT NULL
-      ORDER BY v.decidido_em, d.id`,
+        AND vat.decisao IN ('APROVADO', 'RECUSADO', 'REENVIAR')
+      ORDER BY va.decidido_em, d.id`,
   );
 
   const avisos: AvisoDevido[] = [];
