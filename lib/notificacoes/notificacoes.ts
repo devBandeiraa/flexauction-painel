@@ -181,6 +181,47 @@ function chaveCompleta(
   return `${organizationId ?? 'flex'}:${destinatarioUserId}:${chave}`;
 }
 
+/**
+ * Já existe aviso com esta chave de negócio para este destinatário?
+ *
+ * Os três filtros, e não só a chave: a coluna é UNIQUE na plataforma inteira, e
+ * uma chave de negócio sem recorte ("fatura.vencida:2026-11") faria o aviso da
+ * primeira empresa **suprimir** o da segunda, que ficaria sem aviso nenhum. A
+ * chave gravada já carrega empresa e destinatário (ver `chaveCompleta`), e o
+ * `WHERE` os repete porque toda leitura desta tabela filtra por empresa e por
+ * destinatário — sem exceção.
+ *
+ * É exportada porque `notificar` não é o único a precisar da pergunta: a rodada
+ * de automações a repete **depois** de um erro de escrita, para separar "outra
+ * rodada já gravou este aviso" de "falhou de verdade" (D-B79). Quem chama de
+ * fora passa a chave de negócio, nunca a chave já prefixada: o prefixo é desta
+ * função, e montá-lo fora abriria a porta para leitura sem recorte de empresa.
+ */
+export function avisoExistente(
+  db: Banco,
+  busca: {
+    chaveIdempotencia: string | null | undefined;
+    destinatarioUserId: string;
+    organizationId: string | null;
+  },
+): { id: string } | null {
+  const chave = chaveCompleta(
+    busca.chaveIdempotencia,
+    busca.organizationId,
+    busca.destinatarioUserId,
+  );
+  if (!chave) return null;
+  return db.one<{ id: string }>(
+    `SELECT id FROM notificacoes
+      WHERE chave_idempotencia = ?
+        AND destinatario_user_id = ?
+        AND ${busca.organizationId ? 'organization_id = ?' : 'organization_id IS NULL'}`,
+    busca.organizationId
+      ? [chave, busca.destinatarioUserId, busca.organizationId]
+      : [chave, busca.destinatarioUserId],
+  );
+}
+
 /** O destinatário tem vínculo ativo com a empresa do aviso? */
 function exigirVinculo(
   db: Banco,
@@ -257,21 +298,11 @@ export function notificar(
   const chave = chaveCompleta(nova.chaveIdempotencia, organizationId, nova.destinatarioUserId);
 
   if (chave) {
-    // Os três filtros, e não só a chave: a coluna é UNIQUE na plataforma
-    // inteira, e uma chave de negócio sem recorte ("fatura.vencida:2026-11")
-    // faria o aviso da primeira empresa **suprimir** o da segunda, que ficaria
-    // sem aviso nenhum. A chave gravada já carrega empresa e destinatário
-    // (ver `chaveCompleta`), e o `WHERE` os repete porque toda leitura desta
-    // tabela filtra por empresa e por destinatário — sem exceção.
-    const existente = db.one<{ id: string }>(
-      `SELECT id FROM notificacoes
-        WHERE chave_idempotencia = ?
-          AND destinatario_user_id = ?
-          AND ${organizationId ? 'organization_id = ?' : 'organization_id IS NULL'}`,
-      organizationId
-        ? [chave, nova.destinatarioUserId, organizationId]
-        : [chave, nova.destinatarioUserId],
-    );
+    const existente = avisoExistente(db, {
+      chaveIdempotencia: nova.chaveIdempotencia,
+      destinatarioUserId: nova.destinatarioUserId,
+      organizationId,
+    });
     if (existente) return { id: existente.id, repetida: true };
   }
 
