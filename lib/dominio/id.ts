@@ -119,7 +119,9 @@ export type PrefixoId =
   // Notificação e a tentativa de envio dela pelos canais externos
   // (107_notificacoes.sql, tarefa 7.7).
   | 'ntf'
-  | 'nev';
+  | 'nev'
+  // Rodada de automação de eficiência (108_automacoes.sql, tarefa 7.10).
+  | 'aut';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

@@ -46,9 +46,9 @@ function booleano(nome: string, padrao: boolean): boolean {
  * embutido. Valor torto é erro de inicialização, não silêncio: uma lista de
  * prazos de cobrança lida pela metade avisaria o cliente no dia errado.
  */
-function listaDeInteiros(nome: string): number[] {
+function listaDeInteiros(nome: string, padrao: readonly number[] = []): number[] {
   const valor = process.env[nome];
-  if (valor === undefined || valor.trim() === '') return [];
+  if (valor === undefined || valor.trim() === '') return [...padrao].sort((a, b) => b - a);
   const numeros = valor
     .split(',')
     .map((parte) => parte.trim())
@@ -275,6 +275,33 @@ export const config = {
   /** Avisa no próprio dia do vencimento? Também desligado por padrão. */
   get cobrancaAlertaNoVencimento() {
     return booleano('COBRANCA_ALERTA_NO_VENCIMENTO', false);
+  },
+  /**
+   * Automações de eficiência (seção 6.10; tarefa 7.10).
+   *
+   * Aqui os padrões **não** são vazios, ao contrário dos de cobrança acima, e a
+   * diferença é de quem o aviso fala. Aviso de cobrança diz ao cliente quando a
+   * Flex cobra, e inventar o prazo seria a plataforma combinando prazo
+   * comercial no lugar de gente. Lembrete de vencimento de contrato, de
+   * documento a vencer e de aceite parado não combina nada: conta um fato que
+   * já está no banco, e o único efeito de nascer vazio seria a automação
+   * existir sem nunca avisar ninguém.
+   *
+   * Lista vazia na variável continua desligando a automação, para quem quiser.
+   */
+  get automacaoContratoDiasAntes() {
+    return listaDeInteiros('AUTOMACAO_CONTRATO_DIAS_ANTES', [60, 30, 7]);
+  },
+  /** Dias de versão entregue e sem aceite que já contam como parada. */
+  get automacaoAceiteDiasParado() {
+    return listaDeInteiros('AUTOMACAO_ACEITE_DIAS_PARADO', [5, 15]);
+  },
+  /**
+   * Dias antes do fim da validade de um documento aprovado. Vazia desliga só o
+   * aviso de "a vencer"; o de "vencido" não tem marco e continua saindo.
+   */
+  get automacaoDocumentoDiasAntes() {
+    return listaDeInteiros('AUTOMACAO_DOCUMENTO_DIAS_ANTES', [30, 7]);
   },
   get whatsappAdaptador() {
     return texto('WHATSAPP_ADAPTADOR', 'dev');
