@@ -64,6 +64,9 @@ function limpar() {
     db.run('DELETE FROM organizations WHERE id = ?', [org]);
   }
   for (const usr of [USR_FLEX, USR_COM]) {
+    // A exportação da carteira inteira é evento interno e fica sem
+    // organização: o laço de cima não a alcança (tarefa 7.9).
+    db.run('DELETE FROM audit_log WHERE ator_user_id = ?', [usr]);
     db.run('DELETE FROM sessions WHERE user_id = ?', [usr]);
     db.run('DELETE FROM memberships WHERE user_id = ?', [usr]);
     db.run('DELETE FROM users WHERE id = ?', [usr]);
@@ -313,6 +316,11 @@ const MEDIR = `(() => {
     textoDados: [...document.querySelectorAll('main table tbody, main ul.space-y-3')]
       .map(texto)
       .join(' '),
+    // Exportação (tarefa 7.9): os links visíveis e o rótulo acessível de cada
+    // um. Lista vazia é o estado de quem não tem \`relatorio.exportar\`.
+    exportar: [...document.querySelectorAll('main a[href*="/admin/relatorios/exportar"]')]
+      .filter(visivel)
+      .map((e) => ({ href: e.getAttribute('href'), rotulo: e.getAttribute('aria-label') })),
   });
 })()`;
 
@@ -431,6 +439,105 @@ try {
   console.log(`7-8-relatorio-vazio-1440 | ${capturaVazio}`);
 
   // -------------------------------------------------------------------------
+  // 5. Exportação (tarefa 7.9): o controle, o recorte no link e os bytes
+  // -------------------------------------------------------------------------
+  const RECORTE = `de=${dia(-70)}&cliente=${ORG}&status=ATIVO`;
+  await aba.ir(`${BASE}/admin/relatorios?relatorio=carteira&${RECORTE}`, 1800);
+  const comExportar = JSON.parse(await aba.avaliar(MEDIR));
+  if (comExportar.exportar.length !== 2) {
+    problemas.push(
+      `exportação: o master vê ${comExportar.exportar.length} formato(s), esperado 2 (CSV e XLSX)`,
+    );
+  }
+  for (const link of comExportar.exportar) {
+    if (!link.rotulo) {
+      problemas.push(`exportação: link sem rótulo acessível (${link.href})`);
+    }
+    // O arquivo tem de ser do recorte que está na tela; sem isto a planilha
+    // sai da carteira inteira e o número não bate com o que a pessoa viu.
+    for (const pedaco of [`cliente=${ORG}`, 'status=ATIVO', `de=${dia(-70)}`]) {
+      if (!String(link.href).includes(pedaco)) {
+        problemas.push(`exportação: o link não leva "${pedaco}" (${link.href})`);
+      }
+    }
+  }
+  if (!comExportar.texto.includes('fica na auditoria')) {
+    problemas.push('exportação: a tela não diz que a saída fica registrada na auditoria');
+  }
+  const capturaExportar = await aba.capturar(`${DESTINO}/7-9-exportar-1440.png`, true);
+  console.log(`7-9-exportar-1440 | links=${comExportar.exportar.length} | ${capturaExportar}`);
+
+  // Os bytes: a rota entrega anexo, do tipo certo, com o recorte escrito
+  // dentro. `fetch` da própria página leva o cookie de sessão.
+  const BAIXAR = (url) => `(async () => {
+    const r = await fetch(${JSON.stringify(url)}, { redirect: 'follow' });
+    const b = await r.arrayBuffer();
+    const bytes = new Uint8Array(b);
+    let inicio = '';
+    for (let i = 0; i < Math.min(bytes.length, 4000); i += 1) {
+      inicio += String.fromCharCode(bytes[i]);
+    }
+    return JSON.stringify({
+      status: r.status,
+      url: r.url,
+      tipo: r.headers.get('content-type'),
+      disposicao: r.headers.get('content-disposition'),
+      cache: r.headers.get('cache-control'),
+      tamanho: bytes.length,
+      inicio,
+    });
+  })()`;
+
+  const csv = JSON.parse(
+    await aba.avaliar(
+      BAIXAR(`/admin/relatorios/exportar?relatorio=carteira&formato=csv&${RECORTE}`),
+    ),
+  );
+  if (csv.status !== 200) problemas.push(`exportação CSV: status ${csv.status}`);
+  if (!String(csv.tipo).includes('text/csv')) {
+    problemas.push(`exportação CSV: content-type "${csv.tipo}"`);
+  }
+  if (!String(csv.disposicao).includes('attachment')) {
+    problemas.push(`exportação CSV: content-disposition "${csv.disposicao}"`);
+  }
+  if (!String(csv.disposicao).includes('relatorio-carteira-')) {
+    problemas.push(`exportação CSV: o nome do arquivo não diz o relatório (${csv.disposicao})`);
+  }
+  if (!String(csv.cache).includes('no-store')) {
+    problemas.push(`exportação CSV: cache-control "${csv.cache}" permite guardar a planilha`);
+  }
+  if (!csv.inicio.includes('Recorte')) {
+    problemas.push('exportação CSV: o recorte não viajou dentro do arquivo');
+  }
+  if (!csv.inicio.includes('Verifica')) {
+    problemas.push('exportação CSV: a empresa do recorte não está no arquivo');
+  }
+  console.log(`7-9-exportar-csv | ${csv.tamanho} bytes | ${csv.disposicao}`);
+
+  const xlsx = JSON.parse(
+    await aba.avaliar(
+      BAIXAR(`/admin/relatorios/exportar?relatorio=carteira&formato=xlsx&${RECORTE}`),
+    ),
+  );
+  if (xlsx.status !== 200) problemas.push(`exportação XLSX: status ${xlsx.status}`);
+  if (!xlsx.inicio.startsWith('PK')) {
+    problemas.push('exportação XLSX: o arquivo não começa com a assinatura de ZIP');
+  }
+  if (!String(xlsx.disposicao).includes('.xlsx')) {
+    problemas.push(`exportação XLSX: content-disposition "${xlsx.disposicao}"`);
+  }
+  console.log(`7-9-exportar-xlsx | ${xlsx.tamanho} bytes | ${xlsx.disposicao}`);
+
+  // Link velho ou URL mexida: volta para a tela com aviso, não erro de servidor.
+  await aba.ir(`${BASE}/admin/relatorios/exportar?relatorio=carteira&formato=pdf`, 1800);
+  const invalido = JSON.parse(await aba.avaliar(MEDIR));
+  if (!invalido.texto.includes('A exportação não foi feita')) {
+    problemas.push('exportação: formato inválido não voltou para a tela com aviso');
+  }
+  const capturaAviso = await aba.capturar(`${DESTINO}/7-9-exportar-aviso-1440.png`, true);
+  console.log(`7-9-exportar-aviso-1440 | ${capturaAviso}`);
+
+  // -------------------------------------------------------------------------
   // 5. Celular e tela estreita: cartões, sem rolagem horizontal
   // -------------------------------------------------------------------------
   for (const [rotuloLargura, largura, altura, celular] of LARGURAS.slice(1)) {
@@ -491,6 +598,67 @@ try {
     true,
   );
   console.log(`7-8-relatorio-sem-permissao-1440 | ${capturaPermissao}`);
+
+  // -------------------------------------------------------------------------
+  // 7. O comercial vê e não leva (tarefa 7.9)
+  // -------------------------------------------------------------------------
+  await aba.ir(`${BASE}/admin/relatorios?relatorio=carteira`, 1800);
+  const carteiraDoComercial = JSON.parse(await aba.avaliar(MEDIR));
+  if (carteiraDoComercial.relatorio !== 'Carteira de clientes') {
+    problemas.push('exportação: o comercial não abriu a carteira, que o perfil dele permite');
+  }
+  if (carteiraDoComercial.exportar.length !== 0) {
+    problemas.push(
+      `exportação: o comercial recebeu ${carteiraDoComercial.exportar.length} link(s) de ` +
+        'download sem ter relatorio.exportar',
+    );
+  }
+
+  // E a URL na mão também não abre: a tela que esconde o botão não é guarda.
+  await aba.ir(
+    `${BASE}/admin/relatorios/exportar?relatorio=carteira&formato=csv`,
+    1800,
+  );
+  const recusado = JSON.parse(await aba.avaliar(MEDIR));
+  const urlFinal = await aba.avaliar('location.pathname + location.search');
+  if (!String(urlFinal).startsWith('/admin/relatorios?')) {
+    problemas.push(`exportação: a recusa não voltou para a tela de relatórios (${urlFinal})`);
+  }
+  if (!recusado.texto.includes('A exportação não foi feita')) {
+    problemas.push('exportação: a recusa pela URL não explicou o que aconteceu');
+  }
+  if (recusado.texto.includes('relatorio.exportar')) {
+    problemas.push('exportação: o aviso expôs o nome interno da permissão');
+  }
+  const capturaRecusa = await aba.capturar(`${DESTINO}/7-9-exportar-recusado-1440.png`, true);
+  console.log(`7-9-exportar-recusado-1440 | ${urlFinal} | ${capturaRecusa}`);
+
+  // E no celular o controle de quem pode cabe sem rolagem horizontal.
+  const doMaster = cookiesDe(USR_FLEX, 'FLEX', null, 'PAINEL');
+  await aba.cookie(NOME_COOKIE.FLEX, doMaster.sessao, '/admin');
+  await aba.cookie(doMaster.csrf.nome, doMaster.csrf.valor, '/');
+  for (const [rotuloLargura, largura, altura, celular] of LARGURAS.slice(1)) {
+    await aba.tamanho(largura, altura, celular);
+    await aba.ir(`${BASE}/admin/relatorios?relatorio=carteira`, 1800);
+    const m = JSON.parse(await aba.avaliar(MEDIR));
+    const rolagem = await aba.avaliar('document.documentElement.scrollWidth');
+    const janela = await aba.avaliar('window.innerWidth');
+    if (m.exportar.length !== 2) {
+      problemas.push(
+        `exportação em ${rotuloLargura} px: ${m.exportar.length} link(s) visível(is), esperado 2`,
+      );
+    }
+    if (rolagem > janela + 1) {
+      problemas.push(
+        `exportação em ${rotuloLargura} px: a página rola na horizontal (${rolagem} > ${janela})`,
+      );
+    }
+    const arquivo = await aba.capturar(`${DESTINO}/7-9-exportar-${rotuloLargura}.png`, true);
+    console.log(
+      `7-9-exportar-${rotuloLargura} | links=${m.exportar.length} | ` +
+        `largura=${rolagem}/${janela} | ${arquivo}`,
+    );
+  }
 
   const erros = [
     ...aba.falhas,

@@ -19,6 +19,7 @@ import {
   montarRelatorio,
   responsaveisDoFiltro,
 } from '@/lib/relatorios/gestao';
+import { PERMISSAO_EXPORTACAO, avisoDeExportacao } from '@/lib/relatorios/exportacao';
 import { sairDoPainel } from '../acoes';
 
 export const metadata: Metadata = {
@@ -115,6 +116,12 @@ export default function RelatoriosDeGestaoPage({
   const clientes = pode(ctx, 'cliente.ler') ? clientesDoFiltro(db, ctx) : [];
   const responsaveis = responsaveisDoFiltro(db, ctx);
 
+  // Quem pode baixar, e o que dizer a quem tentou pela URL e foi recusado
+  // (tarefa 7.9). A guarda de verdade está na rota e no módulo; isto decide só
+  // se o controle existe na tela e explica a recusa anterior.
+  const podeExportar = pode(ctx, PERMISSAO_EXPORTACAO);
+  const avisoExportacao = avisoDeExportacao(searchParams?.aviso);
+
   return (
     <MolduraPainel {...moldura}>
       <div className="space-y-5">
@@ -128,6 +135,12 @@ export default function RelatoriosDeGestaoPage({
             diz o que não foi registrado.
           </p>
         </div>
+
+        {avisoExportacao ? (
+          <Aviso tom="alerta" titulo="A exportação não foi feita">
+            {avisoExportacao}
+          </Aviso>
+        ) : null}
 
         {faltaNoPedido ? (
           <Aviso tom="informacao" titulo={`Abrimos ${definicaoDoRelatorio(filtro.relatorio).titulo}`}>
@@ -143,6 +156,7 @@ export default function RelatoriosDeGestaoPage({
           clientes={clientes}
           responsaveis={responsaveis}
           bloqueados={bloqueados}
+          podeExportar={podeExportar}
           caminho={CAMINHO}
         />
       </div>

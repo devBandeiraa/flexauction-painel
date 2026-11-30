@@ -698,5 +698,11 @@ describe('exportação do financeiro interno (tarefa 5.13)', () => {
     assert.equal(avisoDeExportacao('inventado'), null);
     assert.equal(avisoDeExportacao(undefined), null);
     assert.equal(avisoDeExportacao(''), null);
+    // Regressão: o índice em objeto literal alcançava a cadeia de protótipos,
+    // e o valor ia direto para dentro de `<Aviso>`. Objeto como filho de React
+    // derruba o render da tela. Achado da revisão da 7.9.
+    for (const chave of ['__proto__', 'constructor', 'toString', 'valueOf']) {
+      assert.equal(avisoDeExportacao(chave), null, chave);
+    }
   });
 });
