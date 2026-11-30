@@ -257,8 +257,17 @@ function responsavelVigente(coluna: string): string {
             ORDER BY a.atribuida_em DESC LIMIT 1)`;
 }
 
-/** Dia local de Brasília a partir de um instante gravado em UTC. */
-const DIA_BR = (coluna: string) => `date(${coluna}, '-3 hours')`;
+/**
+ * Dia local de Brasília a partir de um instante gravado em UTC.
+ *
+ * O `CASE` é o mesmo de `DIA_BR` em `lib/metricas/operacional.ts` e de
+ * `COMPETENCIA_BR` em `lib/metricas/carteira.ts`, e existe pela mesma razão:
+ * coluna que já é data civil de dez caracteres não se desloca, senão ela
+ * voltaria um dia — e o relatório passaria a contradizer as métricas sobre a
+ * mesma empresa. `organizations.cliente_desde` guarda as duas formas.
+ */
+const DIA_BR = (coluna: string) =>
+  `date(${coluna}, CASE WHEN length(${coluna}) > 10 THEN '-3 hours' ELSE '+0 hours' END)`;
 
 function cortar<T>(linhas: T[]): { linhas: T[]; truncado: boolean } {
   if (linhas.length > TETO_LINHAS) return { linhas: linhas.slice(0, TETO_LINHAS), truncado: true };
@@ -477,7 +486,7 @@ function relatorioImplantacao(db: Banco, ctx: Contexto, filtro: FiltroGestao, ho
   // Data do período: início quando houver, criação quando a implantação nunca
   // foi iniciada — senão a implantação não iniciada desapareceria de qualquer
   // recorte com data, e ela é justamente a que a gestão procura.
-  const DIA_DO_PERIODO = `date(COALESCE(i.iniciada_em, i.criado_em), '-3 hours')`;
+  const DIA_DO_PERIODO = DIA_BR('COALESCE(i.iniciada_em, i.criado_em)');
   const r = recorte(filtro, {
     data: DIA_DO_PERIODO,
     cliente: 'i.organization_id',
@@ -562,6 +571,16 @@ function relatorioImplantacao(db: Banco, ctx: Contexto, filtro: FiltroGestao, ho
 // 4. Inadimplência
 // ---------------------------------------------------------------------------
 
+/**
+ * Atraso em dias com piso de 1, igual a `atrasoDaFatura`
+ * (`lib/financeiro/interno/contas-tipos.ts`): fatura que o banco marcou como
+ * `VENCIDA` está atrasada mesmo quando a subtração de datas dá zero ou
+ * negativo, e dizer "0 dias" aqui faria a tela contradizer o financeiro.
+ */
+function atrasoEmDias(vencimento: string, hoje: string): number {
+  return Math.max(1, dias(vencimento, hoje) ?? 1);
+}
+
 function relatorioInadimplencia(db: Banco, ctx: Contexto, filtro: FiltroGestao, hoje: string) {
   const definicao = definicaoDoRelatorio('inadimplencia');
   exigirLeituraDeRelatorio(ctx, definicao);
@@ -575,7 +594,14 @@ function relatorioInadimplencia(db: Banco, ctx: Contexto, filtro: FiltroGestao, 
   // Em aberto e já vencida: rascunho não foi apresentado, e paga, estornada e
   // cancelada não devem nada. O filtro de status restringe dentro disso; ele
   // não traz de volta o que não é dívida.
+  //
+  // Quem está atrasada é a mesma que `situacaoDaFatura` chama de VENCIDO: a que
+  // passou do vencimento, e a que o banco marcou `VENCIDA` por um desvio de
+  // relógio da rodada. A segunda vale só para a fatura intocada — fatura com
+  // pagamento parcial é PARCIAL, e PARCIAL só atrasa pela data (passo 3 de
+  // `situacaoDaFatura` e a regra de `atrasoDaFatura`).
   const brutas = db.query<{
+    organizacao: string;
     nome: string;
     numero: string;
     status: string;
@@ -585,7 +611,8 @@ function relatorioInadimplencia(db: Banco, ctx: Contexto, filtro: FiltroGestao, 
     pago: number;
     responsavel: string | null;
   }>(
-    `SELECT COALESCE(o.nome_fantasia, o.razao_social) AS nome,
+    `SELECT f.organization_id AS organizacao,
+            COALESCE(o.nome_fantasia, o.razao_social) AS nome,
             f.numero,
             f.status,
             f.competencia,
@@ -596,7 +623,8 @@ function relatorioInadimplencia(db: Banco, ctx: Contexto, filtro: FiltroGestao, 
        FROM invoices f
        JOIN organizations o ON o.id = f.organization_id AND o.excluido_em IS NULL
       WHERE f.status IN ('ABERTA', 'VENCIDA', 'EM_PROCESSAMENTO')
-        AND f.vencimento_em < ?
+        AND (f.vencimento_em < ?
+             OR (f.status = 'VENCIDA' AND f.valor_pago_centavos = 0))
         AND f.valor_total_centavos > f.valor_pago_centavos${r.sql}
       ORDER BY f.vencimento_em, nome
       LIMIT ?`,
@@ -605,8 +633,10 @@ function relatorioInadimplencia(db: Banco, ctx: Contexto, filtro: FiltroGestao, 
 
   const { linhas, truncado } = cortar(brutas);
   const saldo = linhas.reduce((s, l) => s + (l.total - l.pago), 0);
-  const clientes = new Set(linhas.map((l) => l.nome)).size;
-  const atrasos = linhas.map((l) => dias(l.vencimento, hoje) ?? 0);
+  // Devedor é a empresa, e não o nome: duas empresas podem ter a mesma razão
+  // social, e contar por nome juntaria as duas num devedor só.
+  const clientes = new Set(linhas.map((l) => l.organizacao)).size;
+  const atrasos = linhas.map((l) => atrasoEmDias(l.vencimento, hoje));
   const maior = atrasos.length ? Math.max(...atrasos) : null;
 
   return {
@@ -629,7 +659,7 @@ function relatorioInadimplencia(db: Banco, ctx: Contexto, filtro: FiltroGestao, 
       texto(rotulo(l.status, definicao)),
       texto(l.competencia),
       data(l.vencimento),
-      numero(dias(l.vencimento, hoje)),
+      numero(atrasoEmDias(l.vencimento, hoje)),
       dinheiro(l.total),
       dinheiro(l.pago),
       dinheiro(l.total - l.pago),
@@ -668,6 +698,7 @@ function relatorioChurn(db: Banco, ctx: Contexto, filtro: FiltroGestao) {
   const r = recorte(filtro, { data: DIA_DO_PERIODO, cliente: 't.organization_id' });
 
   const brutas = db.query<{
+    organizacao: string;
     nome: string;
     encerrado: string;
     desde: string | null;
@@ -676,7 +707,8 @@ function relatorioChurn(db: Banco, ctx: Contexto, filtro: FiltroGestao) {
     responsavel: string | null;
     mensalidade: number;
   }>(
-    `SELECT COALESCE(o.nome_fantasia, o.razao_social) AS nome,
+    `SELECT t.organization_id AS organizacao,
+            COALESCE(o.nome_fantasia, o.razao_social) AS nome,
             ${DIA_DO_PERIODO} AS encerrado,
             ${DIA_BR('o.cliente_desde')} AS desde,
             t.motivo,
@@ -698,7 +730,12 @@ function relatorioChurn(db: Banco, ctx: Contexto, filtro: FiltroGestao) {
     .map((l) => dias(l.desde, l.encerrado))
     .filter((d): d is number => d !== null && d >= 0);
   const mediaVida = media(vidas);
-  const perdida = linhas.reduce((s, l) => s + l.mensalidade, 0);
+  // A mensalidade é da empresa, e a mesma empresa pode ter encerrado duas vezes
+  // no recorte (encerrou, voltou, encerrou). Somar por linha contaria o mesmo
+  // dinheiro duas vezes; a soma é por empresa.
+  const porEmpresa = new Map<string, number>();
+  for (const l of linhas) porEmpresa.set(l.organizacao, l.mensalidade);
+  const perdida = [...porEmpresa.values()].reduce((s, v) => s + v, 0);
 
   return {
     definicao,
@@ -728,7 +765,7 @@ function relatorioChurn(db: Banco, ctx: Contexto, filtro: FiltroGestao) {
         rotulo: 'Mensalidade que saiu',
         valor: reais(perdida),
         detalhe:
-          'Soma das assinaturas canceladas ou encerradas desses clientes. Não é projeção: é o que estava contratado.',
+          'Soma das assinaturas canceladas ou encerradas desses clientes, uma vez por cliente. Não é projeção: é o que estava contratado.',
       },
       {
         rotulo: 'Dias de vida, em média',
@@ -995,7 +1032,10 @@ function relatorioRentabilidade(db: Banco, ctx: Contexto, filtro: FiltroGestao) 
                 AND (? IS NULL OR f.competencia >= ?)
                 AND (? IS NULL OR f.competencia <= ?)) AS faturas,
             (SELECT SUM(r.custo_mensal_centavos) FROM resources r
-              WHERE r.organization_id = o.id AND r.excluido_em IS NULL) AS custo,
+              WHERE r.organization_id = o.id AND r.excluido_em IS NULL
+                AND EXISTS (SELECT 1 FROM environments e2
+                             WHERE e2.id = r.environment_id
+                               AND e2.excluido_em IS NULL)) AS custo,
             ${responsavelVigente('o.id')} AS responsavel
        FROM organizations o
       WHERE o.excluido_em IS NULL AND o.cliente_desde IS NOT NULL${onde}
@@ -1006,7 +1046,15 @@ function relatorioRentabilidade(db: Banco, ctx: Contexto, filtro: FiltroGestao) 
 
   const { linhas, truncado } = cortar(brutas);
   const receita = linhas.reduce((s, l) => s + l.receita, 0);
-  const custo = linhas.reduce((s, l) => s + (l.custo ?? 0), 0);
+  // Custo desconhecido não vira zero no resumo, pela mesma razão da célula da
+  // linha: somar nulo como zero diria "margem cheia" de um cliente cujo custo
+  // ninguém registrou, e a tela mostraria margem ao lado de linhas com "—". O
+  // resumo soma só quem tem custo conhecido, e o rodapé declara quantos são.
+  const comCusto = linhas.filter((l) => l.custo !== null);
+  const custo = comCusto.reduce((s, l) => s + (l.custo ?? 0), 0);
+  const receitaDeQuemTemCusto = comCusto.reduce((s, l) => s + l.receita, 0);
+  const parcial = comCusto.length < linhas.length;
+  const ressalva = `Só dos ${comCusto.length} de ${linhas.length} clientes com custo de infraestrutura registrado; nos outros o custo não foi informado.`;
 
   return {
     definicao,
@@ -1041,12 +1089,16 @@ function relatorioRentabilidade(db: Banco, ctx: Contexto, filtro: FiltroGestao) 
       {
         rotulo: 'Custo mensal de infraestrutura',
         valor: reais(custo),
-        detalhe: 'Custo corrente dos recursos, não o custo do período.',
+        detalhe: parcial
+          ? `Custo corrente dos recursos, não o custo do período. ${ressalva}`
+          : 'Custo corrente dos recursos, não o custo do período.',
       },
       {
         rotulo: 'Margem',
-        valor: reais(receita - custo),
-        detalhe: 'Receita do período menos o custo mensal de hoje. Comparação de grandezas de prazo diferente.',
+        valor: comCusto.length === 0 ? 'nenhum cliente com custo registrado' : reais(receitaDeQuemTemCusto - custo),
+        detalhe: parcial
+          ? `Receita do período menos o custo mensal de hoje, grandezas de prazo diferente. ${ressalva} Por isso a receita desta conta é menor que a receita faturada acima.`
+          : 'Receita do período menos o custo mensal de hoje. Comparação de grandezas de prazo diferente.',
       },
     ],
     truncado,

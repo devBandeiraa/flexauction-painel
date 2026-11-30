@@ -19,7 +19,11 @@
  *     data inválida e id com injeção caem no padrão, e faixa invertida é
  *     endireitada;
  *  7. **dado ausente não vira zero**: custo não informado deixa a margem vazia
- *     e o rodapé declara a parcialidade.
+ *     e o rodapé declara a parcialidade;
+ *  8. **quatro regressões**, cada uma de um defeito que a sonda da tarefa 7.8
+ *     achou: fatura marcada VENCIDA com vencimento ainda no futuro, custo de
+ *     recurso em ambiente apagado, duas empresas de mesma razão social e a
+ *     mesma empresa encerrada duas vezes.
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,6 +38,7 @@ import {
   mudarStatusDaAssinatura,
 } from '../../lib/financeiro/assinaturas.ts';
 import { EscopoIncorretoError, PermissaoNegadaError } from '../../lib/auth/rbac.ts';
+import { marcarFaturasVencidas } from '../../lib/financeiro/faturas.ts';
 import { definirEscritor } from '../../lib/log.ts';
 import {
   CHAVES_RELATORIO,
@@ -879,5 +884,263 @@ describe('relatórios de gestão: leitura do filtro na URL', () => {
       // Relatório com status declarado tem vocabulário, e vice-versa.
       assert.equal(d.status.length > 0, d.statusDisponiveis.length > 0, chave);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Regressões da tarefa 7.8 (cada uma de um defeito achado por sonda)
+// ---------------------------------------------------------------------------
+
+/** Promove a empresa a cliente num instante do dia indicado. */
+function promoverEm(c: Cenario, id: string, desde: string): void {
+  c.db.run('UPDATE organizations SET cliente_desde = ?, atualizado_em = ? WHERE id = ?', [
+    `${desde}T10:00:00.000Z`,
+    AGORA,
+    id,
+  ]);
+}
+
+/** Fatura que nasce RASCUNHO, ganha item e abre, pelo caminho que o banco aceita. */
+function faturaAberta(
+  c: Cenario,
+  id: string,
+  org: string,
+  numero: string,
+  vencimento: string,
+  total: number,
+  competencia = '2026-11',
+): void {
+  c.db.run(
+    `INSERT INTO invoices (id, organization_id, subscription_id, numero, competencia, status,
+       status_em, vencimento_em, valor_total_centavos, valor_pago_centavos, criado_em, atualizado_em)
+     VALUES (?, ?, NULL, ?, ?, 'RASCUNHO', ?, ?, 0, 0, ?, ?)`,
+    [id, org, numero, competencia, AGORA, vencimento, AGORA, AGORA],
+  );
+  c.db.run(
+    `INSERT INTO invoice_itens (id, organization_id, invoice_id, ordem, descricao, tipo_receita,
+       quantidade, valor_unitario_centavos, criado_em)
+     VALUES (?, ?, ?, 1, 'Mensalidade', 'MENSALIDADE', 1, ?, ?)`,
+    [`${id}_i1`, org, id, total, AGORA],
+  );
+  c.db.run(
+    `UPDATE invoices SET status = 'ABERTA', status_em = ?, aberta_em = ?,
+       valor_total_centavos = ?, atualizado_em = ? WHERE id = ?`,
+    [instante(0.001), AGORA, total, AGORA, id],
+  );
+}
+
+describe('relatórios de gestão: regressões da 7.8', () => {
+  test('fatura que o banco marcou VENCIDA entra, mesmo com vencimento ainda no futuro', () => {
+    const c = cenarioDuasEmpresas();
+    promoverEm(c, 'org_a', '2026-01-01');
+    // Vence amanhã, do ponto de vista do relatório (hoje = 2026-11-25).
+    faturaAberta(c, 'inv_1', 'org_a', 'S-0001', dia(1), 100_000);
+    // A rodada de vencimento recebe `hoje` por parâmetro e pode rodar com um dia
+    // de diferença do relógio que o relatório lê: a fatura fica VENCIDA no banco
+    // com a data ainda no futuro. É o caso que `situacaoDaFatura` resolve pela
+    // coluna, e o relatório tem de dizer o mesmo que o financeiro.
+    const rodada = marcarFaturasVencidas(
+      c.db,
+      c.ctxFlex,
+      { hoje: dia(2), organizacao: 'org_a' },
+      { ator: ATOR, origem: ORIGEM, agora: new Date(T0.getTime() + 60_000) },
+    );
+    assert.deepEqual(rodada.vencidas, ['inv_1']);
+
+    const montado = montarRelatorio(c.db, c.ctxFlex, filtro('inadimplencia'), T0);
+    assert.equal(resumo(montado, 'Faturas vencidas'), '1');
+    assert.equal(resumo(montado, 'Saldo devedor'), 'R$ 1.000,00');
+    // Piso de 1 dia, igual a `atrasoDaFatura`: nunca "0 dias de atraso".
+    assert.equal(resumo(montado, 'Maior atraso'), '1 dias');
+    assert.deepEqual(valores(montado, 'Atraso em dias'), [1]);
+  });
+
+  test('duas empresas de mesma razão social são dois devedores', () => {
+    const c = cenarioDuasEmpresas();
+    c.db.run(
+      `INSERT INTO organizations (id, razao_social, cnpj, criado_em, atualizado_em)
+       VALUES ('org_d', 'Alfa Leiloes Ltda', '44444444000194', ?, ?)`,
+      [AGORA, AGORA],
+    );
+    c.db.run("UPDATE organizations SET razao_social = 'Alfa Leiloes Ltda' WHERE id = 'org_a'");
+    promoverEm(c, 'org_a', '2026-01-01');
+    promoverEm(c, 'org_d', '2026-01-01');
+    faturaAberta(c, 'inv_a', 'org_a', 'S-0001', dia(-10), 100_000);
+    faturaAberta(c, 'inv_d', 'org_d', 'S-0002', dia(-10), 100_000);
+
+    const montado = montarRelatorio(c.db, c.ctxFlex, filtro('inadimplencia'), T0);
+    assert.equal(resumo(montado, 'Faturas vencidas'), '2');
+    assert.equal(resumo(montado, 'Clientes devedores'), '2');
+  });
+
+  test('recurso de ambiente apagado não entra no custo da rentabilidade', () => {
+    const c = cenarioDuasEmpresas();
+    promoverEm(c, 'org_a', '2026-01-01');
+    c.db.run(
+      `INSERT INTO infrastructures (id, organization_id, provedor, responsabilidade_financeira,
+         vigencia_inicio, criado_em, atualizado_em)
+       VALUES ('inf_a', 'org_a', 'AWS', 'FATURADO_FLEX', '2026-01-01', ?, ?)`,
+      [AGORA, AGORA],
+    );
+    for (const [id, nome] of [
+      ['env_1', 'Vivo'],
+      ['env_2', 'Apagado'],
+    ] as const) {
+      c.db.run(
+        `INSERT INTO environments (id, organization_id, infrastructure_id, nome, tipo, status,
+           provedor, regiao, versao_sistema, responsavel_user_id, criado_em, atualizado_em)
+         VALUES (?, 'org_a', 'inf_a', ?, 'PRODUCAO', 'ATIVO', 'AWS', 'sa-east-1', '2.0.0', 'usr_f', ?, ?)`,
+        [id, nome, AGORA, AGORA],
+      );
+    }
+    for (const [id, ambiente, custo] of [
+      ['rsc_1', 'env_1', 10_000],
+      ['rsc_2', 'env_2', 90_000],
+    ] as const) {
+      c.db.run(
+        `INSERT INTO resources (id, organization_id, environment_id, tipo, rotulo, unidade,
+           quantidade_contratada, custo_mensal_centavos, criado_em, atualizado_em)
+         VALUES (?, 'org_a', ?, 'VCPU', 'vCPU', 'vCPU', 4, ?, ?, ?)`,
+        [id, ambiente, custo, AGORA, AGORA],
+      );
+    }
+    c.db.run('UPDATE environments SET excluido_em = ? WHERE id = ?', [AGORA, 'env_2']);
+
+    const infraestrutura = montarRelatorio(c.db, c.ctxFlex, filtro('infraestrutura'), T0);
+    const rentabilidade = montarRelatorio(c.db, c.ctxFlex, filtro('rentabilidade'), T0);
+    assert.equal(resumo(infraestrutura, 'Custo mensal somado'), 'R$ 100,00');
+    // As duas telas leem o mesmo parque: elas têm de dizer o mesmo custo.
+    assert.equal(
+      resumo(rentabilidade, 'Custo mensal de infraestrutura'),
+      resumo(infraestrutura, 'Custo mensal somado'),
+    );
+  });
+
+  test('empresa encerrada duas vezes conta a mensalidade uma vez', async () => {
+    const c = cenarioDuasEmpresas();
+    promoverEm(c, 'org_a', '2026-01-01');
+    // Assinatura pelo caminho real: contrato vigente, assinatura nascida dele e
+    // estado andado por `mudarStatusDaAssinatura`. Os gatilhos de
+    // `021_financeiro.sql` recusam `INSERT` direto, e com razão.
+    const { contratoId } = await comContratoVigente(c, armazenamento, {
+      organizacao: 'org_a',
+      leadId: 'led_churn_a',
+      mensalidadeCentavos: 80_000,
+    });
+    const criada = criarAssinaturaDoContrato(
+      c.db,
+      c.ctxFlex,
+      { contratoId, organizacao: 'org_a' },
+      { ator: ATOR, origem: ORIGEM, agora: new Date(T0.getTime() + 30 * 60_000) },
+    );
+    assert.equal(criada.ok, true);
+    if (!criada.ok) throw new Error('assinatura não criada');
+    for (const [para, minutos] of [
+      ['ATIVA', 60],
+      ['ENCERRADA', 90],
+    ] as const) {
+      const mudou = mudarStatusDaAssinatura(
+        c.db,
+        c.ctxFlex,
+        { assinaturaId: criada.assinaturaId, para, organizacao: 'org_a' },
+        { ator: ATOR, origem: ORIGEM, agora: new Date(T0.getTime() + minutos * 60_000) },
+      );
+      assert.equal(mudou.ok, true, para);
+    }
+
+    const andar = (id: string, de: string, para: string, quando: string) => {
+      c.db.run(
+        `INSERT INTO organization_status_transicoes (id, organization_id, de, para, motivo,
+           ator_user_id, ator_nome, origem_area, ocorrido_em, criado_em)
+         VALUES (?, 'org_a', ?, ?, 'motivo', 'usr_f', 'Caio (Flex)', 'PAINEL', ?, ?)`,
+        [id, de, para, quando, AGORA],
+      );
+      c.db.run('UPDATE organizations SET status = ?, status_em = ? WHERE id = ?', [
+        para,
+        quando,
+        'org_a',
+      ]);
+    };
+    // Encerrou em março, voltou em maio e encerrou de novo em setembro.
+    andar('t0', 'PROSPECT', 'EM_IMPLANTACAO', '2026-01-02T10:00:00.000Z');
+    andar('t1', 'EM_IMPLANTACAO', 'ATIVO', '2026-02-02T10:00:00.000Z');
+    andar('t2', 'ATIVO', 'ENCERRADO', '2026-03-10T10:00:00.000Z');
+    andar('t3', 'ENCERRADO', 'ATIVO', '2026-05-10T10:00:00.000Z');
+    andar('t4', 'ATIVO', 'ENCERRADO', '2026-09-10T10:00:00.000Z');
+
+    const montado = montarRelatorio(c.db, c.ctxFlex, filtro('churn'), T0);
+    // As duas saídas aparecem (a coluna `status` perdeu a de março; a trilha não).
+    assert.equal(resumo(montado, 'Encerramentos no recorte'), '2');
+    // Mas o dinheiro que saiu é o da empresa, contado uma vez.
+    assert.equal(resumo(montado, 'Mensalidade que saiu'), 'R$ 800,00');
+  });
+});
+
+describe('relatórios de gestão: regressões da revisão da 7.8', () => {
+  test('cliente_desde gravado em data civil não volta um dia nem some do recorte', () => {
+    const c = cenarioDuasEmpresas();
+    // A coluna guarda as duas formas (instante e data civil de dez caracteres),
+    // e `lib/metricas/carteira.ts` conta esta empresa como entrada de novembro.
+    // Deslocar a data civil em -3 h devolveria 31/10 e tiraria a empresa do
+    // recorte do mês: o relatório passaria a contradizer as métricas.
+    c.db.run("UPDATE organizations SET cliente_desde = '2026-11-01' WHERE id = 'org_a'");
+
+    const montado = montarRelatorio(c.db, c.ctxFlex, filtro('carteira'), T0);
+    const desde = valores(montado, 'Cliente desde');
+    assert.deepEqual(desde, ['2026-11-01']);
+
+    const recortado = montarRelatorio(
+      c.db,
+      c.ctxFlex,
+      filtro('carteira', { de: '2026-11-01', ate: '2026-11-30' }),
+      T0,
+    );
+    assert.equal(recortado.linhas.length, 1);
+  });
+
+  test('fatura com pagamento parcial só está atrasada pela data, como no financeiro', () => {
+    const c = cenarioDuasEmpresas();
+    promoverEm(c, 'org_a', '2026-01-01');
+    // Vence amanhã, e já entrou parte do dinheiro.
+    faturaAberta(c, 'inv_1', 'org_a', 'S-0001', dia(1), 100_000);
+    c.db.run(
+      `INSERT INTO payments
+         (id, organization_id, invoice_id, status, valor_centavos, meio, origem,
+          justificativa, registrado_por_user_id, recebido_em, criado_em, atualizado_em)
+       VALUES ('pay_1', 'org_a', 'inv_1', 'RECEBIDO', 40000, 'TRANSFERENCIA', 'MANUAL',
+               'Entrada parcial da regressão', 'usr_f', ?, ?, ?)`,
+      [AGORA, AGORA, AGORA],
+    );
+    c.db.run('UPDATE invoices SET valor_pago_centavos = 40000, atualizado_em = ? WHERE id = ?', [
+      AGORA,
+      'inv_1',
+    ]);
+    // A rodada roda um dia à frente e marca a coluna como VENCIDA.
+    marcarFaturasVencidas(
+      c.db,
+      c.ctxFlex,
+      { hoje: dia(2), organizacao: 'org_a' },
+      { ator: ATOR, origem: ORIGEM, agora: new Date(T0.getTime() + 60_000) },
+    );
+
+    // O financeiro chama esta fatura de PARCIAL, e PARCIAL só atrasa pela data:
+    // a inadimplência tem de dizer o mesmo, e não "1 fatura vencida".
+    const montado = montarRelatorio(c.db, c.ctxFlex, filtro('inadimplencia'), T0);
+    assert.equal(resumo(montado, 'Faturas vencidas'), '0');
+    assert.equal(resumo(montado, 'Saldo devedor'), 'R$ 0,00');
+    assert.equal(montado.linhas.length, 0);
+  });
+
+  test('cliente sem custo registrado não vira margem cheia no resumo da rentabilidade', () => {
+    const c = cenarioDuasEmpresas();
+    promoverEm(c, 'org_a', '2026-01-01');
+    faturaAberta(c, 'inv_1', 'org_a', 'S-0001', dia(-10), 100_000);
+
+    const montado = montarRelatorio(c.db, c.ctxFlex, filtro('rentabilidade'), T0);
+    // A célula da linha se recusa a inventar margem; o resumo tem de se recusar
+    // também, em vez de somar custo nulo como zero.
+    assert.deepEqual(valores(montado, 'Margem'), [null]);
+    assert.equal(resumo(montado, 'Margem'), 'nenhum cliente com custo registrado');
+    assert.equal(resumo(montado, 'Receita faturada'), 'R$ 1.000,00');
   });
 });
