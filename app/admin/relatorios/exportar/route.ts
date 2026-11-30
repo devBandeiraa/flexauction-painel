@@ -10,7 +10,9 @@
  *  1. **sem sessão de Painel** → login, com o destino de volta. Cookie de
  *     cliente não abre esta rota;
  *  2. **sem permissão** (de ler o relatório ou de exportar) → de volta à tela
- *     com aviso, e a recusa já fica na trilha por `exigirPermissao`. A tela
+ *     com aviso. A recusa **não** entra na trilha: `exigirPermissao` só lança,
+ *     e o módulo de RBAC não consulta o banco — registrar tentativa recusada
+ *     é item de backlog, e não deixe este comentário dizer o contrário. A tela
  *     esconde o controle de quem não pode; esta é a defesa de quem chegou pela
  *     URL;
  *  3. **parâmetro inválido** (relatório ou formato desconhecidos) → de volta à

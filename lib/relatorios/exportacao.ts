@@ -123,8 +123,8 @@ export function exigirExportacaoDeRelatorio(
  */
 export const MENSAGEM_AVISO_EXPORTACAO: Record<string, string> = {
   exportacao_sem_permissao:
-    'A exportação de relatórios não está liberada para o seu perfil. Você continua vendo os ' +
-    'relatórios na tela; para baixar o arquivo, fale com um administrador master.',
+    'Este relatório não está liberado para o seu perfil, ou a sua conta não pode baixar ' +
+    'arquivo de relatório. Para abrir o acesso, fale com um administrador master.',
   exportacao_invalida:
     'O link de exportação não trazia um relatório e um formato que conhecemos. Escolha o ' +
     'relatório na tela e use os botões de CSV ou XLSX.',

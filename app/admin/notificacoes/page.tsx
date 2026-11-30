@@ -92,9 +92,9 @@ export default function NotificacoesDoPainelPage({ searchParams }: Params) {
             Notificações
           </h1>
           <p className="max-w-prose text-sm leading-relaxed text-muted">
-            Os avisos internos endereçados a você, do mais recente ao mais antigo: cadastro novo,
-            aceite de contrato, falha de cobrança, chamado e pedido de infraestrutura. Cada linha
-            mostra também se o aviso saiu por e-mail e o que aconteceu no envio.
+            Os avisos internos endereçados a você, do mais recente ao mais antigo: aceite de
+            contrato parado e chamado sem primeira resposta. Cada linha mostra também se o aviso
+            saiu por e-mail e o que aconteceu no envio.
           </p>
         </div>
 

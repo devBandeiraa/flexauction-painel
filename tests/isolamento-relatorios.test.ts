@@ -642,7 +642,7 @@ describe('isolamento da fase 7 · o id da outra empresa não alcança', () => {
     salvarPreferencias(
       c.db,
       dora.ctxEmAlfa,
-      [{ tipo: 'pagamento.confirmado', canal: 'EMAIL', ativo: false }],
+      [{ tipo: 'documento.vencendo', canal: 'EMAIL', ativo: false }],
       { ator: atorDoContexto(c.db, dora.ctxEmAlfa), origem: { area: 'CENTRAL' } },
       T0,
     );
@@ -655,12 +655,12 @@ describe('isolamento da fase 7 · o id da outra empresa não alcança', () => {
       ),
       [],
     );
-    assert.equal(emailLigado(c.db, c.ctxClienteA, 'pagamento.confirmado'), true);
+    assert.equal(emailLigado(c.db, c.ctxClienteA, 'documento.vencendo'), true);
 
     // E a Dora leva a própria escolha para as duas sessões (D-407): a tabela
     // não tem empresa de propósito, porque o canal é o e-mail dela.
-    assert.equal(emailLigado(c.db, dora.ctxEmAlfa, 'pagamento.confirmado'), false);
-    assert.equal(emailLigado(c.db, dora.ctxEmBeta, 'pagamento.confirmado'), false);
+    assert.equal(emailLigado(c.db, dora.ctxEmAlfa, 'documento.vencendo'), false);
+    assert.equal(emailLigado(c.db, dora.ctxEmBeta, 'documento.vencendo'), false);
 
     // O que tem empresa é a trilha, e ela fica na empresa da sessão que mexeu:
     // a alteração feita em Alfa não aparece no recorte de Beta.

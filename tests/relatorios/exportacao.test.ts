@@ -447,7 +447,7 @@ describe('exportação de relatório: URL e avisos', () => {
   });
 
   test('o aviso da tela só responde a motivo conhecido', () => {
-    assert.match(avisoDeExportacao('exportacao_sem_permissao') ?? '', /não está liberada/);
+    assert.match(avisoDeExportacao('exportacao_sem_permissao') ?? '', /não está liberado para o seu perfil/);
     assert.match(avisoDeExportacao('exportacao_invalida') ?? '', /formato/);
     assert.equal(avisoDeExportacao('qualquer_coisa'), null);
     assert.equal(avisoDeExportacao(undefined), null);

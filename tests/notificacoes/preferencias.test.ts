@@ -22,6 +22,8 @@ import {
   salvarPreferencias,
   type Escrita,
 } from '../../lib/notificacoes/preferencias.ts';
+import { CATALOGO_AUTOMACOES } from '../../lib/automacoes/catalogo.ts';
+import { TIPOS_EMITIDOS } from '../../lib/notificacoes/catalogo.ts';
 import { SemCaixaDeEntradaError } from '../../lib/notificacoes/notificacoes.ts';
 import { cenarioDuasEmpresas, T0 } from '../ajuda/cenario.ts';
 import { bancoComTrilhaQuebrada, TrilhaQuebradaError } from '../ajuda/trilha.ts';
@@ -41,10 +43,10 @@ describe('o padrão vem do catálogo', () => {
   it('a tela mostra o padrão sem gravar linha nenhuma', () => {
     const c = cenarioDuasEmpresas();
     const painel = preferenciasDaSessao(c.db, c.ctxClienteA, false);
-    const financeiro = painel.grupos.find((g) => g.grupo === 'Financeiro');
-    const confirmado = financeiro?.linhas.find((l) => l.tipo === 'pagamento.confirmado');
+    const documentos = painel.grupos.find((g) => g.grupo === 'Documentos');
+    const vencendo = documentos?.linhas.find((l) => l.tipo === 'documento.vencendo');
 
-    assert.equal(confirmado?.canais.find((x) => x.canal === 'EMAIL')?.ligado, true);
+    assert.equal(vencendo?.canais.find((x) => x.canal === 'EMAIL')?.ligado, true);
     assert.equal(
       c.db.query('SELECT user_id FROM notificacao_preferencias').length,
       0,
@@ -56,13 +58,39 @@ describe('o padrão vem do catálogo', () => {
     const c = cenarioDuasEmpresas();
     const daCentral = preferenciasDaSessao(c.db, c.ctxClienteA, false);
     const tipos = daCentral.grupos.flatMap((g) => g.linhas.map((l) => l.tipo));
-    assert.ok(tipos.includes('fatura.vencida'));
-    assert.ok(!tipos.includes('lead.novo'));
+    assert.ok(tipos.includes('documento.vencendo'));
+    assert.ok(!tipos.includes('chamado.sem_resposta'));
 
     const doPainel = preferenciasDaSessao(c.db, c.ctxFlex, false);
     const tiposPainel = doPainel.grupos.flatMap((g) => g.linhas.map((l) => l.tipo));
-    assert.ok(tiposPainel.includes('lead.novo'));
-    assert.ok(!tiposPainel.includes('fatura.vencida'));
+    assert.ok(tiposPainel.includes('chamado.sem_resposta'));
+    assert.ok(!tiposPainel.includes('documento.vencendo'));
+  });
+
+  /**
+   * A tela de preferências é uma afirmação: cada linha diz "este aviso sai, e
+   * você escolhe por onde". Oferecer tipo que nenhum módulo emite dá à pessoa
+   * uma caixa que não controla nada. Este teste amarra a lista da tela ao
+   * único produtor que existe hoje, a rodada de automações — e falha no dia em
+   * que alguém acrescentar um tipo ao `TIPOS_EMITIDOS` sem o produtor, ou
+   * tirar o produtor sem tirar o tipo. Achado do portão da fase 7.
+   */
+  it('a tela só oferece aviso que algum módulo realmente emite', () => {
+    const c = cenarioDuasEmpresas();
+    const daAutomacao = new Set<string>(
+      Object.values(CATALOGO_AUTOMACOES).flatMap((a) => [...a.tipos]),
+    );
+
+    assert.deepEqual([...TIPOS_EMITIDOS].sort(), [...daAutomacao].sort());
+
+    for (const ctx of [c.ctxClienteA, c.ctxFlex]) {
+      const painel = preferenciasDaSessao(c.db, ctx, false);
+      const oferecidos = painel.grupos.flatMap((g) => g.linhas.map((l) => l.tipo));
+      assert.ok(oferecidos.length > 0, 'a tela não pode ficar sem nenhuma linha');
+      for (const tipo of oferecidos) {
+        assert.ok(daAutomacao.has(tipo), `${tipo} aparece na tela e ninguém o emite`);
+      }
+    }
   });
 });
 

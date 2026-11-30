@@ -192,10 +192,44 @@ export function descricaoDoTipo(tipo: TipoNotificacao): DescricaoTipo {
   return CATALOGO_NOTIFICACOES[tipo];
 }
 
-/** Tipos de uma área, na ordem do catálogo. */
+/**
+ * Tipos que algum módulo realmente emite hoje.
+ *
+ * O catálogo acima descreve o vocabulário inteiro de avisos da plataforma;
+ * esta lista diz quais deles têm produtor em produção — hoje, os da rodada de
+ * automações (`lib/automacoes/catalogo.ts`, a única chamadora de `notificar`).
+ * A separação existe porque a tela de preferências é uma **afirmação**:
+ * oferecer "Documento recusado" com a frase "quando a análise documental
+ * recusa um envio" promete um aviso que ninguém escreve, e a pessoa desmarca
+ * uma caixa que não controla nada. O tipo sem produtor continua no catálogo —
+ * no dia em que o módulo chamar `notificar`, basta acrescentá-lo aqui —, mas
+ * não aparece na tela.
+ *
+ * Os avisos de fatura a vencer e vencida saem por e-mail em
+ * `lib/financeiro/alertas.ts`, por fora do centro: por isso também não estão
+ * aqui — o histórico de envio desta tela não os conhece e não poderia dizer
+ * que saíram. Ligar os demais módulos ao `notificar` está no backlog.
+ */
+export const TIPOS_EMITIDOS = [
+  'contrato.vencendo',
+  'contrato.aceite_pendente',
+  'documento.vencendo',
+  'documento.vencido',
+  'chamado.sem_resposta',
+] as const satisfies readonly TipoNotificacao[];
+
+export function eTipoEmitido(tipo: TipoNotificacao): boolean {
+  return (TIPOS_EMITIDOS as readonly string[]).includes(tipo);
+}
+
+/**
+ * Tipos de uma área que a tela de preferências oferece, na ordem do catálogo.
+ *
+ * Só os que algum módulo emite: ver `TIPOS_EMITIDOS`.
+ */
 export function tiposDaArea(area: AreaNotificacao): TipoNotificacao[] {
   return (Object.keys(CATALOGO_NOTIFICACOES) as TipoNotificacao[]).filter(
-    (tipo) => CATALOGO_NOTIFICACOES[tipo].area === area,
+    (tipo) => CATALOGO_NOTIFICACOES[tipo].area === area && eTipoEmitido(tipo),
   );
 }
 

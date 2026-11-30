@@ -91,9 +91,9 @@ export default function NotificacoesDaCentralPage({ searchParams }: Params) {
             Notificações
           </h1>
           <p className="max-w-prose text-sm leading-relaxed text-muted">
-            Os avisos da sua conta, do mais recente ao mais antigo: fatura, contrato, documento,
-            chamado e infraestrutura. Cada linha mostra também se o aviso saiu por e-mail e o que
-            aconteceu no envio.
+            Os avisos da sua conta, do mais recente ao mais antigo: contrato perto do fim da
+            vigência e documento vencido ou a vencer. Cada linha mostra também se o aviso saiu por
+            e-mail e o que aconteceu no envio.
           </p>
         </div>
 

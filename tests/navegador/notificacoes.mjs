@@ -551,11 +551,12 @@ try {
     if (!/enviado em/.test(m.corpoTexto)) {
       problemas.push(`central ${rotulo}: o histórico não mostra o envio que deu certo`);
     }
-
-    // A caixa de e-mail de tipo essencial vem marcada e travada.
-    const essencial = m.caixas.find((c) => c.valor === 'fatura.vencida:EMAIL');
+    // A caixa de e-mail de tipo essencial vem marcada e travada. Só tipo que
+    // algum módulo emite aparece na tela (D-408), e o essencial dos emitidos
+    // na Central é o contrato a vencer.
+    const essencial = m.caixas.find((c) => c.valor === 'contrato.vencendo:EMAIL');
     if (!essencial) {
-      problemas.push(`central ${rotulo}: falta a preferência de e-mail de fatura vencida`);
+      problemas.push(`central ${rotulo}: falta a preferência de e-mail de contrato a vencer`);
     } else if (!essencial.marcada || !essencial.travada) {
       problemas.push(
         `central ${rotulo}: o e-mail essencial deveria vir marcado e travado (marcada=${essencial.marcada}, travada=${essencial.travada})`,

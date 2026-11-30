@@ -255,7 +255,7 @@ export function CaixaDeNotificacoes({
           </p>
           <p className="mt-1 max-w-prose text-sm leading-relaxed text-muted">
             {vazioSemFiltro
-              ? 'Esta é a sua caixa de avisos. A plataforma escreve aqui quando algo da sua conta muda de estado — fatura, contrato, documento, chamado ou infraestrutura. Você escolhe o que também chega por e-mail na aba de preferências.'
+              ? 'Esta é a sua caixa de avisos. A plataforma escreve aqui os lembretes que ela própria gera: contrato perto do fim da vigência, aceite parado, documento vencido ou a vencer e chamado sem primeira resposta. A aba de preferências lista esses tipos e diz quais também chegam por e-mail.'
               : 'Troque o filtro acima para ver os avisos que já chegaram.'}
           </p>
         </div>
