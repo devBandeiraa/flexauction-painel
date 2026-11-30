@@ -1,5 +1,4 @@
-| Central do Cliente | `/central/login`, `/central/recuperar-senha`, `/central/redefinir-senha`, `/central/mfa`, `/central` | entrada pronta, com segundo fator opcional; o painel da área chega nas fases 4 a 6 |
-| Painel Administrativo | `/admin/login`, `/admin/recuperar-senha`, `/admin/redefinir-senha`, `/admin/mfa`, `/admin` | entrada pronta, com segundo fator obrigatório; o painel chega nas fases 3 a 7 |# Plataforma de Gestão — FlexAuction
+# Plataforma de Gestão — FlexAuction
 
 Painel Administrativo interno, Central do Cliente e a API que serve as duas.
 Construída a partir de `docs/especificacao-gestao.md` (na pasta de trabalho, um
@@ -13,8 +12,12 @@ Esta aplicação **não** é a landing institucional. A landing vive em
 | Área | Rota | Estado |
 | --- | --- | --- |
 | Escolha da porta de entrada | `/` | pronta |
-| Central do Cliente | `/central/login`, `/central/recuperar-senha`, `/central/redefinir-senha`, `/central/mfa`, `/central` | entrada pronta, com segundo fator quando o papel pedir; o painel da área chega nas fases 4 a 6 |
-| Painel Administrativo | `/admin/login`, `/admin/recuperar-senha`, `/admin/redefinir-senha`, `/admin/mfa`, `/admin` | entrada pronta, com segundo fator obrigatório; o painel chega nas fases 3 a 7 |
+| Central do Cliente | `/central/login`, `/central/recuperar-senha`, `/central/redefinir-senha`, `/central/mfa`, `/central` | pronta: resumo, cadastro, contatos, documentos, usuários, contratos, acesso ao produto, pagamentos, infraestrutura e suporte |
+| Painel Administrativo | `/admin/login`, `/admin/recuperar-senha`, `/admin/redefinir-senha`, `/admin/mfa`, `/admin` | pronto: CRM e propostas, contratos, clientes, financeiro, infraestrutura, suporte, releases, relatórios, auditoria e automações |
+
+As sete fases da especificação estão concluídas; o fechamento, com os
+critérios de aceite verificados um a um, está em
+`../docs/relatorios/final.md`.
 
 O andamento por fase e tarefa fica em `../docs/flex-progresso.md`; as decisões
 técnicas e o porquê de cada uma, em `../docs/flex-decisoes.md`.
