@@ -115,7 +115,11 @@ export type PrefixoId =
   // ambiente de um cliente recebeu aquela versão.
   | 'rls'
   | 'rln'
-  | 'dpl';
+  | 'dpl'
+  // Notificação e a tentativa de envio dela pelos canais externos
+  // (107_notificacoes.sql, tarefa 7.7).
+  | 'ntf'
+  | 'nev';
 
 export function novoId(prefixo: PrefixoId): string {
   return `${prefixo}_${randomUUID().replaceAll('-', '')}`;

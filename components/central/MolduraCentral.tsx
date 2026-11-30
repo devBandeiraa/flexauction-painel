@@ -2,6 +2,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { Building2, LogOut } from 'lucide-react';
 import { Marca } from '@/components/marca/Marca';
+import { SinoDaArea } from '@/components/notificacoes/SinoDaArea';
 import { cn } from '@/lib/utils';
 
 export type ItemCentral = {
@@ -20,6 +21,11 @@ export type MolduraCentralProps = {
   navegacao: readonly ItemCentral[];
   acaoSair: (dados: FormData) => Promise<void>;
   tokenCsrf: string;
+  /**
+   * Caminho da tela atual. Só o sino de notificações usa: a navegação já
+   * recebe o seu `atual` por item, de `navegacaoDaCentral`.
+   */
+  caminhoAtual?: string;
   children: React.ReactNode;
 };
 
@@ -52,6 +58,7 @@ export function MolduraCentral({
   navegacao,
   acaoSair,
   tokenCsrf,
+  caminhoAtual,
   children,
 }: MolduraCentralProps) {
   const nomeDaEmpresa = empresa ?? 'Empresa não identificada';
@@ -105,6 +112,11 @@ export function MolduraCentral({
           ) : null}
 
           <div className="ml-auto flex min-w-0 items-center gap-3">
+            {/* O sino antes da empresa, como no Painel: mesma moldura, mesma
+                ordem, para que trocar de área não mova o único controle do
+                cabeçalho que muda de estado sozinho. */}
+            <SinoDaArea area="CENTRAL" caminhoAtual={caminhoAtual} />
+
             {/* Razão social vai a 120 caracteres, e nome de usuário também: os
                 dois têm teto e truncagem, senão o cabeçalho empurra a página a
                 rolar na horizontal entre 768 e 900 px. O teto baixou na tarefa
