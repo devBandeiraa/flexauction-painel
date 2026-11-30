@@ -98,6 +98,7 @@ beforeEach(() => {
               ELSE 0 END,
             multiplos = CASE WHEN chave IN ('PROCURACAO', 'OUTROS') THEN 1 ELSE 0 END,
             tamanho_maximo_bytes = NULL,
+            validade_meses = NULL,
             atualizado_por_user_id = NULL,
             nome = CASE chave WHEN 'CARTAO_CNPJ'
               THEN 'Cartão CNPJ ou comprovante de inscrição e situação cadastral'
@@ -188,6 +189,7 @@ function camposDeCriacao(
     [CAMPO_CATALOGO.escopo]: 'EMPRESA',
     [CAMPO_CATALOGO.formatos]: ['application/pdf'],
     [CAMPO_CATALOGO.tamanho]: '',
+    [CAMPO_CATALOGO.validade]: '',
     [CAMPO_CATALOGO.ordem]: '100',
     ...extra,
   };
@@ -207,6 +209,7 @@ function camposDeEdicao(
     escopo: string;
     formatos_mime: string;
     tamanho_maximo_bytes: number | null;
+    validade_meses: number | null;
     sensivel: number;
     multiplos: number;
     ordem: number;
@@ -224,6 +227,8 @@ function camposDeEdicao(
     [CAMPO_CATALOGO.formatos]: JSON.parse(tipo.formatos_mime) as string[],
     [CAMPO_CATALOGO.tamanho]:
       tipo.tamanho_maximo_bytes === null ? '' : String(tipo.tamanho_maximo_bytes / MIB),
+    [CAMPO_CATALOGO.validade]:
+      tipo.validade_meses === null ? '' : String(tipo.validade_meses),
     [CAMPO_CATALOGO.ordem]: String(tipo.ordem),
     ...(tipo.sensivel === 1 ? { [CAMPO_CATALOGO.sensivel]: CAIXA_MARCADA } : {}),
     ...(tipo.multiplos === 1 ? { [CAMPO_CATALOGO.multiplos]: CAIXA_MARCADA } : {}),
@@ -240,6 +245,7 @@ function tipoNoBanco(chaveOuId: string) {
     condicao: string | null;
     formatos_mime: string;
     tamanho_maximo_bytes: number | null;
+    validade_meses: number | null;
     sensivel: number;
     multiplos: number;
     ordem: number;
@@ -932,5 +938,147 @@ describe('visão do catálogo', () => {
     const op = operador('eva', 'rol_comercial');
 
     assert.throws(() => visaoDoCatalogo(banco(), contextoDe(op)), /permiss/i);
+  });
+});
+
+/**
+ * O prazo de validade pela tela (tarefa B-7.11).
+ *
+ * A coluna `tipos_documento.validade_meses` existe desde a migração `108`, mas
+ * só se preenchia por migração ou seed: a automação `documento.validade` nascia
+ * sem nada a avisar. O que estes casos cobram é a ponta inteira — o campo do
+ * formulário chega à coluna, o branco apaga, o lixo é recusado sem gravar, e a
+ * automação passa a avisar **por causa** do que foi configurado na tela.
+ */
+describe('prazo de validade pela tela', () => {
+  const documentosComValidade = async (hoje: string) =>
+    (await import('../../lib/automacoes/regras.ts')).documentosComValidade(banco(), hoje);
+
+  test('o prazo digitado na tela chega à coluna e volta para a visão', async () => {
+    const op = operador('ana');
+
+    const estado = await editar({
+      op,
+      campos: camposDeEdicao('tpd_cartao_cnpj', { [CAMPO_CATALOGO.validade]: '12' }),
+    });
+
+    assert.equal(estado.salvo, true, JSON.stringify(estado));
+    assert.equal(tipoNoBanco('tpd_cartao_cnpj')!.validade_meses, 12);
+
+    const visao = visaoDoCatalogo(banco(), contextoDe(op));
+    const cartao = visao.tipos.find((t) => t.id === 'tpd_cartao_cnpj');
+    assert.equal(cartao?.validadeMeses, 12);
+    assert.equal(cartao?.rotuloValidade, 'Vence em 12 meses');
+  });
+
+  test('campo em branco apaga o prazo: o documento volta a não vencer', async () => {
+    const op = operador('ana');
+    banco().run("UPDATE tipos_documento SET validade_meses = 6 WHERE id = 'tpd_cartao_cnpj'");
+
+    const estado = await editar({
+      op,
+      campos: camposDeEdicao('tpd_cartao_cnpj', { [CAMPO_CATALOGO.validade]: '' }),
+    });
+
+    assert.equal(estado.salvo, true, JSON.stringify(estado));
+    assert.equal(tipoNoBanco('tpd_cartao_cnpj')!.validade_meses, null);
+    assert.equal(
+      visaoDoCatalogo(banco(), contextoDe(op)).tipos.find((t) => t.id === 'tpd_cartao_cnpj')
+        ?.rotuloValidade,
+      'Não vence',
+    );
+  });
+
+  test('prazo que não é mês inteiro é recusado no campo, sem gravar', async () => {
+    const op = operador('ana');
+    banco().run("UPDATE tipos_documento SET validade_meses = 6 WHERE id = 'tpd_cartao_cnpj'");
+
+    // '1e3' e '0x10' são inteiros para `Number`, e nenhum é um número de
+    // meses digitado por gente: o campo recusa os dois pela forma.
+    for (const digitado of ['12,5', '12.5', '0', '-3', 'doze', '1e3', '0x10', '+12']) {
+      const estado = await editar({
+        op,
+        campos: camposDeEdicao('tpd_cartao_cnpj', { [CAMPO_CATALOGO.validade]: digitado }),
+      });
+      const campos = estado.campos as Record<string, string> | undefined;
+      assert.match(
+        String(campos?.[CAMPO_CATALOGO.validade]),
+        /meses/,
+        `"${digitado}" tinha de ser recusado no campo do prazo`,
+      );
+      assert.equal(
+        tipoNoBanco('tpd_cartao_cnpj')!.validade_meses,
+        6,
+        `"${digitado}" não pode mexer no prazo gravado`,
+      );
+    }
+  });
+
+  test('o prazo acima da faixa é recusado com a frase do campo', async () => {
+    const op = operador('ana');
+
+    const estado = await editar({
+      op,
+      campos: camposDeEdicao('tpd_cartao_cnpj', { [CAMPO_CATALOGO.validade]: '601' }),
+    });
+
+    const campos = estado.campos as Record<string, string> | undefined;
+    assert.match(String(campos?.[CAMPO_CATALOGO.validade]), /600/);
+    assert.equal(tipoNoBanco('tpd_cartao_cnpj')!.validade_meses, null);
+  });
+
+  test('tipo criado pela tela com prazo nasce com o prazo', async () => {
+    const op = operador('ana');
+
+    const campos = camposDeCriacao({ [CAMPO_CATALOGO.validade]: '24' });
+    const estado = await criar({ op, campos });
+
+    assert.equal(estado.salvo, true, JSON.stringify(estado));
+    assert.equal(tipoNoBanco(String(campos[CAMPO_CATALOGO.chave]))!.validade_meses, 24);
+  });
+
+  test('a automação avisa o vencimento de um tipo configurado pela tela', async () => {
+    const op = operador('ana');
+    const { orgId, leadId } = empresaComLead('val');
+    // Documento aprovado em 26/11/2026, no tipo que a tela vai configurar.
+    dossie(orgId, leadId, 'tpd_cartao_cnpj', { decisao: 'APROVADO' });
+
+    // Sem prazo configurado não há o que avisar: é o estado em que a automação
+    // nasceu, e o motivo desta tarefa.
+    assert.deepEqual(await documentosComValidade('2027-01-10'), []);
+
+    const estado = await editar({
+      op,
+      campos: camposDeEdicao('tpd_cartao_cnpj', { [CAMPO_CATALOGO.validade]: '1' }),
+    });
+    assert.equal(estado.salvo, true, JSON.stringify(estado));
+
+    // Aprovado em 26/11 + 1 mês = 26/12/2026. Em 10/01/2027 já venceu.
+    const avisos = await documentosComValidade('2027-01-10');
+    assert.equal(avisos.length, 1);
+    assert.equal(avisos[0]?.automacao, 'documento.validade');
+    assert.equal(avisos[0]?.tipo, 'documento.vencido');
+    assert.equal(avisos[0]?.janela, 'vencido:2026-12-26');
+    assert.equal(avisos[0]?.organizationId, orgId, 'o aviso nasce na empresa do documento');
+
+    // E o aviso para de existir quando a configuração volta a "não vence".
+    await editar({
+      op,
+      campos: camposDeEdicao('tpd_cartao_cnpj', { [CAMPO_CATALOGO.validade]: '' }),
+    });
+    assert.deepEqual(await documentosComValidade('2027-01-10'), []);
+  });
+
+  test('quem não configura o catálogo não muda o prazo pela tela', async () => {
+    const op = operador('eva', 'rol_comercial');
+    banco().run("UPDATE tipos_documento SET validade_meses = 6 WHERE id = 'tpd_cartao_cnpj'");
+
+    const estado = await editar({
+      op,
+      campos: camposDeEdicao('tpd_cartao_cnpj', { [CAMPO_CATALOGO.validade]: '36' }),
+    });
+
+    assert.match(String(estado.erro), /permiss/i);
+    assert.equal(tipoNoBanco('tpd_cartao_cnpj')!.validade_meses, 6);
   });
 });
