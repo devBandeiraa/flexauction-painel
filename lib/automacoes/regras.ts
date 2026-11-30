@@ -20,7 +20,13 @@ import { config } from '../config/ambiente.ts';
 import type { Banco } from '../db/driver.ts';
 import type { TipoNotificacao } from '../notificacoes/catalogo.ts';
 import type { PrioridadeTicket, StatusTicket } from '../suporte/estados.ts';
-import { slaDoChamado, TabelaDeSla, type PoliticaSla } from '../suporte/sla.ts';
+import {
+  COLUNAS_POLITICA_SLA,
+  converterPolitica,
+  slaDoChamado,
+  TabelaDeSla,
+  type LinhaPolitica,
+} from '../suporte/sla.ts';
 import type { ChaveAutomacao } from './catalogo.ts';
 import { diaDoInstante, diasEntre, somarMeses } from './datas.ts';
 
@@ -316,35 +322,30 @@ export function documentosComValidade(db: Banco, hoje: string): AvisoDevido[] {
  *
  * `tabelaDeSla` de `lib/suporte/sla.ts` exige contexto com escopo `FLEX` e
  * permissão `suporte.ler`, e está certa: ela serve a tela da fila. A rotina não
- * tem sessão, então lê as políticas aqui — a mesma consulta, sem o recorte por
- * página, porque a rodada varre todas as empresas de propósito. Inventar um
- * contexto sintético com escopo `FLEX` para reaproveitar a função seria pior:
- * um contexto que passa por `exigirPermissao` é uma chave-mestra em código de
- * produção, e ela não ficaria restrita a este uso.
+ * tem sessão, então faz a consulta aqui, sem o recorte por página, porque a
+ * rodada varre todas as empresas de propósito. Inventar um contexto sintético
+ * com escopo `FLEX` para reaproveitar a função seria pior: um contexto que
+ * passa por `exigirPermissao` é uma chave-mestra em código de produção, e ela
+ * não ficaria restrita a este uso.
+ *
+ * O que muda entre os dois chamadores é só o `WHERE`. As colunas lidas
+ * (`COLUNAS_POLITICA_SLA`) e a linha→política (`converterPolitica`) vêm de
+ * `lib/suporte/sla.ts`, não de uma cópia local: duas cópias do conversor
+ * divergem em silêncio, e o teste que prende as duas pontas está em
+ * `tests/automacoes/regras.test.ts` (D-B78).
+ *
+ * Exportada para o teste alcançar as duas pontas, e não para ter um segundo
+ * chamador: é a única leitura pública deste módulo sem guarda e sem filtro por
+ * empresa, o oposto do que D-250 e D-252 pedem de uma função exportada. Quem
+ * precisar de política de SLA em código de produção com sessão usa
+ * `tabelaDeSla`; esta fica para `chamadosSemResposta` e para o teste.
  */
-function politicasDeSla(db: Banco): TabelaDeSla {
-  const linhas = db.query<{
-    id: string;
-    organization_id: string | null;
-    prioridade: string;
-    primeira_resposta_minutos: number;
-    resolucao_minutos: number;
-  }>(
-    `SELECT id, organization_id, prioridade, primeira_resposta_minutos, resolucao_minutos
+export function politicasDeSla(db: Banco): TabelaDeSla {
+  const linhas = db.query<LinhaPolitica>(
+    `SELECT ${COLUNAS_POLITICA_SLA}
        FROM sla_politicas`,
   );
-  const politicas: PoliticaSla[] = linhas.map((linha) => {
-    const organizationId = linha.organization_id === null ? null : String(linha.organization_id);
-    return {
-      id: String(linha.id),
-      organizationId,
-      prioridade: String(linha.prioridade) as PrioridadeTicket,
-      primeiraRespostaMinutos: Number(linha.primeira_resposta_minutos),
-      resolucaoMinutos: Number(linha.resolucao_minutos),
-      doContrato: organizationId !== null,
-    };
-  });
-  return new TabelaDeSla(politicas);
+  return new TabelaDeSla(linhas.map(converterPolitica));
 }
 
 /**

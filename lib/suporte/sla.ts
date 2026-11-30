@@ -62,7 +62,8 @@ export type PoliticaSla = {
   doContrato: boolean;
 };
 
-type LinhaPolitica = {
+/** A linha de `sla_politicas` como o banco a devolve. */
+export type LinhaPolitica = {
   id: string;
   organization_id: string | null;
   prioridade: string;
@@ -70,7 +71,29 @@ type LinhaPolitica = {
   resolucao_minutos: number;
 };
 
-function converterPolitica(linha: LinhaPolitica): PoliticaSla {
+/**
+ * As colunas que `converterPolitica` espera, na forma do `SELECT`.
+ *
+ * Exportada junto do conversor porque as duas pontas andam juntas: quem lê a
+ * tabela por outro `WHERE` (a rodada de automações, que varre todas as
+ * empresas sem sessão) reusa a lista em vez de repetir os nomes. Coluna nova
+ * entra aqui uma vez, e não em cada consulta.
+ *
+ * Interpolada em SQL, e por isso é constante de módulo: nunca recebe entrada
+ * de usuário. Parâmetro de consulta entra por `?`, como os ids abaixo.
+ */
+export const COLUNAS_POLITICA_SLA =
+  'id, organization_id, prioridade, primeira_resposta_minutos, resolucao_minutos';
+
+/**
+ * Linha do banco → política. Exportada para haver um conversor só (D-B78).
+ *
+ * `organization_id` nulo é a política padrão da Flex, e é isso que
+ * `doContrato` responde. Uma cópia deste `if` em outro módulo é a que
+ * envelhece sozinha e passa a dizer que a política padrão é override de
+ * contrato.
+ */
+export function converterPolitica(linha: LinhaPolitica): PoliticaSla {
   const organizationId = linha.organization_id === null ? null : String(linha.organization_id);
   return {
     id: String(linha.id),
@@ -135,7 +158,7 @@ export function tabelaDeSla(
   const onde = ids.length === 0 ? 'organization_id IS NULL' : `organization_id IS NULL OR organization_id IN (${marcas})`;
 
   const linhas = db.query<LinhaPolitica>(
-    `SELECT id, organization_id, prioridade, primeira_resposta_minutos, resolucao_minutos
+    `SELECT ${COLUNAS_POLITICA_SLA}
        FROM sla_politicas
       WHERE ${onde}`,
     ids,
