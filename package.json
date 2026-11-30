@@ -16,6 +16,7 @@
     "db:migrate": "node --disable-warning=ExperimentalWarning scripts/migrar.ts",
     "db:migrate:test": "node --disable-warning=ExperimentalWarning scripts/migrar.ts --teste",
     "cobranca:rodada": "node --disable-warning=ExperimentalWarning scripts/rodada-cobranca.ts",
+    "automacoes:rodada": "node --disable-warning=ExperimentalWarning scripts/rodada-automacoes.ts",
     "db:seed": "node --disable-warning=ExperimentalWarning scripts/semear.ts",
     "typecheck": "tsc --noEmit"
   },
