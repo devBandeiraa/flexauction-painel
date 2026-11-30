@@ -27,6 +27,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { cenarioDuasEmpresas, T0, type Cenario } from '../ajuda/cenario.ts';
+import {
+  abrirBanco,
+  type Banco,
+  type Linha,
+  type Parametros,
+} from '../../lib/db/driver.ts';
 import { comContratoVigente, representanteLegalDa } from '../ajuda/contrato-ativo.ts';
 import { criarArmazenamentoLocal } from '../../lib/integracoes/armazenamento/index.ts';
 import {
@@ -510,6 +516,254 @@ describe('cada rodada deixa extrato', () => {
       const ultimas = ultimasRodadas(c.db);
       assert.equal(ultimas.length, 4);
       assert.ok(ultimas.every((r) => r.concluidaEm !== null));
+    } finally {
+      c.db.close();
+    }
+  });
+
+  it('a abertura da rodada também fica na trilha, com ator, data e origem', async () => {
+    const c = cenarioDuasEmpresas();
+    try {
+      await comContratosVencendo(c);
+
+      await rodadaDeAutomacoes(c.db, {
+        agora: T0,
+        somente: ['contrato.vencendo'],
+        despachar: false,
+      });
+
+      const linha = c.db.one<{ id: string; iniciada_em: string }>(
+        'SELECT id, iniciada_em FROM automacao_rodadas',
+      );
+      assert.ok(linha, 'a rodada abriu uma linha');
+
+      // A pergunta que a trilha precisa responder é "esta rodada foi
+      // disparada?", e não só "ela terminou": rodada que morre no meio nunca
+      // chega ao evento de fechamento.
+      const aberturas = c.db.query<{
+        ator_tipo: string;
+        ator_nome: string | null;
+        origem_area: string;
+        entidade: string;
+        entidade_id: string;
+        ocorrido_em: string;
+        detalhe: string | null;
+      }>(
+        `SELECT ator_tipo, ator_nome, origem_area, entidade, entidade_id,
+                ocorrido_em, detalhe
+           FROM audit_log WHERE acao = 'automacao.rodada.iniciada'`,
+      );
+      assert.equal(aberturas.length, 1, 'uma abertura, uma linha de trilha');
+      const abertura = aberturas[0];
+      assert.equal(abertura?.ator_tipo, 'SISTEMA');
+      assert.equal(abertura?.ator_nome, 'sistema', 'o autor da rodada é o sistema');
+      assert.equal(abertura?.origem_area, 'SISTEMA');
+      assert.equal(abertura?.entidade, 'automacao_rodada');
+      assert.equal(abertura?.entidade_id, linha?.id);
+      assert.equal(abertura?.ocorrido_em, linha?.iniciada_em);
+      const detalhe = JSON.parse(String(abertura?.detalhe)) as Record<string, unknown>;
+      assert.equal(detalhe.automacao, 'contrato.vencendo');
+      assert.equal(detalhe.dia, '2026-11-25');
+
+      // E o fechamento continua no seu evento: são dois marcos, não um.
+      const fechamentos = c.db.one<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM audit_log WHERE acao = 'automacao.rodada'`,
+      );
+      assert.equal(Number(fechamentos?.n), 1);
+    } finally {
+      c.db.close();
+    }
+  });
+
+  it('abertura que não consegue ir para a trilha desfaz a linha da rodada', async () => {
+    const c = cenarioDuasEmpresas();
+    try {
+      await comContratosVencendo(c);
+
+      // Trilha recusada na marra: é o único jeito de medir "na mesma
+      // transação". Se o INSERT da rodada estivesse fora dela, a linha
+      // sobreviveria ao evento perdido — rodada sem trilha, exatamente o que a
+      // tarefa proíbe.
+      //
+      // A recusa só vale **depois** de a linha da rodada existir (o
+      // `quebrarApos` de `tests/auditoria/cobertura.test.ts`): sem essa
+      // condição, uma implementação que gravasse a trilha antes do INSERT
+      // também passaria — e o teste estaria afirmando que não sobreviveu uma
+      // escrita que nunca começou.
+      c.db.run(
+        `CREATE TRIGGER t_sem_trilha BEFORE INSERT ON audit_log
+           WHEN NEW.acao = 'automacao.rodada.iniciada'
+            AND (SELECT COUNT(*) FROM automacao_rodadas WHERE id = NEW.entidade_id) = 1
+           BEGIN SELECT RAISE(ABORT, 'trilha indisponivel'); END`,
+      );
+
+      await assert.rejects(() =>
+        rodadaDeAutomacoes(c.db, {
+          agora: T0,
+          somente: ['contrato.vencendo'],
+          despachar: false,
+        }),
+      );
+
+      const linhas = c.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM automacao_rodadas');
+      assert.equal(Number(linhas?.n), 0, 'a linha da rodada voltou atrás com a trilha');
+    } finally {
+      c.db.run('DROP TRIGGER IF EXISTS t_sem_trilha');
+      c.db.close();
+    }
+  });
+
+  it('rodada concorrente na mesma janela conta repetido, não falha', async () => {
+    // Duas rodadas de verdade, cada uma na sua conexão: `:memory:` não se
+    // compartilha, então o cenário vai para um arquivo. A ordem encenada é a
+    // que acontece quando dois agendadores disparam juntos — a nossa rodada
+    // **lê** (vínculo do destinatário), a outra grava e confirma, e só então a
+    // nossa tenta escrever. Em WAL isso não dá `UNIQUE constraint failed`: dá
+    // `database is locked` (`SQLITE_BUSY_SNAPSHOT`), e é por isso que a regra
+    // não pode depender da mensagem do erro.
+    const arquivo = join(mkdtempSync(join(tmpdir(), 'flex-corrida-')), 'flex.db');
+    const molde = cenarioDuasEmpresas();
+    await comContratosVencendo(molde);
+    // O arquivo nasce com o cenário e **sem** aviso nenhum.
+    molde.db.run('VACUUM INTO ?', [arquivo]);
+
+    // Numa rodada descartável, aprende quais avisos a janela de hoje gera: são
+    // eles que a outra rodada vai gravar primeiro.
+    await rodadaDeAutomacoes(molde.db, {
+      agora: T0,
+      somente: ['contrato.vencendo'],
+      despachar: false,
+    });
+    const esperados = molde.db.query<{
+      organization_id: string | null;
+      destinatario_user_id: string;
+      tipo: string;
+      area: string;
+      titulo: string;
+      corpo: string;
+      chave_idempotencia: string | null;
+      criada_em: string;
+    }>(
+      `SELECT organization_id, destinatario_user_id, tipo, area, titulo, corpo,
+              chave_idempotencia, criada_em
+         FROM notificacoes WHERE tipo = 'contrato.vencendo'`,
+    );
+    molde.db.close();
+    assert.ok(esperados.length > 0, 'a janela de hoje gera avisos');
+
+    const outra = abrirBanco(arquivo);
+    const nossa = abrirBanco(arquivo);
+    try {
+      let jaCorreu = false;
+      const nossaNaCorrida: Banco = {
+        caminho: nossa.caminho,
+        query: nossa.query.bind(nossa),
+        run: nossa.run.bind(nossa),
+        exec: nossa.exec.bind(nossa),
+        close: nossa.close.bind(nossa),
+        transacao: nossa.transacao.bind(nossa),
+        one<T extends Linha = Linha>(sql: string, parametros?: Parametros) {
+          const linha = nossa.one<T>(sql, parametros);
+          // A leitura de vínculo é a primeira coisa que `notificar` faz dentro
+          // da nossa transação. É o momento exato em que a outra rodada tem de
+          // confirmar para a corrida ser a real.
+          if (!jaCorreu && /FROM memberships/i.test(sql)) {
+            jaCorreu = true;
+            outra.transacao(() => {
+              esperados.forEach((aviso, i) => {
+                outra.run(
+                  `INSERT INTO notificacoes (
+                     id, organization_id, destinatario_user_id, tipo, area,
+                     titulo, corpo, chave_idempotencia, criada_em
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                  [
+                    `ntf_corrida_${i}`,
+                    aviso.organization_id,
+                    aviso.destinatario_user_id,
+                    aviso.tipo,
+                    aviso.area,
+                    aviso.titulo,
+                    aviso.corpo,
+                    aviso.chave_idempotencia,
+                    aviso.criada_em,
+                  ],
+                );
+              });
+            });
+          }
+          return linha;
+        },
+      };
+
+      const resumo = (
+        await rodadaDeAutomacoes(nossaNaCorrida, {
+          agora: T0,
+          somente: ['contrato.vencendo'],
+          despachar: false,
+        })
+      ).porAutomacao[0];
+
+      assert.ok(jaCorreu, 'a outra rodada entrou no meio, senão o teste não mediu nada');
+      assert.equal(resumo?.falhas, 0, 'perder a corrida não é falha da rodada');
+      assert.equal(resumo?.erro, null);
+      assert.equal(resumo?.notificados, 0, 'nada novo saiu');
+      assert.equal(resumo?.repetidos, esperados.length, 'cada aviso volta como repetido');
+
+      // E o aviso continua existindo uma vez só: é a promessa da idempotência.
+      const porChave = nossa.query<{ chave_idempotencia: string; n: number }>(
+        `SELECT chave_idempotencia, COUNT(*) AS n FROM notificacoes
+           WHERE tipo = 'contrato.vencendo' GROUP BY chave_idempotencia`,
+      );
+      assert.equal(porChave.length, esperados.length);
+      for (const linha of porChave) assert.equal(Number(linha.n), 1);
+
+      // O extrato grava o mesmo que o resumo devolveu.
+      const linhaDaRodada = nossa.one<{ falhas: number; repetidos: number; erro: string | null }>(
+        'SELECT falhas, repetidos, erro FROM automacao_rodadas WHERE id = ?',
+        [resumo?.rodadaId ?? ''],
+      );
+      assert.equal(Number(linhaDaRodada?.falhas), 0);
+      assert.equal(Number(linhaDaRodada?.repetidos), esperados.length);
+      assert.equal(linhaDaRodada?.erro, null);
+    } finally {
+      outra.close();
+      nossa.close();
+    }
+  });
+
+  it('erro de validação do domínio continua sendo falha, não repetição', async () => {
+    const c = cenarioDuasEmpresas();
+    try {
+      await comContratosVencendo(c);
+
+      // Primeira rodada: os avisos existem, com as chaves gravadas.
+      const primeira = await rodadaDeAutomacoes(c.db, {
+        agora: T0,
+        somente: ['contrato.vencendo'],
+        despachar: false,
+      });
+      assert.ok((primeira.porAutomacao[0]?.notificados ?? 0) > 0);
+
+      // Agora o vínculo do destinatário cai. A segunda rodada erra por
+      // validação — e existe aviso com a mesma chave. Sem a conferência do
+      // tipo do erro, isso viraria "repetido" e esconderia o defeito.
+      c.db.run('UPDATE memberships SET revogado_em = ? WHERE organization_id IS NULL', [AGORA]);
+      // E a chave fica fora do alcance da conferência prévia, para que a falha
+      // chegue ao `catch` em vez de voltar como repetida logo na entrada.
+      c.db.run(`UPDATE notificacoes SET destinatario_user_id = 'usr_s' WHERE tipo = ?`, [
+        'contrato.vencendo',
+      ]);
+
+      const segunda = await rodadaDeAutomacoes(c.db, {
+        agora: new Date(T0.getTime() + 60_000),
+        somente: ['contrato.vencendo'],
+        despachar: false,
+      });
+      const resumo = segunda.porAutomacao[0];
+      assert.equal(resumo?.notificados, 0);
+      // Sem ninguém com vínculo vivo, a lacuna aparece — como lacuna ou como
+      // falha, nunca como repetição.
+      assert.equal(resumo?.repetidos, 0, 'erro de validação não é repetição');
     } finally {
       c.db.close();
     }

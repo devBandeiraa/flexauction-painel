@@ -381,6 +381,94 @@ describe('documento vencido ou a vencer', () => {
     assert.equal(documentosComValidade(c.db, HOJE).length, 0, 'superada não vale');
   });
 
+  // O caso da tarefa B-7.14: a empresa reenviou, a Flex recusou a nova versão e
+  // o documento continua sem versão válida. O aviso de vencimento precisa
+  // sobreviver à recusa — é nesse exato momento que ele importa.
+  it('vencido com nova versão recusada continua avisado, uma vez só', () => {
+    c.db.run("UPDATE tipos_documento SET validade_meses = 1 WHERE id = 'tpd_cartao_cnpj'");
+    c.db.run(
+      `INSERT INTO documentos (id, organization_id, tipo_documento_id, titulo, criado_em, atualizado_em)
+       VALUES ('doc_recusa', 'org_a', 'tpd_cartao_cnpj', 'Cartão CNPJ 2025', ?, ?)`,
+      [AGORA, AGORA],
+    );
+    const versao = (
+      numero: number,
+      atual: 0 | 1,
+      decisao: string | null,
+      decididoEm: string | null,
+      motivo: string | null,
+    ): void => {
+      c.db.run(
+        `INSERT INTO documento_versoes
+           (id, organization_id, documento_id, numero, atual, nome_original, tipo_mime,
+            tamanho_bytes, sha256, storage_chave, storage_adaptador, antivirus_status,
+            antivirus_verificado_em, enviado_em, enviado_por_email, enviado_por_area,
+            decisao, decidido_em, motivo)
+         VALUES (?, 'org_a', 'doc_recusa', ?, ?, 'cartao.pdf', 'application/pdf', 1024, ?, ?,
+                 'local', 'LIMPO', ?, ?, 'ana@alfa.test', 'CENTRAL', ?, ?, ?)`,
+        [
+          `dvs_recusa_${numero}`,
+          numero,
+          atual,
+          String(numero).repeat(64).slice(0, 64),
+          `docs/doc_recusa_${numero}.pdf`,
+          AGORA,
+          AGORA,
+          decisao,
+          decididoEm,
+          motivo,
+        ],
+      );
+    };
+    // Versão 1 aprovada em 01/10, validade de um mês: venceu em 01/11.
+    versao(1, 1, 'APROVADO', '2026-10-01T12:00:00.000Z', null);
+
+    const semReenvio = documentosComValidade(c.db, HOJE).filter(
+      (a) => a.entidadeId === 'doc_recusa',
+    );
+    assert.equal(semReenvio.length, 1, 'a versão aprovada vencida avisa');
+    assert.equal(semReenvio[0]?.janela, 'vencido:2026-11-01');
+
+    // Chega a versão 2 e a Flex a recusa: a versão atual deixa de ser aprovada,
+    // mas a empresa continua sem documento válido.
+    c.db.run("UPDATE documento_versoes SET atual = 0 WHERE id = 'dvs_recusa_1'");
+    versao(2, 1, 'RECUSADO', AGORA, 'Ilegível');
+    const comRecusa = documentosComValidade(c.db, HOJE).filter(
+      (a) => a.entidadeId === 'doc_recusa',
+    );
+    assert.equal(comRecusa.length, 1, 'a recusa não apaga nem duplica o aviso');
+    assert.equal(comRecusa[0]?.tipo, 'documento.vencido');
+    assert.equal(
+      comRecusa[0]?.janela,
+      'vencido:2026-11-01',
+      'mesma janela da versão aprovada: a recusa não reabre o aviso',
+    );
+    assert.equal(comRecusa[0]?.organizationId, 'org_a');
+
+    // Devolvida para reenviar: mesmo caso, a bola está com a empresa.
+    c.db.run(
+      `UPDATE documento_versoes SET decisao = 'REENVIAR', motivo = 'Página faltando'
+        WHERE id = 'dvs_recusa_2'`,
+    );
+    assert.equal(
+      documentosComValidade(c.db, HOJE).filter((a) => a.entidadeId === 'doc_recusa').length,
+      1,
+      'pedido de reenvio também mantém o aviso',
+    );
+
+    // Pendente de análise cala o aviso: quem deve a resposta é a Flex, e pedir
+    // "envie a versão atualizada" a quem já enviou mentiria sobre o estado.
+    c.db.run(
+      `UPDATE documento_versoes SET decisao = NULL, decidido_em = NULL, motivo = NULL
+        WHERE id = 'dvs_recusa_2'`,
+    );
+    assert.equal(
+      documentosComValidade(c.db, HOJE).filter((a) => a.entidadeId === 'doc_recusa').length,
+      0,
+      'versão em análise não vira cobrança à empresa',
+    );
+  });
+
   after(() => c.db.close());
 });
 

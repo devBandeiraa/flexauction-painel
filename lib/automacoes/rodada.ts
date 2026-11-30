@@ -24,18 +24,30 @@
  *     pessoa. Automação que mandasse e-mail por conta própria passaria por fora
  *     do opt-out dela;
  *  4. **extrato.** Cada execução de cada automação deixa uma linha em
- *     `automacao_rodadas` com os contadores, e um evento de auditoria com ator
- *     `SISTEMA`. Quando um aviso não chega, "a rodada rodou?" tem resposta.
+ *     `automacao_rodadas` com os contadores, e dois eventos de auditoria com
+ *     ator `SISTEMA` — a abertura e o fechamento, cada um na transação da sua
+ *     escrita. Quando um aviso não chega, "a rodada rodou?" tem resposta mesmo
+ *     que a rodada tenha morrido no meio;
  *
  * ---------------------------------------------------------------------------
  * Uma automação quebrada não derruba as outras
  * ---------------------------------------------------------------------------
- * O `try` é por automação e por aviso. Erro ao avaliar a regra fecha aquela
- * rodada com `falhas` e `erro`, e a próxima automação começa normalmente — o
+ * O `try` é por automação e por aviso, com uma exceção deliberada: falha ao
+ * gravar a **trilha da abertura** sobe e aborta a rodada inteira. Rodada que
+ * não consegue se registrar não deve correr às escondidas, e o lugar de decidir
+ * isso não é dentro de um `catch` por automação (seção 8).
+ *
+ * Fora dela, erro ao avaliar a regra fecha aquela rodada com `falhas` e
+ * `erro`, e a próxima automação começa normalmente — o
  * oposto de uma exceção que sobe e deixa três automações sem rodar por causa de
  * uma linha estranha em uma delas. Erro no despacho não desfaz a notificação: o
  * aviso interno (o sino) é o canal que não depende de fornecedor nenhum, e
  * apagá-lo porque o e-mail falhou tiraria da pessoa a única cópia do recado.
+ *
+ * Aviso que volta como repetido não entra na lista de despacho: quem o criou é
+ * quem despacha. Se aquela rodada morreu entre o COMMIT e o despacho, o aviso
+ * interno está lá e o canal externo sai na rodada seguinte — é a lacuna
+ * conhecida, e a alternativa (despachar aviso de outro) duplicaria e-mail.
  */
 import { ATOR_SISTEMA, ORIGEM_SISTEMA, registrarEvento } from '../auditoria.ts';
 import type { Banco } from '../db/driver.ts';
@@ -43,7 +55,11 @@ import { dataDoDia } from '../dominio/formato.ts';
 import { novoId } from '../dominio/id.ts';
 import { log } from '../log.ts';
 import { despacharNotificacao } from '../notificacoes/envio.ts';
-import { notificar } from '../notificacoes/notificacoes.ts';
+import {
+  NotificacaoInvalidaError,
+  avisoExistente,
+  notificar,
+} from '../notificacoes/notificacoes.ts';
 import { AUTOMACOES, chaveDoAviso, descricaoDaAutomacao, type ChaveAutomacao } from './catalogo.ts';
 import { destinatariosComResponsavel } from './destinatarios.ts';
 import { REGRAS, type AvisoDevido } from './regras.ts';
@@ -85,6 +101,44 @@ export type OpcoesDaRodada = {
 
 function mensagemDoErro(erro: unknown): string {
   return erro instanceof Error ? erro.message : String(erro);
+}
+
+/**
+ * O aviso que não conseguimos gravar já está no banco, posto por outra rodada?
+ *
+ * `notificar` confere a chave antes de inserir, mas conferir e inserir são dois
+ * passos: duas rodadas na mesma janela passam as duas pela conferência e só a
+ * primeira grava. A segunda falha — e o erro que ela recebe depende de onde o
+ * SQLite a pegou: `UNIQUE constraint failed` quando a escrita chegou ao índice,
+ * e `database is locked` (`SQLITE_BUSY_SNAPSHOT`, imediato, que `busy_timeout`
+ * não espera) quando a transação já havia lido antes de escrever — que é o caso
+ * normal, porque `notificar` confere vínculo e chave antes do INSERT.
+ *
+ * Por isso a pergunta não é "qual foi a mensagem", e sim "o aviso existe
+ * agora": a transação que falhou rolou atrás, logo esta leitura abre snapshot
+ * novo e vê a linha que a outra rodada confirmou. Uma regra só cobre os dois
+ * erros, e o extrato deixa de depender de qual deles o banco escolheu. Contar
+ * isso como falha deixaria o extrato dizendo "a rodada falhou" justamente no
+ * caso em que o aviso saiu exatamente uma vez.
+ *
+ * Erro de validação do domínio nunca passa por aqui: ele acontece antes de
+ * qualquer escrita e é defeito de verdade, mesmo que exista aviso com a chave.
+ */
+function foiOutraRodadaQueGravou(
+  db: Banco,
+  erro: unknown,
+  chave: string,
+  destinatarioUserId: string,
+  organizationId: string | null,
+): boolean {
+  if (erro instanceof NotificacaoInvalidaError) return false;
+  return (
+    avisoExistente(db, {
+      chaveIdempotencia: chave,
+      destinatarioUserId,
+      organizationId,
+    }) !== null
+  );
 }
 
 /**
@@ -137,6 +191,19 @@ function criarAvisos(
       if (resultado.repetida) repetidos += 1;
       else criados.push({ id: resultado.id });
     } catch (erro) {
+      if (foiOutraRodadaQueGravou(db, erro, chave, destinatarioUserId, aviso.organizationId)) {
+        // O aviso existe, e existe uma vez só: é repetição, não falha. Fica no
+        // log porque dois agendadores disparando juntos é coisa que a operação
+        // precisa ver, e contador subindo não conta isso a quem observa ao vivo.
+        repetidos += 1;
+        log.info('automacao.aviso.corrida', {
+          automacao: aviso.automacao,
+          entidadeId: aviso.entidadeId,
+          janela: aviso.janela,
+          motivo: mensagemDoErro(erro),
+        });
+        continue;
+      }
       falhas.push(mensagemDoErro(erro));
       log.warn('automacao.aviso.falhou', {
         automacao: aviso.automacao,
@@ -154,7 +221,10 @@ function criarAvisos(
  *
  * A linha abre **antes** da avaliação, com `concluida_em` nulo: rodada que
  * morre no meio deixa rastro de que foi tentada, pela mesma razão que o
- * histórico de envio da 107 grava a tentativa antes de chamar o fornecedor.
+ * histórico de envio da 107 grava a tentativa antes de chamar o fornecedor. A
+ * abertura e o fechamento têm cada um o seu evento de trilha
+ * (`automacao.rodada.iniciada` e `automacao.rodada`), cada um na transação da
+ * escrita que ele descreve.
  */
 async function rodarUma(
   db: Banco,
@@ -164,11 +234,31 @@ async function rodarUma(
   despachar: boolean,
 ): Promise<ResumoAutomacao> {
   const rodadaId = novoId('aut');
-  db.run(
-    `INSERT INTO automacao_rodadas (id, automacao, dia, iniciada_em)
-     VALUES (?, ?, ?, ?)`,
-    [rodadaId, automacao, dia, agora.toISOString()],
-  );
+  db.transacao(() => {
+    db.run(
+      `INSERT INTO automacao_rodadas (id, automacao, dia, iniciada_em)
+       VALUES (?, ?, ?, ?)`,
+      [rodadaId, automacao, dia, agora.toISOString()],
+    );
+    // Na mesma transação do INSERT, e não só no fechamento: rodada que morre no
+    // meio (processo derrubado, erro fora do `try`) deixaria linha aberta sem
+    // nenhum evento a descrevê-la, e "esta rodada foi disparada, quando e de
+    // onde?" ficaria sem resposta na trilha. Quem executa é o agendador, logo
+    // ator e origem são de sistema — a rodada não tem sessão.
+    registrarEvento(
+      db,
+      {
+        ator: ATOR_SISTEMA,
+        origem: ORIGEM_SISTEMA,
+        organizationId: null,
+        acao: 'automacao.rodada.iniciada',
+        entidade: 'automacao_rodada',
+        entidadeId: rodadaId,
+        detalhe: { automacao, dia },
+      },
+      agora,
+    );
+  });
 
   const resumo: ResumoAutomacao = {
     automacao,
