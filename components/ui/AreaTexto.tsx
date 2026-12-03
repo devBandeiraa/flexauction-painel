@@ -43,12 +43,15 @@ export function AreaTexto({
 
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-[0.8125rem] font-medium text-ink-soft">
+      <label
+        htmlFor={id}
+        className="block text-[0.8125rem] font-medium text-ink-soft painel:text-[12px] painel:text-fx-text-2"
+      >
         {rotulo}
       </label>
 
       {ajuda ? (
-        <p id={idAjuda} className="text-xs text-muted">
+        <p id={idAjuda} className="text-xs text-muted painel:text-[11px] painel:text-fx-text-2">
           {ajuda}
         </p>
       ) : null}
@@ -68,9 +71,11 @@ export function AreaTexto({
           'w-full resize-y rounded-md border bg-surface px-3 py-2.5 text-[0.9375rem] leading-relaxed text-ink',
           'transition-[border-color,box-shadow] duration-150 ease-out',
           'placeholder:text-muted/90 hover:border-line-strong focus:outline-none focus:ring-4',
+          // Painel: borda, raio, fonte e foco do `Campo`; a altura é livre.
+          'painel:rounded-fx-md painel:bg-fx-surface painel:text-[13px] painel:text-fx-text-1 painel:placeholder:text-fx-text-2',
           erro
-            ? 'border-danger focus:border-danger focus:ring-danger/15'
-            : 'border-line-strong focus:border-coral focus:ring-coral/15',
+            ? 'border-danger focus:border-danger focus:ring-danger/15 painel:border-fx-danger painel:focus:border-fx-danger painel:focus:ring-fx-danger-soft'
+            : 'border-line-strong focus:border-coral focus:ring-coral/15 painel:border-fx-border-strong painel:focus:border-fx-brand-magenta painel:focus:ring-fx-brand-magenta-soft',
           className,
         )}
         {...resto}
@@ -78,7 +83,10 @@ export function AreaTexto({
 
       <div className="flex items-start justify-between gap-3">
         {erro ? (
-          <p id={idErro} className="flex items-start gap-1.5 text-xs font-medium text-danger">
+          <p
+            id={idErro}
+            className="flex items-start gap-1.5 text-xs font-medium text-danger painel:text-fx-danger-strong"
+          >
             <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>{erro}</span>
           </p>
@@ -91,7 +99,9 @@ export function AreaTexto({
             aria-live="polite"
             className={cn(
               'shrink-0 text-xs tabular-nums',
-              tamanho >= limite ? 'font-medium text-warning' : 'text-muted',
+              tamanho >= limite
+                ? 'font-medium text-warning painel:text-fx-warn-strong'
+                : 'text-muted painel:text-fx-text-2',
             )}
           >
             {tamanho}/{limite}

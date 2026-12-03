@@ -14,6 +14,11 @@ import { cn } from '@/lib/utils';
  * Carregando mantém a largura: o rótulo fica invisível no lugar e o indicador
  * entra sobreposto. Trocar o texto por "Entrando…" reflui o botão e a página
  * salta debaixo do cursor.
+ *
+ * As classes `painel:` só valem dentro do Painel Administrativo e dão ao botão
+ * os tokens de lá (raio 10, 13/600, sem sombra, 38 px). Fora dele — Central,
+ * cadastro público — o botão é o de sempre. O raio do Painel vale também no
+ * foco: a regra global de foco põe 6 px e perde para o seletor do Painel.
  */
 const variantes = cva(
   [
@@ -21,19 +26,31 @@ const variantes = cva(
     'font-medium leading-none transition-[background-color,border-color,color,box-shadow,transform]',
     'duration-150 ease-out active:translate-y-px',
     'disabled:pointer-events-none disabled:opacity-55',
+    'painel:rounded-fx-md painel:font-semibold painel:shadow-none',
   ].join(' '),
   {
     variants: {
       variante: {
+        // No Painel, magenta sólido e não o gradiente do canvas: o branco sobre
+        // a ponta laranja do gradiente fica em 2,35:1 (decisão 2c).
         primario:
-          'bg-coral-deep text-white shadow-[0_1px_2px_rgba(16,24,40,0.10)] hover:bg-[hsl(var(--coral-text))] active:bg-[hsl(var(--coral-text))]',
+          'bg-coral-deep text-white shadow-[0_1px_2px_rgba(16,24,40,0.10)] hover:bg-[hsl(var(--coral-text))] active:bg-[hsl(var(--coral-text))] painel:bg-fx-brand-magenta painel:hover:bg-fx-brand-magenta-strong painel:active:bg-fx-brand-magenta-strong',
         neutro:
-          'border border-line-strong bg-surface text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:border-ink/25 hover:bg-surface-sunken',
-        fantasma: 'text-ink-soft hover:bg-surface-sunken hover:text-ink',
+          'border border-line-strong bg-surface text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:border-ink/25 hover:bg-surface-sunken painel:border-fx-border-strong painel:bg-fx-surface painel:text-fx-text-1 painel:hover:border-fx-border-strong painel:hover:bg-fx-bg',
+        fantasma:
+          'text-ink-soft hover:bg-surface-sunken hover:text-ink painel:text-fx-text-2 painel:hover:bg-fx-bg painel:hover:text-fx-text-1',
+        /** Ação forte que não é a principal da tela (canvas: `btn-navy`). */
+        navy: 'bg-navy text-white hover:bg-navy-deep active:bg-navy-deep painel:bg-fx-brand-navy painel:hover:bg-fx-sidebar-active painel:active:bg-fx-sidebar-active',
       },
       tamanho: {
-        md: 'h-10 px-4 text-sm',
+        md: 'h-10 px-4 text-sm painel:h-[38px] painel:px-3.5 painel:text-[13px]',
         lg: 'h-11 px-5 text-[0.9375rem]',
+        /**
+         * 32 px de altura visível (canvas: `btn-sm`), com a área de clique
+         * estendida a 36 px por um pseudo-elemento: o alvo mínimo vale para o
+         * dedo, não para o desenho.
+         */
+        sm: 'h-8 px-2.5 text-xs after:absolute after:inset-x-0 after:-inset-y-0.5',
       },
       largura: {
         auto: '',

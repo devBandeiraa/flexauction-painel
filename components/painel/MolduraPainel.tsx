@@ -197,9 +197,11 @@ function Trilha({ navegacao, trilha }: { navegacao: readonly ItemNavegacao[]; tr
             ) : passo.href ? (
               <Link
                 href={passo.href}
-                className="truncate rounded-fx-sm transition-colors duration-150 hover:text-fx-text-1"
+                // 36 px de alvo sem mudar o desenho: a linha de texto é de 18 px
+                // e a altura vem do próprio link, centrado na barra de 64 px.
+                className="flex min-h-9 min-w-0 items-center rounded-fx-sm transition-colors duration-150 hover:text-fx-text-1"
               >
-                {passo.rotulo}
+                <span className="truncate">{passo.rotulo}</span>
               </Link>
             ) : (
               <span className="truncate">{passo.rotulo}</span>

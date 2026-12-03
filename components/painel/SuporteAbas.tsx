@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { ROTA_FILA } from '@/lib/suporte/fila';
 import { ROTA_COMUNICADOS, ROTA_CONHECIMENTO } from '@/lib/suporte/conteudo';
+import { ABA, ABA_ATIVA, ABAS as FAIXA_DE_ABAS } from './estilo';
 
 export type SuporteAbasProps = {
   /** Caminho da tela aberta, para marcar a aba atual. */
@@ -34,14 +35,14 @@ export function SuporteAbas({ atual }: SuporteAbasProps) {
     .sort((a, b) => b.length - a.length)[0];
 
   return (
-    <nav aria-label="Telas do suporte" className="-mx-1">
+    <nav aria-label="Telas do suporte">
       {/*
         Quebra de linha, e não faixa rolável: três abas caibam em duas linhas
         numa tela de 320 px sem esconder a terceira atrás de um gesto que
         ninguém descobre. A faixa rolável da barra do Painel existe porque lá
         são oito itens; aqui ela só criaria conteúdo mais largo que a janela.
       */}
-      <ul className="flex flex-wrap items-center gap-1 px-1">
+      <ul className={FAIXA_DE_ABAS}>
         {ABAS.map((aba) => {
           const ativa = aba.href === ativoHref;
           return (
@@ -49,12 +50,7 @@ export function SuporteAbas({ atual }: SuporteAbasProps) {
               <Link
                 href={aba.href}
                 aria-current={ativa ? 'page' : undefined}
-                className={cn(
-                  'inline-flex h-9 items-center rounded-md px-3 text-[0.8125rem] font-medium transition-colors duration-150',
-                  ativa
-                    ? 'bg-surface-sunken text-ink'
-                    : 'text-muted hover:bg-surface-sunken hover:text-ink',
-                )}
+                className={cn(ABA, ativa && ABA_ATIVA)}
               >
                 {aba.rotulo}
               </Link>

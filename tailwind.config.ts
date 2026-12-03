@@ -1,5 +1,17 @@
 import type { Config } from 'tailwindcss';
 import tailwindcssAnimate from 'tailwindcss-animate';
+import plugin from 'tailwindcss/plugin';
+
+/**
+ * Variante `painel:` — a classe só vale dentro de `[data-area="painel"]`
+ * (`app/admin/layout.tsx`). É como os componentes compartilhados com a Central
+ * (`components/ui`, o sino) ganham a aparência do Painel: as classes de hoje
+ * ficam como estão, e as do Painel vêm ao lado com um seletor a mais, que vence
+ * pela especificidade só onde o atributo existe. Fora do Painel nada muda.
+ */
+const variantePainel = plugin(({ addVariant }) => {
+  addVariant('painel', '[data-area="painel"] &');
+});
 
 /**
  * Tokens herdados da landing (`landing-page/tailwind.config.ts`) para manter a
@@ -139,7 +151,7 @@ const config: Config = {
       },
     },
   },
-  plugins: [tailwindcssAnimate],
+  plugins: [tailwindcssAnimate, variantePainel],
 };
 
 export default config;
