@@ -4,6 +4,7 @@ import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { DashboardCarteira } from '@/components/painel/DashboardCarteira';
 import { DashboardReceita } from '@/components/painel/DashboardReceita';
 import { DashboardOperacao } from '@/components/painel/DashboardOperacao';
+import { TIPO } from '@/components/painel/estilo';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { pode } from '@/lib/auth/rbac';
 import { Aviso } from '@/components/ui/Aviso';
@@ -71,24 +72,20 @@ export default function DashboardExecutivoPage() {
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="mx-auto w-full max-w-6xl space-y-5">
-        <div className="space-y-1">
-          <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-            Visão executiva
-          </h1>
-          <p className="max-w-[70ch] text-sm text-muted">
-            A carteira de clientes e a receita como estão hoje e como andaram nos últimos doze
-            meses, e a operação como está agora. Todo número vem de registro do sistema, não de
-            estimativa.
-          </p>
-        </div>
-
-        <DashboardCarteira visao={visao} />
-
-        <DashboardReceita receita={receita} />
-
-        <DashboardOperacao operacao={operacao} />
+      <div className="space-y-1">
+        <h1 className={TIPO.h1}>Visão executiva</h1>
+        <p className={`max-w-[70ch] ${TIPO.corpo}`}>
+          A carteira de clientes e a receita como estão hoje e como andaram nos últimos doze
+          meses, e a operação como está agora. Todo número vem de registro do sistema, não de
+          estimativa.
+        </p>
       </div>
+
+      <DashboardCarteira visao={visao} />
+
+      <DashboardReceita receita={receita} />
+
+      <DashboardOperacao operacao={operacao} />
     </MolduraPainel>
   );
 }

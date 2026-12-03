@@ -1129,13 +1129,26 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
   // master, comercial e financeiro (seed de `001`, tarefa 7.1). Técnico e
   // suporte não a veem — a rota existe e os recusa com uma frase, e um item de
   // menu que leva a "sem permissão" ensina errado o que o sistema faz.
+  //
+  // A ordem é a dos grupos do menu lateral (VISÃO, COMERCIAL, CLIENTES,
+  // FINANCEIRO, OPERAÇÃO, GESTÃO). As notificações entram para todo papel do
+  // Painel porque a página não pede permissão além da sessão — é a mesma rota
+  // do sino. As três telas do financeiro além de contas a receber entram pela
+  // mesma conferência que cada página faz: `financeiro.ler` para conciliação e
+  // política, e `financeiro.ler` com `relatorio.ler` para os relatórios
+  // financeiros.
   const esperado: Record<Papel, string[]> = {
     ADMIN_MASTER: [
       '/admin/dashboard',
+      '/admin/notificacoes',
       '/admin/interessados',
       '/admin/funil',
       '/admin/clientes',
+      '/admin/configuracoes/documentos',
       '/admin/financeiro',
+      '/admin/financeiro/conciliacao',
+      '/admin/financeiro/relatorios',
+      '/admin/financeiro/politica',
       '/admin/infraestrutura',
       '/admin/implantacao',
       '/admin/releases',
@@ -1149,10 +1162,10 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
       // é de área `PAINEL`, e ele é o único papel que recebe todas elas na
       // migração `001` (tarefa 7.5).
       '/admin/auditoria',
-      '/admin/configuracoes/documentos',
     ],
     COMERCIAL: [
       '/admin/dashboard',
+      '/admin/notificacoes',
       '/admin/interessados',
       '/admin/funil',
       '/admin/clientes',
@@ -1160,7 +1173,16 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
     ],
     // O financeiro entra para quem tem `financeiro.ler`: o papel financeiro e
     // o administrador master (tarefa 5.10).
-    FINANCEIRO: ['/admin/dashboard', '/admin/clientes', '/admin/financeiro', '/admin/relatorios'],
+    FINANCEIRO: [
+      '/admin/dashboard',
+      '/admin/notificacoes',
+      '/admin/clientes',
+      '/admin/financeiro',
+      '/admin/financeiro/conciliacao',
+      '/admin/financeiro/relatorios',
+      '/admin/financeiro/politica',
+      '/admin/relatorios',
+    ],
     // A infraestrutura entra para quem tem `infra.ler`: técnico, suporte e
     // administrador master (migração `001`, tarefa 6.1). O suporte a vê porque
     // atender chamado sem saber se o ambiente está no ar é atender às cegas.
@@ -1179,6 +1201,7 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
     // Cadastrar versão e agendar atualização exige `release.gerenciar`, que só
     // o técnico e o administrador master têm.
     SUPORTE: [
+      '/admin/notificacoes',
       '/admin/clientes',
       '/admin/infraestrutura',
       '/admin/implantacao',
@@ -1186,6 +1209,7 @@ describe('a navegação do Painel não oferece o que o papel não abre', () => {
       '/admin/suporte',
     ],
     TECNICO: [
+      '/admin/notificacoes',
       '/admin/clientes',
       '/admin/infraestrutura',
       '/admin/implantacao',

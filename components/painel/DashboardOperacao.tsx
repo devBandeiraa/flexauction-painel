@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { TriangleAlert } from 'lucide-react';
+import { ArrowRight, TriangleAlert } from 'lucide-react';
 import { Aviso } from '@/components/ui/Aviso';
 import { dataBR } from '@/lib/dominio/formato';
 import type { BlocoExecutivo } from '@/lib/metricas/carteira';
@@ -10,6 +10,28 @@ import type {
   VisaoOperacional,
 } from '@/lib/metricas/operacional';
 import { JANELA_VENCIMENTO_DIAS } from '@/lib/metricas/operacional';
+import {
+  CARTAO,
+  CARTAO_CABECALHO,
+  CARTAO_RODAPE,
+  CARTAO_SUBTITULO,
+  CARTAO_TABELA,
+  CARTAO_TITULO,
+  CARTAO_VAZIO,
+  LINK,
+  LINK_BOTAO_SM,
+  TABELA,
+  TD,
+  TD_NUM,
+  TD_NUM_FORTE,
+  TD_SECUNDARIO,
+  TH,
+  TH_NUM,
+  THEAD,
+  TIPO,
+  TR,
+} from './estilo';
+import { GradeDeIndicadores, Indicador } from './Indicador';
 
 /**
  * Visão executiva — operação (seção 6.1; tarefa 7.3).
@@ -33,25 +55,10 @@ import { JANELA_VENCIMENTO_DIAS } from '@/lib/metricas/operacional';
  * 4. **Não desenha zero onde falta permissão.** Cada bloco diz o motivo de não
  *    ter conteúdo, com a palavra da permissão que falta.
  *
- * O desenho segue as seções de carteira e receita: faixa de números para o
+ * O desenho segue as seções de carteira e receita: cartões de KPI para o
  * relance e tabelas em cartão para a composição, no mesmo vocabulário das telas
  * de Contratos, Suporte e Infraestrutura — para onde cada bloco aponta.
  */
-
-const CARTAO = 'rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]';
-const CARTAO_TABELA = `min-w-0 overflow-hidden ${CARTAO}`;
-const CABECALHO_CARTAO =
-  'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-3';
-const TITULO_SECAO = 'text-sm font-medium text-navy';
-const NOTA = 'mt-0.5 text-xs text-muted';
-const TH = 'px-3 py-2 text-left font-medium text-muted';
-const TH_NUM = 'px-3 py-2 text-right font-medium text-muted';
-const TD = 'px-3 py-2.5 text-ink-soft';
-const TD_NUM = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-ink-soft';
-const TD_NUM_FORTE = 'whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-navy';
-const LINK =
-  'font-medium text-ink-soft underline decoration-line-strong decoration-1 underline-offset-2 transition-colors duration-150 hover:text-navy hover:decoration-coral';
-const RODAPE = 'border-t border-line px-4 py-2.5 text-xs text-muted';
 
 function plural(n: number, um: string, muitos: string): string {
   return n === 1 ? um : muitos;
@@ -61,7 +68,7 @@ function numero(n: number): string {
   return n.toLocaleString('pt-BR');
 }
 
-/** Número do relance. Zero fica cinza; o que pede ação hoje fica em coral. */
+/** Número do relance. O que pede ação hoje, quando não é zero, vai para o tom de perigo. */
 function Numero({
   rotulo,
   valor,
@@ -73,29 +80,16 @@ function Numero({
   nota?: string;
   atencao?: boolean;
 }) {
-  const alerta = atencao && valor !== '0';
-  return (
-    <div className="min-w-0 px-4 py-3">
-      <dt className="text-xs font-medium uppercase tracking-[0.06em] text-muted">{rotulo}</dt>
-      <dd
-        className={`mt-1 font-display text-[1.375rem] font-semibold tabular-nums tracking-[-0.02em] ${
-          alerta ? 'text-coral' : 'text-navy'
-        }`}
-      >
-        {valor}
-      </dd>
-      {nota ? <p className="mt-0.5 text-xs text-muted">{nota}</p> : null}
-    </div>
-  );
+  return <Indicador rotulo={rotulo} valor={valor} detalhe={nota} alerta={atencao && valor !== '0'} />;
 }
 
-function FaixaDeNumeros({ children }: { children: React.ReactNode }) {
+/** "Ver …" no cabeçalho do cartão, com cara de botão secundário pequeno. */
+function LinkDoCartao({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <dl
-      className={`grid grid-cols-1 divide-y divide-line sm:grid-cols-2 sm:divide-x lg:grid-cols-4 ${CARTAO}`}
-    >
+    <Link href={href} className={LINK_BOTAO_SM}>
       {children}
-    </dl>
+      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+    </Link>
   );
 }
 
@@ -107,13 +101,10 @@ export function DashboardOperacao({ operacao }: DashboardOperacaoProps) {
   return (
     <section aria-labelledby="exec-operacao" className="space-y-5">
       <div className="space-y-1">
-        <h2
-          id="exec-operacao"
-          className="font-display text-lg font-semibold tracking-[-0.02em] text-navy"
-        >
+        <h2 id="exec-operacao" className={TIPO.h2}>
           Operação
         </h2>
-        <p className="max-w-[70ch] text-sm text-muted">
+        <p className={`max-w-[70ch] ${TIPO.corpo}`}>
           O que vence, o que está em aberto e o que está fora do ar agora. Cada número é contagem de
           contrato, chamado, incidente, ambiente ou atualização registrado — e cada bloco pede a
           mesma permissão da área de onde o dado vem.
@@ -150,8 +141,8 @@ function Contratos({ bloco }: { bloco: BlocoExecutivo<ContratosDaOperacao> }) {
   const c = bloco.valor;
 
   return (
-    <div className="space-y-3">
-      <FaixaDeNumeros>
+    <div className="space-y-5">
+      <GradeDeIndicadores>
         <Numero
           rotulo="Contratos ativos"
           valor={numero(c.ativos)}
@@ -182,20 +173,20 @@ function Contratos({ bloco }: { bloco: BlocoExecutivo<ContratosDaOperacao> }) {
             'contratos',
           )}`}
         />
-      </FaixaDeNumeros>
+      </GradeDeIndicadores>
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
         <section className={CARTAO_TABELA} aria-labelledby="exec-op-faixas">
-          <div className={CABECALHO_CARTAO}>
-            <h3 id="exec-op-faixas" className={TITULO_SECAO}>
+          <div className={CARTAO_CABECALHO}>
+            <h3 id="exec-op-faixas" className={CARTAO_TITULO}>
               Quando vence
             </h3>
           </div>
-          <table className="w-full text-sm">
+          <table className={TABELA}>
             <caption className="sr-only">
               Contratos ativos por faixa de dias até o fim da vigência
             </caption>
-            <thead className="border-b border-line bg-cloud/60 text-xs">
+            <thead className={THEAD}>
               <tr>
                 <th scope="col" className={TH}>
                   Faixa
@@ -205,9 +196,9 @@ function Contratos({ bloco }: { bloco: BlocoExecutivo<ContratosDaOperacao> }) {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody>
               {c.faixas.map((faixa) => (
-                <tr key={faixa.chave}>
+                <tr key={faixa.chave} className={TR}>
                   <th scope="row" className={`${TD} text-left font-normal`}>
                     {faixa.rotulo}
                   </th>
@@ -218,33 +209,31 @@ function Contratos({ bloco }: { bloco: BlocoExecutivo<ContratosDaOperacao> }) {
               ))}
             </tbody>
           </table>
-          <p className={RODAPE}>
+          <p className={CARTAO_RODAPE}>
             Fim de vigência contado a partir de hoje. Contrato sem data de fim não entra em faixa
             nenhuma.
           </p>
         </section>
 
         <section className={CARTAO_TABELA} aria-labelledby="exec-op-proximos">
-          <div className={CABECALHO_CARTAO}>
-            <h3 id="exec-op-proximos" className={TITULO_SECAO}>
+          <div className={CARTAO_CABECALHO}>
+            <h3 id="exec-op-proximos" className={CARTAO_TITULO}>
               Os primeiros a vencer
             </h3>
-            <Link href="/admin/contratos" className={LINK}>
-              Ver contratos
-            </Link>
+            <LinkDoCartao href="/admin/contratos">Ver contratos</LinkDoCartao>
           </div>
           {c.proximos.length === 0 ? (
-            <p className="px-4 py-6 text-sm text-muted">
+            <p className={CARTAO_VAZIO}>
               Nenhum contrato ativo vence nos próximos {JANELA_VENCIMENTO_DIAS} dias.
             </p>
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[34rem] text-sm">
+                <table className={`${TABELA} min-w-[34rem]`}>
                   <caption className="sr-only">
                     Contratos ativos ordenados pelo fim da vigência
                   </caption>
-                  <thead className="border-b border-line bg-cloud/60 text-xs">
+                  <thead className={THEAD}>
                     <tr>
                       <th scope="col" className={TH}>
                         Contrato
@@ -260,14 +249,14 @@ function Contratos({ bloco }: { bloco: BlocoExecutivo<ContratosDaOperacao> }) {
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-line">
+                  <tbody>
                     {c.proximos.map((contrato) => (
-                      <tr key={contrato.contratoId}>
-                        <th scope="row" className={`${TD} text-left font-normal`}>
+                      <tr key={contrato.contratoId} className={TR}>
+                        <th scope="row" className={`${TD} py-2.5 text-left font-normal`}>
                           <Link href={`/admin/contratos/${contrato.contratoId}`} className={LINK}>
                             {contrato.codigo}
                           </Link>
-                          <span className="block max-w-[22ch] truncate text-xs text-muted">
+                          <span className={`${TD_SECUNDARIO} max-w-[22ch] truncate`}>
                             {contrato.titulo}
                           </span>
                         </th>
@@ -294,7 +283,7 @@ function Contratos({ bloco }: { bloco: BlocoExecutivo<ContratosDaOperacao> }) {
                 </table>
               </div>
               {c.proximosOcultos > 0 ? (
-                <p className={RODAPE}>
+                <p className={CARTAO_RODAPE}>
                   Mais {numero(c.proximosOcultos)} {plural(c.proximosOcultos, 'contrato', 'contratos')}{' '}
                   {plural(c.proximosOcultos, 'vence', 'vencem')} na janela, além dos listados.
                 </p>
@@ -319,8 +308,8 @@ function Chamados({ bloco }: { bloco: BlocoExecutivo<ChamadosDaOperacao> }) {
   const t = bloco.valor;
 
   return (
-    <div className="space-y-3">
-      <FaixaDeNumeros>
+    <div className="space-y-5">
+      <GradeDeIndicadores>
         <Numero
           rotulo="Chamados abertos"
           valor={numero(t.abertos)}
@@ -355,11 +344,11 @@ function Chamados({ bloco }: { bloco: BlocoExecutivo<ChamadosDaOperacao> }) {
               : 'todos os abertos têm SLA definido'
           }
         />
-      </FaixaDeNumeros>
+      </GradeDeIndicadores>
 
       {t.abertos === 0 ? (
         <div className={CARTAO}>
-          <p className="px-4 py-6 text-sm text-muted">
+          <p className={CARTAO_VAZIO}>
             Nenhum chamado em aberto. Os números voltam a existir quando um cliente abre o próximo —
             a fila fica em{' '}
             <Link href="/admin/suporte" className={LINK}>
@@ -439,8 +428,8 @@ function Infra({ bloco }: { bloco: BlocoExecutivo<InfraDaOperacao> }) {
     .reduce((soma, l) => soma + l.incidentes, 0);
 
   return (
-    <div className="space-y-3">
-      <FaixaDeNumeros>
+    <div className="space-y-5">
+      <GradeDeIndicadores>
         <Numero
           rotulo="Ambientes indisponíveis"
           valor={numero(i.ambientesIndisponiveis)}
@@ -472,7 +461,7 @@ function Infra({ bloco }: { bloco: BlocoExecutivo<InfraDaOperacao> }) {
               : 'nenhuma falha nos últimos 30 dias'
           }
         />
-      </FaixaDeNumeros>
+      </GradeDeIndicadores>
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <TabelaContagem
@@ -519,28 +508,26 @@ function Infra({ bloco }: { bloco: BlocoExecutivo<InfraDaOperacao> }) {
       </div>
 
       <section className={CARTAO_TABELA} aria-labelledby="exec-op-versoes">
-        <div className={CABECALHO_CARTAO}>
-          <div>
-            <h3 id="exec-op-versoes" className={TITULO_SECAO}>
+        <div className={CARTAO_CABECALHO}>
+          <div className="min-w-0">
+            <h3 id="exec-op-versoes" className={CARTAO_TITULO}>
               Atualizações pendentes
             </h3>
-            <p className={NOTA}>
+            <p className={CARTAO_SUBTITULO}>
               {i.ultimaVersaoPublicada === null
                 ? 'Nenhuma versão publicada ainda: não há com o que comparar o parque.'
                 : `Comparado com a última versão publicada, ${i.ultimaVersaoPublicada}.`}
             </p>
           </div>
-          <Link href="/admin/releases" className={LINK}>
-            Ver versões
-          </Link>
+          <LinkDoCartao href="/admin/releases">Ver versões</LinkDoCartao>
         </div>
 
         {i.ultimaVersaoPublicada === null ? (
-          <p className="px-4 py-6 text-sm text-muted">
+          <p className={CARTAO_VAZIO}>
             O número de ambientes atrasados nasce quando a primeira versão é publicada em Versões.
           </p>
         ) : i.ambientesDesatualizados === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted">
+          <p className={CARTAO_VAZIO}>
             Todo ambiente que reportou versão está em {i.ultimaVersaoPublicada}.
             {i.ambientesSemVersao > 0
               ? ` ${numero(i.ambientesSemVersao)} ${plural(
@@ -553,11 +540,11 @@ function Infra({ bloco }: { bloco: BlocoExecutivo<InfraDaOperacao> }) {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[30rem] text-sm">
+              <table className={`${TABELA} min-w-[30rem]`}>
                 <caption className="sr-only">
                   Ambientes cuja versão instalada não é a última publicada
                 </caption>
-                <thead className="border-b border-line bg-cloud/60 text-xs">
+                <thead className={THEAD}>
                   <tr>
                     <th scope="col" className={TH}>
                       Ambiente
@@ -570,9 +557,9 @@ function Infra({ bloco }: { bloco: BlocoExecutivo<InfraDaOperacao> }) {
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-line">
+                <tbody>
                   {i.desatualizados.map((ambiente) => (
-                    <tr key={ambiente.environmentId}>
+                    <tr key={ambiente.environmentId} className={TR}>
                       <th scope="row" className={`${TD} text-left font-normal`}>
                         <span className="block max-w-[24ch] truncate">{ambiente.nome}</span>
                       </th>
@@ -590,7 +577,7 @@ function Infra({ bloco }: { bloco: BlocoExecutivo<InfraDaOperacao> }) {
                 </tbody>
               </table>
             </div>
-            <p className={RODAPE}>
+            <p className={CARTAO_RODAPE}>
               {numero(i.ambientesDesatualizados)}{' '}
               {plural(i.ambientesDesatualizados, 'ambiente atrasado', 'ambientes atrasados')}
               {i.desatualizadosOcultos > 0
@@ -655,19 +642,15 @@ function TabelaContagem({
 }) {
   return (
     <section className={CARTAO_TABELA} aria-labelledby={id}>
-      <div className={CABECALHO_CARTAO}>
-        <h3 id={id} className={TITULO_SECAO}>
+      <div className={CARTAO_CABECALHO}>
+        <h3 id={id} className={CARTAO_TITULO}>
           {titulo}
         </h3>
-        {link ? (
-          <Link href={link.href} className={LINK}>
-            {link.texto}
-          </Link>
-        ) : null}
+        {link ? <LinkDoCartao href={link.href}>{link.texto}</LinkDoCartao> : null}
       </div>
-      <table className="w-full text-sm">
+      <table className={TABELA}>
         <caption className="sr-only">{titulo}</caption>
-        <thead className="border-b border-line bg-cloud/60 text-xs">
+        <thead className={THEAD}>
           <tr>
             <th scope="col" className={TH}>
               {colunaRotulo}
@@ -677,13 +660,13 @@ function TabelaContagem({
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-line">
+        <tbody>
           {linhas.map((linha) => (
-            <tr key={linha.chave}>
+            <tr key={linha.chave} className={TR}>
               <th scope="row" className={`${TD} text-left font-normal`}>
                 <span className="flex items-center gap-1.5">
                   {linha.destaque ? (
-                    <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-coral" />
+                    <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-fx-danger" />
                   ) : null}
                   <span className="min-w-0 break-words">{linha.rotulo}</span>
                 </span>
@@ -693,7 +676,7 @@ function TabelaContagem({
           ))}
         </tbody>
       </table>
-      {rodape ? <p className={RODAPE}>{rodape}</p> : null}
+      {rodape ? <p className={CARTAO_RODAPE}>{rodape}</p> : null}
     </section>
   );
 }

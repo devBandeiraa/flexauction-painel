@@ -5,6 +5,30 @@ import { formatarReais } from '@/lib/dominio/dinheiro';
 import type { BlocoExecutivo } from '@/lib/metricas/carteira';
 import type { ContasEmAberto, ReceitaExecutiva } from '@/lib/metricas/receita';
 import { mesBR, porcentagem } from './formato-executivo';
+import {
+  CARTAO_CABECALHO,
+  CARTAO_META,
+  CARTAO_SUBTITULO,
+  CARTAO_TABELA,
+  CARTAO_TITULO,
+  CARTAO_VAZIO,
+  CARTAO_RODAPE,
+  LINK,
+  TABELA,
+  TD,
+  TD_NUM,
+  TD_NUM_FORTE,
+  TD_NUM_PERIGO,
+  TD_SECUNDARIO,
+  TFOOT,
+  TH,
+  TH_NUM,
+  THEAD,
+  TIPO,
+  TR,
+  TR_PE,
+} from './estilo';
+import { GradeDeIndicadores, Indicador } from './Indicador';
 
 /**
  * Visão executiva — receita (seção 6.1; tarefa 7.2).
@@ -26,28 +50,17 @@ import { mesBR, porcentagem } from './formato-executivo';
  *    motivo. Nenhum valor desta tela é de exemplo.
  *
  * ---------------------------------------------------------------------------
- * Por que a faixa e as tabelas, e não cartões
+ * Números de relance e tabelas
  * ---------------------------------------------------------------------------
  * A pergunta da reunião não é "quanto é o MRR" isolado, é "quanto entra por
- * mês, quanto falta entrar e quanto está preso". Faixa única para os números de
- * relance e tabelas para a composição, no mesmo vocabulário que a equipe já lê
- * em Financeiro — grade de cartões separaria em caixas números que são leituras
- * do mesmo dinheiro.
+ * mês, quanto falta entrar e quanto está preso". Os quatro números de relance
+ * ficam em cartões de KPI, e a composição em tabelas, no mesmo vocabulário que
+ * a equipe já lê em Financeiro.
  */
 
-const CARTAO = 'rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]';
-const CARTAO_TABELA = `min-w-0 overflow-hidden ${CARTAO}`;
-const CABECALHO_CARTAO =
-  'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-3';
-const TITULO_SECAO = 'text-sm font-medium text-navy';
-const NOTA = 'mt-0.5 text-xs text-muted';
-const TH = 'px-3 py-2 text-left font-medium text-muted';
-const TH_NUM = 'px-3 py-2 text-right font-medium text-muted';
-const TD = 'px-3 py-2.5 text-ink-soft';
-const TD_NUM = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-ink-soft';
-const TD_NUM_FORTE = 'whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-navy';
-const LINK =
-  'font-medium text-ink-soft underline decoration-line-strong decoration-1 underline-offset-2 transition-colors duration-150 hover:text-navy hover:decoration-coral';
+/** Rótulo, valor e nota de um número dentro de um cartão (não é KPI solto). */
+const NUMERO_INTERNO = 'min-w-0 px-5 py-4';
+const NUMERO_INTERNO_VALOR = 'mt-1 break-words text-[20px] font-semibold leading-7 tabular-nums';
 
 /** Valor em centavos; zero vira travessão quando zero significa "não houve". */
 function reais(centavos: number, zeroComoTraco = false): string {
@@ -113,13 +126,10 @@ export function DashboardReceita({ receita }: DashboardReceitaProps) {
 function TituloDaSecao() {
   return (
     <div className="space-y-1">
-      <h2
-        id="exec-receita"
-        className="font-display text-lg font-semibold tracking-[-0.02em] text-navy"
-      >
+      <h2 id="exec-receita" className={TIPO.h2}>
         Receita
       </h2>
-      <p className="max-w-[70ch] text-sm text-muted">
+      <p className={`max-w-[70ch] ${TIPO.corpo}`}>
         O que a carteira cobra por mês, o que foi faturado no último ano, o que está em aberto e o
         que deve entrar. Cada número é soma de fatura, pagamento ou contrato registrado.
       </p>
@@ -179,37 +189,19 @@ function Recorrente({ valor }: { valor: ReceitaExecutiva }) {
   ];
 
   return (
-    <div className={CARTAO}>
-      <dl className="grid grid-cols-1 divide-y divide-line sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4">
-        {itens.map((item, indice) => (
-          <div
+    <div className="space-y-3">
+      <GradeDeIndicadores>
+        {itens.map((item) => (
+          <Indicador
             key={item.rotulo}
-            className={[
-              'min-w-0 px-4 py-3.5',
-              indice % 2 === 1 ? 'sm:border-l sm:border-line' : '',
-              indice >= 2 ? 'sm:border-t sm:border-line lg:border-t-0' : '',
-              indice > 0 ? 'lg:border-l lg:border-line' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-          >
-            <dt className="text-xs font-medium uppercase tracking-wide text-muted">
-              {item.rotulo}
-            </dt>
-            <dd
-              className={[
-                'mt-1 break-words font-display tabular-nums tracking-[-0.02em]',
-                item.destaque ? 'text-2xl font-semibold' : 'text-xl font-medium',
-                item.alarme ? 'text-danger' : 'text-navy',
-              ].join(' ')}
-            >
-              {item.valor}
-            </dd>
-            <p className={NOTA}>{item.detalhe}</p>
-          </div>
+            rotulo={item.rotulo}
+            valor={item.valor}
+            detalhe={item.detalhe}
+            alerta={item.alarme}
+          />
         ))}
-      </dl>
-      <p className="border-t border-line px-4 py-2 text-xs text-muted">
+      </GradeDeIndicadores>
+      <p className={TIPO.legenda}>
         O MRR é a soma das mensalidades contratadas em toda assinatura ativa ou em atraso,
         promovida a cliente ou não — a mensalidade que o contrato diz, não o que entrou no caixa.
         Por isso ele não acompanha o ticket médio da carteira, que conta só cliente promovido. O
@@ -234,23 +226,23 @@ function Composicao({ valor }: { valor: ReceitaExecutiva }) {
 
   return (
     <section className={CARTAO_TABELA} aria-labelledby="exec-receita-composicao">
-      <div className={CABECALHO_CARTAO}>
+      <div className={CARTAO_CABECALHO}>
         <div className="min-w-0">
-          <h3 id="exec-receita-composicao" className={TITULO_SECAO}>
+          <h3 id="exec-receita-composicao" className={CARTAO_TITULO}>
             Faturado por tipo de receita
           </h3>
-          <p className={NOTA}>
+          <p className={CARTAO_SUBTITULO}>
             Doze meses de competência, de {mesBR(faturada.de)} a {mesBR(faturada.ate)}. É o que foi
             cobrado; o recebido está no pé da tabela.
           </p>
         </div>
-        <p className="shrink-0 text-xs tabular-nums text-muted">
+        <p className={CARTAO_META}>
           {faturada.faturas} {plural(faturada.faturas, 'fatura', 'faturas')}
         </p>
       </div>
 
       {faturada.faturas === 0 ? (
-        <p className="px-4 py-4 text-sm text-muted">
+        <p className={CARTAO_VAZIO}>
           Nenhuma fatura com competência entre {mesBR(faturada.de)} e {mesBR(faturada.ate)}. Há
           faturas na carteira fora dessa faixa — os{' '}
           <Link href="/admin/financeiro/relatorios" className={LINK}>
@@ -260,12 +252,12 @@ function Composicao({ valor }: { valor: ReceitaExecutiva }) {
         </p>
       ) : (
         <div className="min-w-0 overflow-x-auto">
-          <table className="w-full min-w-[24rem] border-collapse text-sm">
+          <table className={`${TABELA} min-w-[24rem]`}>
             <caption className="sr-only">
               Valor faturado em cada tipo de receita nos últimos doze meses, com a participação de
               cada tipo no total.
             </caption>
-            <thead className="border-b border-line bg-surface-sunken text-xs">
+            <thead className={THEAD}>
               <tr>
                 <th scope="col" className={TH}>
                   Tipo
@@ -278,10 +270,10 @@ function Composicao({ valor }: { valor: ReceitaExecutiva }) {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody>
               {linhas.map((linha) => (
-                <tr key={linha.tipo}>
-                  <th scope="row" className={`${TD} text-left font-medium text-ink`}>
+                <tr key={linha.tipo} className={TR}>
+                  <th scope="row" className={`${TD} text-left font-medium`}>
                     {linha.rotulo}
                   </th>
                   <td className={TD_NUM_FORTE}>{reais(linha.faturadoCentavos)}</td>
@@ -291,16 +283,16 @@ function Composicao({ valor }: { valor: ReceitaExecutiva }) {
                 </tr>
               ))}
             </tbody>
-            <tfoot className="border-t border-line bg-surface-sunken">
-              <tr>
-                <th scope="row" className={`${TH} text-ink`}>
+            <tfoot className={TFOOT}>
+              <tr className={TR_PE}>
+                <th scope="row" className={`${TH} text-fx-text-1`}>
                   Total faturado
                 </th>
                 <td className={TD_NUM_FORTE}>{reais(total)}</td>
                 <td className={TD_NUM}>{total === 0 ? '—' : '100,0%'}</td>
               </tr>
-              <tr>
-                <th scope="row" className={`${TH} text-ink`}>
+              <tr className={`${TR_PE} border-t border-fx-border`}>
+                <th scope="row" className={`${TH} text-fx-text-1`}>
                   Recebido desse total
                 </th>
                 <td className={TD_NUM}>{reais(faturada.recebidoCentavos, true)}</td>
@@ -323,46 +315,44 @@ function Composicao({ valor }: { valor: ReceitaExecutiva }) {
 function Contas({ contas }: { contas: ContasEmAberto }) {
   return (
     <section className={CARTAO_TABELA} aria-labelledby="exec-receita-contas">
-      <div className={CABECALHO_CARTAO}>
+      <div className={CARTAO_CABECALHO}>
         <div className="min-w-0">
-          <h3 id="exec-receita-contas" className={TITULO_SECAO}>
+          <h3 id="exec-receita-contas" className={CARTAO_TITULO}>
             Contas a receber e inadimplência
           </h3>
-          <p className={NOTA}>
+          <p className={CARTAO_SUBTITULO}>
             Saldo de toda a carteira, sem recorte de mês: fatura antiga não paga continua sendo
             dinheiro a entrar hoje.
           </p>
         </div>
       </div>
 
-      <dl className="grid grid-cols-1 divide-y divide-line border-b border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-        <div className="min-w-0 px-4 py-3">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted">Em aberto</dt>
-          <dd className="mt-1 break-words font-display text-xl font-medium tabular-nums tracking-[-0.02em] text-navy">
+      <dl className="grid grid-cols-1 divide-y divide-fx-border border-b border-fx-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div className={NUMERO_INTERNO}>
+          <dt className={TIPO.overline}>Em aberto</dt>
+          <dd className={`${NUMERO_INTERNO_VALOR} text-fx-text-1`}>
             {reais(contas.emAbertoCentavos, true)}
           </dd>
         </div>
-        <div className="min-w-0 px-4 py-3">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted">Vencido</dt>
+        <div className={NUMERO_INTERNO}>
+          <dt className={TIPO.overline}>Vencido</dt>
           <dd
-            className={`mt-1 break-words font-display text-xl font-medium tabular-nums tracking-[-0.02em] ${
-              contas.vencidoCentavos > 0 ? 'text-danger' : 'text-navy'
+            className={`${NUMERO_INTERNO_VALOR} ${
+              contas.vencidoCentavos > 0 ? 'text-fx-danger-strong' : 'text-fx-text-1'
             }`}
           >
             {reais(contas.vencidoCentavos, true)}
           </dd>
-          <p className={NOTA}>
+          <p className={`mt-0.5 ${TIPO.legenda}`}>
             {contas.faturasVencidas} {plural(contas.faturasVencidas, 'fatura', 'faturas')}
           </p>
         </div>
-        <div className="min-w-0 px-4 py-3">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted">
-            Taxa de inadimplência
-          </dt>
-          <dd className="mt-1 break-words font-display text-xl font-medium tabular-nums tracking-[-0.02em] text-navy">
+        <div className={NUMERO_INTERNO}>
+          <dt className={TIPO.overline}>Taxa de inadimplência</dt>
+          <dd className={`${NUMERO_INTERNO_VALOR} text-fx-text-1`}>
             {porcentagem(contas.taxaInadimplencia)}
           </dd>
-          <p className={NOTA}>
+          <p className={`mt-0.5 ${TIPO.legenda}`}>
             {contas.taxaInadimplencia === null
               ? 'Nada em aberto para comparar'
               : 'Vencido sobre o que está em aberto'}
@@ -371,18 +361,18 @@ function Contas({ contas }: { contas: ContasEmAberto }) {
       </dl>
 
       {contas.semInadimplencia ? (
-        <p className="px-4 py-4 text-sm text-muted">
+        <p className={CARTAO_VAZIO}>
           Nenhuma fatura atrasada hoje. Esta linha conta o que a plataforma registrou: pagamento
           que entrou fora dela aparece aqui quando alguém o lançar.
         </p>
       ) : (
         <div className="min-w-0 overflow-x-auto">
-          <table className="w-full min-w-[26rem] border-collapse text-sm">
+          <table className={`${TABELA} min-w-[26rem]`}>
             <caption className="sr-only">
               Clientes com fatura vencida, do maior saldo para o menor, com o maior atraso de cada
               um.
             </caption>
-            <thead className="border-b border-line bg-surface-sunken text-xs">
+            <thead className={THEAD}>
               <tr>
                 <th scope="col" className={TH}>
                   Cliente
@@ -395,20 +385,18 @@ function Contas({ contas }: { contas: ContasEmAberto }) {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody>
               {contas.maioresDevedores.map((d) => (
-                <tr key={d.organizationId}>
-                  <th scope="row" className={`${TD} max-w-[18rem] text-left font-normal`}>
+                <tr key={d.organizationId} className={TR}>
+                  <th scope="row" className={`${TD} max-w-[18rem] py-2.5 text-left font-normal`}>
                     <Link href={`/admin/clientes/${d.organizationId}`} className={LINK}>
                       {d.cliente}
                     </Link>
-                    <span className="mt-0.5 block text-xs text-muted">
+                    <span className={TD_SECUNDARIO}>
                       {d.faturas} {plural(d.faturas, 'fatura', 'faturas')} · {d.rotuloFaixaMaisVelha}
                     </span>
                   </th>
-                  <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-danger">
-                    {reais(d.saldoCentavos)}
-                  </td>
+                  <td className={TD_NUM_PERIGO}>{reais(d.saldoCentavos)}</td>
                   <td className={TD_NUM}>
                     {d.maiorAtrasoDias} {plural(d.maiorAtrasoDias, 'dia', 'dias')}
                   </td>
@@ -416,7 +404,7 @@ function Contas({ contas }: { contas: ContasEmAberto }) {
               ))}
             </tbody>
           </table>
-          <p className="border-t border-line px-4 py-2 text-xs text-muted">
+          <p className={CARTAO_RODAPE}>
             {contas.clientesInadimplentes > contas.maioresDevedores.length
               ? `${contas.clientesInadimplentes} clientes com atraso; os ${contas.maioresDevedores.length} maiores estão acima. `
               : `${contas.clientesInadimplentes} ${plural(
@@ -443,12 +431,12 @@ function Prevista({ valor }: { valor: ReceitaExecutiva }) {
 
   return (
     <section className={CARTAO_TABELA} aria-labelledby="exec-receita-prevista">
-      <div className={CABECALHO_CARTAO}>
+      <div className={CARTAO_CABECALHO}>
         <div className="min-w-0">
-          <h3 id="exec-receita-prevista" className={TITULO_SECAO}>
+          <h3 id="exec-receita-prevista" className={CARTAO_TITULO}>
             Receita prevista
           </h3>
-          <p className={NOTA}>
+          <p className={CARTAO_SUBTITULO}>
             Horizonte de {mesBR(prevista.de)} a {mesBR(prevista.ate)}. As duas colunas não se
             somam, e de propósito.
           </p>
@@ -456,30 +444,28 @@ function Prevista({ valor }: { valor: ReceitaExecutiva }) {
       </div>
 
       {prevista.semPrevisao ? (
-        <p className="px-4 py-4 text-sm text-muted">
+        <p className={CARTAO_VAZIO}>
           Nada a vencer no horizonte e nenhum ciclo de assinatura a projetar. Isso acontece
           quando não há assinatura cobrando, e também quando as que cobram não têm ciclo dentro
           do horizonte — vigência terminada, por exemplo.
         </p>
       ) : (
-        <dl className="grid grid-cols-1 divide-y divide-line sm:grid-cols-2 sm:divide-x sm:divide-y-0">
-          <div className="min-w-0 px-4 py-3.5">
-            <dt className="text-xs font-medium uppercase tracking-wide text-muted">
-              Faturado a vencer
-            </dt>
-            <dd className="mt-1 break-words font-display text-xl font-medium tabular-nums tracking-[-0.02em] text-navy">
+        <dl className="grid grid-cols-1 divide-y divide-fx-border sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+          <div className={NUMERO_INTERNO}>
+            <dt className={TIPO.overline}>Faturado a vencer</dt>
+            <dd className={`${NUMERO_INTERNO_VALOR} text-fx-text-1`}>
               {reais(prevista.aVencerCentavos, true)}
             </dd>
-            <p className={NOTA}>
+            <p className={`mt-0.5 ${TIPO.legenda}`}>
               Fatura que já existe, está em aberto e ainda não venceu. Dinheiro cobrado.
             </p>
           </div>
-          <div className="min-w-0 px-4 py-3.5">
-            <dt className="text-xs font-medium uppercase tracking-wide text-muted">Projeção</dt>
-            <dd className="mt-1 break-words font-display text-xl font-medium tabular-nums tracking-[-0.02em] text-ink-soft">
+          <div className={NUMERO_INTERNO}>
+            <dt className={TIPO.overline}>Projeção</dt>
+            <dd className={`${NUMERO_INTERNO_VALOR} text-fx-text-2`}>
               {reais(prevista.projetadoCentavos, true)}
             </dd>
-            <p className={NOTA}>
+            <p className={`mt-0.5 ${TIPO.legenda}`}>
               Ciclo de assinatura que ainda não virou fatura, em{' '}
               {prevista.assinaturas === 0
                 ? 'nenhuma assinatura'
@@ -494,13 +480,13 @@ function Prevista({ valor }: { valor: ReceitaExecutiva }) {
         </dl>
       )}
 
-      <div className="space-y-2 border-t border-line px-4 py-3">
-        <p className="flex items-start gap-2 text-xs text-muted">
-          <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <div className="space-y-2 border-t border-fx-border px-5 py-3">
+        <p className={`flex items-start gap-2 ${TIPO.legenda}`}>
+          <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{prevista.regra}</span>
         </p>
         {prevista.ciclosAtrasados > 0 ? (
-          <p className="text-xs text-danger">
+          <p className="text-[12px] leading-4 text-fx-danger-strong">
             {prevista.ciclosAtrasados}{' '}
             {plural(
               prevista.ciclosAtrasados,
@@ -529,10 +515,7 @@ function SemFatura() {
         de uma cobrança avulsa.
       </p>
       <p className="mt-2">
-        <Link
-          href="/admin/financeiro"
-          className="group inline-flex items-center gap-1.5 font-medium text-navy underline decoration-line-strong decoration-1 underline-offset-2 transition-colors duration-150 hover:decoration-coral"
-        >
+        <Link href="/admin/financeiro" className={`group inline-flex items-center gap-1.5 ${LINK}`}>
           Abrir contas a receber
           <ArrowRight
             className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5"

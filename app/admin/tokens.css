@@ -1,0 +1,48 @@
+/*
+ * Tokens do Painel Administrativo — o único lugar com hex, raio e sombra do
+ * Painel. Componente consome por variável (`var(--x)` ou as classes `fx-*` que o
+ * `tailwind.config.ts` mapeia para elas), nunca por valor.
+ *
+ * Escopo `[data-area='painel']`, e não `:root`: a mesma aplicação serve a
+ * Central do Cliente, o cadastro público e as páginas legais, que seguem na
+ * identidade anterior. O atributo é posto por `app/admin/layout.tsx`.
+ *
+ * As variáveis antigas que tinham o mesmo nome (`--bg`, `--surface`,
+ * `--danger`, `--info`) foram renomeadas em `app/globals.css` para
+ * `--bg-hsl`, `--surface-hsl`, `--danger-fg` e `--info-fg`, para que as classes
+ * antigas continuem valendo dentro deste escopo até cada tela ser migrada.
+ */
+[data-area='painel'] {
+  /* marca */
+  --brand-navy:#16243B; --brand-blue:#193891; --brand-magenta:#CF045B; --brand-orange:#FF8A3D; --brand-coral:#E63950;
+  --brand-gradient:linear-gradient(90deg,#CF045B,#FF8A3D);
+  --brand-gradient-v:linear-gradient(180deg,#FF8A3D,#CF045B);
+  --brand-magenta-soft:#FCE4EE; --brand-blue-soft:#E8ECF8; --brand-orange-soft:#FFF1E6;
+  /* superfícies e texto */
+  --bg:#F5F6FA; --surface:#FFFFFF; --border:#E4E8F0; --border-strong:#CBD2DE;
+  --text-1:#16243B; --text-2:#5B6B82; --text-3:#8A97AB;
+  /* sidebar */
+  --sidebar-bg:#111C30; --sidebar-active:#1E2E4A; --sidebar-divider:#243553; --sidebar-text:#AAB6C8;
+  /* semânticas */
+  --ok:#16A34A; --ok-soft:#E6F6EC; --warn:#D97706; --warn-soft:#FEF3E2;
+  --danger:#DC2626; --danger-soft:#FDE8E8; --info:#2563EB; --info-soft:#E6EEFD;
+  /* forma */
+  --radius-sm:6px; --radius-md:10px; --radius-lg:14px; --radius-pill:999px;
+  --shadow-card:0 2px 8px rgba(22,36,59,.06); --shadow-elevated:0 8px 24px -4px rgba(22,36,59,.12);
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px; --space-6:24px; --space-7:28px; --space-8:32px;
+  --font:Inter,system-ui,sans-serif;
+
+  /*
+   * Acréscimos à lista original (decisão 2b do levantamento).
+   *
+   * Texto sobre fundo `*-soft`: os pares `--ok`/`--ok-soft` e afins ficam entre
+   * 2,9:1 e 4,4:1, abaixo dos 4,5:1 exigidos para texto. Estes tons passam:
+   * ok 6,37 · warn 4,58 · danger 5,51 · info 5,75 · magenta 5,89 (cada um sobre
+   * o seu `*-soft`). Os semânticos originais continuam para barra, ponto e
+   * borda, onde a exigência é 3:1.
+   */
+  --ok-strong:#166534; --warn-strong:#B45309; --danger-strong:#B91C1C; --info-strong:#1D4ED8;
+  --brand-magenta-strong:#B0034D;
+  /* Hover de linha de tabela: valor do próprio spec, que não estava na lista. */
+  --surface-hover:#FAFBFD;
+}
