@@ -1,10 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ChevronLeft } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { Politica } from '@/components/painel/FinanceiroPolitica';
 import { PoliticaFormulario } from '@/components/painel/FinanceiroPoliticaFormulario';
+import { PAGINA_APOIO, TIPO } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
+import { classesBotao } from '@/components/ui/Botao';
+import { cn } from '@/lib/utils';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
 import { pode } from '@/lib/auth/rbac';
@@ -112,20 +115,21 @@ export default function PoliticaPage({
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="space-y-5">
-        <div className="space-y-2">
+      {/* Coluna de leitura alinhada à esquerda, como Documentos exigidos: em
+          largura inteira, os três números e a régua ficavam soltos em 1440. */}
+      <div className="flex w-full max-w-4xl flex-col gap-5">
+        {/* Voltar ao lado do título, como na ficha do cliente. */}
+        <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
           <Link
             href={ROTA_CONTAS_A_RECEBER}
-            className="inline-flex items-center gap-1 text-[0.8125rem] font-medium text-ink-soft underline-offset-4 transition-colors duration-150 hover:text-ink hover:underline"
+            className={cn(classesBotao({ variante: 'neutro', tamanho: 'md' }), 'shrink-0')}
           >
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Contas a receber
           </Link>
-          <div className="space-y-1">
-            <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-              Política de inadimplência
-            </h1>
-            <p className="max-w-prose text-sm text-muted">
+          <div className="min-w-0 flex-1 basis-[240px]">
+            <h1 className={TIPO.h1}>Política de inadimplência</h1>
+            <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
               Quantos dias de atraso a empresa tem antes de a suspensão e o cancelamento serem
               devidos, e como ela volta ao quitar. A plataforma não executa nada disso sozinha:
               suspender e cancelar continuam sendo decisão registrada na ficha do cliente.

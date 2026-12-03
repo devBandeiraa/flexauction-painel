@@ -1,9 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Plus, RefreshCw } from 'lucide-react';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { ContasAReceber } from '@/components/painel/FinanceiroContasAReceber';
 import { Exportar } from '@/components/painel/FinanceiroExportar';
+import { PAGINA_APOIO, PAGINA_CABECALHO, TIPO } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
+import { classesBotao } from '@/components/ui/Botao';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
 import { pode } from '@/lib/auth/rbac';
@@ -83,19 +86,17 @@ export default function FinanceiroPage({
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="space-y-5">
+      <div className="flex flex-col gap-5">
         {avisoExportacao ? (
           <Aviso tom="alerta" titulo="A exportação não saiu">
             {avisoExportacao}
           </Aviso>
         ) : null}
 
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="space-y-1">
-            <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-              Contas a receber
-            </h1>
-            <p className="text-sm text-muted">
+        <div className={PAGINA_CABECALHO}>
+          <div className="min-w-0">
+            <h1 className={TIPO.h1}>Contas a receber</h1>
+            <p className={PAGINA_APOIO}>
               Faturas emitidas por cliente e competência, com o quanto de cada uma já entrou.
             </p>
           </div>
@@ -108,8 +109,9 @@ export default function FinanceiroPage({
                 `financeiro.editar`. */}
             <Link
               href={ROTA_CONCILIACAO}
-              className="inline-flex h-10 items-center rounded-md border border-line-strong bg-surface px-4 text-[0.875rem] font-medium text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
+              className={classesBotao({ variante: 'neutro', tamanho: 'md' })}
             >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
               Conciliação
             </Link>
             {/* Os relatórios exigem `relatorio.ler` **além** de
@@ -119,7 +121,7 @@ export default function FinanceiroPage({
             {podeVerRelatorios ? (
               <Link
                 href={ROTA_RELATORIOS}
-                className="inline-flex h-10 items-center rounded-md border border-line-strong bg-surface px-4 text-[0.875rem] font-medium text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
+                className={classesBotao({ variante: 'neutro', tamanho: 'md' })}
               >
                 Relatórios
               </Link>
@@ -129,15 +131,13 @@ export default function FinanceiroPage({
                 não depende de `financeiro.editar`. */}
             <Link
               href={ROTA_POLITICA}
-              className="inline-flex h-10 items-center rounded-md border border-line-strong bg-surface px-4 text-[0.875rem] font-medium text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
+              className={classesBotao({ variante: 'neutro', tamanho: 'md' })}
             >
               Política de inadimplência
             </Link>
             {podeEditar ? (
-            <Link
-              href={`${CAMINHO}/avulsa`}
-              className="inline-flex h-10 items-center rounded-md bg-coral px-4 text-[0.875rem] font-medium text-white shadow-[0_1px_2px_rgba(16,24,40,0.08)] transition-colors duration-150 hover:bg-coral-deep focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
-            >
+            <Link href={`${CAMINHO}/avulsa`} className={classesBotao({ tamanho: 'md' })}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
               Nova cobrança avulsa
             </Link>
             ) : null}

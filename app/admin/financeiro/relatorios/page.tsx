@@ -1,10 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ChevronLeft } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { Relatorios } from '@/components/painel/FinanceiroRelatorios';
 import { Exportar } from '@/components/painel/FinanceiroExportar';
+import { PAGINA_APOIO, TIPO } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
+import { classesBotao } from '@/components/ui/Botao';
+import { cn } from '@/lib/utils';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
 import { pode } from '@/lib/auth/rbac';
@@ -98,26 +101,25 @@ export default function RelatoriosPage({
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="space-y-5">
+      <div className="flex flex-col gap-5">
         {avisoExportacao ? (
           <Aviso tom="alerta" titulo="A exportação não saiu">
             {avisoExportacao}
           </Aviso>
         ) : null}
 
-        <div className="space-y-2">
+        {/* Voltar ao lado do título, como na ficha do cliente. */}
+        <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
           <Link
             href={ROTA_CONTAS_A_RECEBER}
-            className="inline-flex items-center gap-1 text-[0.8125rem] font-medium text-ink-soft underline-offset-4 transition-colors duration-150 hover:text-ink hover:underline"
+            className={cn(classesBotao({ variante: 'neutro', tamanho: 'md' }), 'shrink-0')}
           >
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Contas a receber
           </Link>
-          <div className="space-y-1">
-            <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-              Relatórios financeiros
-            </h1>
-            <p className="max-w-prose text-sm text-muted">
+          <div className="min-w-0 flex-1 basis-[240px]">
+            <h1 className={TIPO.h1}>Relatórios financeiros</h1>
+            <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
               O que foi cobrado e o que entrou, por período, cliente, tipo de receita e status —
               mais o que deve entrar e o que está atrasado.
             </p>

@@ -14,6 +14,35 @@ import { Etiqueta } from '@/components/ui/Etiqueta';
 import { Aviso } from '@/components/ui/Aviso';
 import { TOM_SITUACAO_COBRANCA } from '@/components/ui/tom-financeiro';
 import { cn } from '@/lib/utils';
+import { GradeDeIndicadores, Indicador } from './Indicador';
+import {
+  ABA,
+  ABA_ATIVA,
+  ABA_CONTAGEM,
+  ABA_CONTAGEM_ATIVA,
+  ABAS as FAIXA_DE_ABAS,
+  CARTAO_LATERAL,
+  CARTAO_LATERAL_TITULO,
+  CARTAO_TABELA,
+  CONTROLE,
+  FILTROS,
+  LINK,
+  LINK_BOTAO_SM,
+  LINK_PEQUENO,
+  NOTA,
+  PROGRESSO,
+  PROGRESSO_BARRA,
+  ROTULO,
+  TABELA,
+  TD,
+  TD_SECUNDARIO,
+  TH,
+  THEAD,
+  TIPO,
+  TR,
+  VAZIO,
+  VAZIO_TITULO,
+} from './estilo';
 import { dataBR } from '@/lib/dominio/formato';
 import { formatarReais } from '@/lib/dominio/dinheiro';
 import { ROTULO_TIPO_RECEITA, TIPOS_RECEITA } from '@/lib/dominio/financeiro';
@@ -46,12 +75,21 @@ export type ContasAReceberProps = {
 };
 
 /**
- * A faixa de totais do recorte.
+ * Os três cartões de quebra (tipo, cliente, competência) ficam ABAIXO da
+ * tabela, numa faixa de duas colunas a partir de 768 px e três a partir de
+ * 1280 — e não na coluna lateral de 340 px do canvas. A tabela tem seis
+ * colunas e precisa de ~1000 px; com a lateral, a 1440 sobravam 774 e as
+ * colunas Situação e Valor ficavam fora da vista. Desvio consciente do canvas,
+ * relatado na entrega.
+ */
+const FAIXA_DE_QUEBRAS = 'grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3';
+
+/**
+ * Os totais do recorte.
  *
- * Uma banda dividida, e não quatro cartões: os quatro números são leituras da
- * **mesma** soma, e separá-los em caixas iguais sugeriria quatro assuntos. A
- * divisória vertical no desktop e horizontal no celular é o que diz "mesma
- * conta, quatro ângulos".
+ * Quatro cartões de KPI, como no canvas e na visão executiva: rótulo em
+ * overline, valor 26/700 e a barra de 3 px no gradiente. Só o vencido com saldo
+ * passa ao tom de perigo — é o número que pede ação hoje.
  *
  * "No recorte" está escrito em cada rótulo de propósito: a página mostra 50
  * linhas e o total é de 213, e número grande que não diz de quem é vira o
@@ -63,69 +101,45 @@ function Totais({ pagina }: { pagina: PaginaDeContas }) {
       rotulo: 'Cobrado no recorte',
       valor: pagina.totais.cobradoCentavos,
       detalhe: `${pagina.totais.faturas} ${pagina.totais.faturas === 1 ? 'fatura' : 'faturas'}`,
-      destaque: true,
     },
     {
       rotulo: 'Recebido',
       valor: pagina.totais.recebidoCentavos,
       detalhe: 'pagamentos que abatem',
-      destaque: false,
     },
     {
       rotulo: 'Em aberto',
       valor: pagina.totais.emAbertoCentavos,
       detalhe: 'saldo a receber',
-      destaque: false,
     },
     {
       rotulo: 'Vencido',
       valor: pagina.totais.vencidoCentavos,
       detalhe: 'saldo em atraso',
-      destaque: false,
       alarme: pagina.totais.vencidoCentavos > 0,
     },
   ];
 
   return (
-    <div className="rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <dl className="grid grid-cols-1 divide-y divide-line sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4">
-        {figuras.map((figura, indice) => (
-          <div
+    <div className="flex flex-col gap-2">
+      <GradeDeIndicadores>
+        {figuras.map((figura) => (
+          <Indicador
             key={figura.rotulo}
-            className={cn(
-              'px-4 py-3.5',
-              // Divisória só onde há vizinho à esquerda, em cada grade. Borda
-              // em todos daria uma linha pendurada na primeira coluna.
-              indice % 2 === 1 && 'sm:border-l sm:border-line',
-              'lg:border-l lg:border-line',
-              indice === 0 && 'lg:border-l-0',
-              indice % 2 === 1 && 'sm:border-t sm:border-line lg:border-t-0',
-              indice >= 2 && 'sm:border-t sm:border-line lg:border-t-0',
-            )}
-          >
-            <dt className="text-xs font-medium uppercase tracking-wide text-muted">
-              {figura.rotulo}
-            </dt>
-            <dd
-              className={cn(
-                'mt-1 font-display tabular-nums tracking-[-0.02em]',
-                figura.destaque ? 'text-2xl font-semibold' : 'text-xl font-medium',
-                figura.alarme ? 'text-danger' : 'text-navy',
-              )}
-            >
-              {formatarReais(figura.valor)}
-            </dd>
-            <p className="mt-0.5 text-xs text-muted">{figura.detalhe}</p>
-          </div>
+            rotulo={figura.rotulo}
+            valor={formatarReais(figura.valor)}
+            detalhe={figura.detalhe}
+            alerta={figura.alarme}
+          />
         ))}
-      </dl>
+      </GradeDeIndicadores>
 
       {/* O subtotal da página só aparece quando difere do total do recorte:
           em lista de uma página, repeti-lo seria o mesmo número duas vezes. */}
       {pagina.paginas > 1 ? (
-        <p className="border-t border-line px-4 py-2 text-xs text-muted">
+        <p className={NOTA}>
           Nesta página:{' '}
-          <span className="font-medium tabular-nums text-ink-soft">
+          <span className="font-semibold tabular-nums text-fx-text-1">
             {formatarReais(pagina.totaisDaPagina.cobradoCentavos)}
           </span>{' '}
           cobrados em {pagina.totaisDaPagina.faturas}{' '}
@@ -148,23 +162,27 @@ function ReceitaPorTipo({ pagina }: { pagina: PaginaDeContas }) {
   const maior = Math.max(...pagina.porTipoReceita.map((r) => r.totalCentavos));
 
   return (
-    <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <h2 className="text-[0.8125rem] font-medium text-ink">Receita por tipo, no recorte</h2>
-      <p className="mt-0.5 text-xs text-muted">
-        Soma dos itens das faturas listadas. Fecha com o cobrado acima.
-      </p>
-      <ul className="mt-3 space-y-2.5">
+    // Cartão lateral do canvas ("Receita por tipo, no recorte"): cada tipo numa
+    // linha com borda em cima, valor à direita e a barra de 6 px embaixo.
+    <section className={CARTAO_LATERAL}>
+      <div>
+        <h2 className={CARTAO_LATERAL_TITULO}>Receita por tipo, no recorte</h2>
+        <p className={cn('mt-0.5', NOTA)}>
+          Soma dos itens das faturas listadas. Fecha com o cobrado acima.
+        </p>
+      </div>
+      <ul>
         {pagina.porTipoReceita.map((receita) => (
-          <li key={receita.tipo}>
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="truncate text-[0.8125rem] text-ink-soft">{receita.rotulo}</span>
-              <span className="shrink-0 text-[0.8125rem] font-medium tabular-nums text-ink">
+          <li key={receita.tipo} className="border-t border-fx-border py-2">
+            <div className="flex items-baseline justify-between gap-3 text-[12px] leading-4">
+              <span className="truncate text-fx-text-1">{receita.rotulo}</span>
+              <span className="shrink-0 font-semibold tabular-nums text-fx-text-1">
                 {formatarReais(receita.totalCentavos)}
               </span>
             </div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-sunken">
+            <div className={cn('mt-1.5', PROGRESSO)}>
               <div
-                className="h-full rounded-full bg-coral/70"
+                className={PROGRESSO_BARRA}
                 style={{
                   width: `${maior === 0 ? 0 : Math.max(2, Math.round((receita.totalCentavos / maior) * 100))}%`,
                 }}
@@ -202,25 +220,36 @@ function Quebra({
   if (grupos.length <= 1) return null;
 
   return (
-    <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <h2 className="text-[0.8125rem] font-medium text-ink">{titulo}</h2>
-      <p className="mt-0.5 text-xs text-muted">{nota}</p>
-      <ul className="mt-3 divide-y divide-line">
+    <section className={CARTAO_LATERAL}>
+      <div>
+        <h2 className={CARTAO_LATERAL_TITULO}>{titulo}</h2>
+        <p className={cn('mt-0.5', NOTA)}>{nota}</p>
+      </div>
+      <ul>
         {grupos.map((grupo) => (
-          <li key={grupo.chave} className="flex items-baseline justify-between gap-3 py-2">
+          // A linha inteira é o alvo do link (o `after` dele cobre o `li`, que é
+          // o `relative`): o rótulo sozinho tem 18 px. O `after` fica no `li` e
+          // não no link porque o link trunca, e o `overflow` do truncamento
+          // cortaria a área estendida.
+          <li
+            key={grupo.chave}
+            className="relative flex items-baseline justify-between gap-3 border-t border-fx-border py-2.5"
+          >
             <Link
               href={href(grupo)}
               title={rotuloEstreito ? grupo.rotulo : undefined}
-              className={`text-[0.8125rem] font-medium tabular-nums text-ink underline-offset-4 hover:text-coral-text hover:underline ${
-                rotuloEstreito ? 'min-w-0 truncate' : 'shrink-0'
-              }`}
+              className={cn(
+                LINK_PEQUENO,
+                'text-[13px] leading-[18px] tabular-nums after:absolute after:inset-0',
+                rotuloEstreito ? 'min-w-0 truncate' : 'shrink-0',
+              )}
             >
               {grupo.rotulo}
             </Link>
-            <span className="shrink-0 text-right text-[0.8125rem] tabular-nums text-ink-soft">
+            <span className="shrink-0 text-right text-[13px] font-semibold leading-[18px] tabular-nums text-fx-text-1">
               {formatarReais(grupo.cobradoCentavos)}
               {grupo.emAbertoCentavos > 0 ? (
-                <span className="block text-xs text-muted">
+                <span className="block text-[12px] font-normal leading-4 text-fx-text-2">
                   {formatarReais(grupo.emAbertoCentavos)} em aberto
                 </span>
               ) : null}
@@ -281,13 +310,14 @@ function CabecalhoOrdenavel({
     <th
       scope="col"
       aria-sort={ativo ? (filtro.direcao === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className={cn('px-3 py-2 text-left font-medium text-muted', className)}
+      // Sem recuo vertical: a altura vem do link, que tem os 36 px de alvo.
+      className={cn(TH, 'py-0', className)}
     >
       <Link
         href={href}
         className={cn(
-          'inline-flex items-center gap-1 rounded transition-colors duration-150',
-          ativo ? 'text-ink' : 'text-muted hover:text-ink',
+          'inline-flex min-h-9 items-center gap-1 rounded-fx-sm transition-colors duration-150',
+          ativo ? 'text-fx-text-1' : 'hover:text-fx-text-1',
         )}
       >
         {rotuloDaOrdenacaoContas(chave)}
@@ -314,12 +344,12 @@ function SituacaoDaLinha({ linha }: { linha: LinhaContas }) {
           "parcial" — mas é o que decide se alguém liga hoje. Então vem ao
           lado, com o número de dias. */}
       {linha.atrasada && linha.situacao !== 'VENCIDO' ? (
-        <span className="whitespace-nowrap text-xs font-medium text-danger">
+        <span className="whitespace-nowrap text-[12px] font-medium leading-4 text-fx-danger-strong">
           {linha.diasDeAtraso} {linha.diasDeAtraso === 1 ? 'dia' : 'dias'} de atraso
         </span>
       ) : null}
       {linha.situacao === 'VENCIDO' ? (
-        <span className="whitespace-nowrap text-xs text-muted">
+        <span className="whitespace-nowrap text-[12px] leading-4 text-fx-text-2">
           {linha.diasDeAtraso} {linha.diasDeAtraso === 1 ? 'dia' : 'dias'}
         </span>
       ) : null}
@@ -330,17 +360,17 @@ function SituacaoDaLinha({ linha }: { linha: LinhaContas }) {
 function Valores({ linha }: { linha: LinhaContas }) {
   return (
     <span className="block whitespace-nowrap text-right">
-      <span className="block font-medium tabular-nums text-ink">
+      <span className="block font-semibold tabular-nums text-fx-text-1">
         {formatarReais(linha.totalCentavos)}
       </span>
       {linha.recebidoCentavos > 0 && linha.saldoCentavos > 0 ? (
-        <span className="block text-xs tabular-nums text-muted">
+        <span className="mt-0.5 block text-[12px] leading-4 tabular-nums text-fx-text-2">
           {formatarReais(linha.recebidoCentavos)} recebidos
         </span>
       ) : null}
       {linha.divergente ? (
         <span
-          className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-danger"
+          className="mt-0.5 inline-flex items-center gap-1 text-[12px] font-medium leading-4 text-fx-danger-strong"
           title="A soma dos pagamentos não bate com o valor pago gravado na fatura. Confira na conciliação."
         >
           <TriangleAlert className="h-3 w-3" aria-hidden="true" />
@@ -369,13 +399,18 @@ export function FiltrosContas({ pagina, filtro, opcoes, caminho }: ContasARecebe
     })),
   ];
 
-  const classeCampo =
-    'h-10 w-full appearance-none rounded-md border border-line-strong bg-surface px-3 text-[0.9375rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15';
+  // O `select` nativo, no desenho do controle de 38 px: a seta é a do sistema,
+  // como nos filtros da fila de interessados.
+  const classeCampo = cn(CONTROLE, 'px-2.5');
 
   return (
-    <div className="space-y-4">
-      <nav aria-label="Situação da cobrança" className="-mx-1 overflow-x-auto px-1 pb-1">
-        <ul className="flex min-w-max items-center gap-1">
+    <div>
+      {/* Faixa rolável, como os estados da carteira: seis situações com
+          contagem não cabem em 390 px. A linha de base fica na lista
+          (`min-w-full`), para o traço da aba ativa assentar nela; o respiro em
+          cima e embaixo é o do contorno de foco. */}
+      <nav aria-label="Situação da cobrança" className="overflow-x-auto pb-1 pt-1.5 [scrollbar-width:thin]">
+        <ul className={cn(FAIXA_DE_ABAS, 'w-max min-w-full flex-nowrap px-3')}>
           {abas.map((aba) => {
             const atual = filtro.situacao === aba.situacao;
             const href = urlDeContas({ ...filtro, situacao: aba.situacao, pagina: 1 }, caminho);
@@ -384,15 +419,10 @@ export function FiltrosContas({ pagina, filtro, opcoes, caminho }: ContasARecebe
                 <Link
                   href={href}
                   aria-current={atual ? 'page' : undefined}
-                  className={cn(
-                    'inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-[0.8125rem] font-medium transition-colors duration-150',
-                    atual
-                      ? 'border-ink/15 bg-surface text-ink'
-                      : 'border-transparent text-muted hover:bg-surface hover:text-ink',
-                  )}
+                  className={cn(ABA, 'whitespace-nowrap', atual && ABA_ATIVA)}
                 >
                   {aba.rotulo}
-                  <span className={cn('tabular-nums', atual ? 'text-ink-soft' : 'text-muted')}>
+                  <span className={cn(ABA_CONTAGEM, atual && ABA_CONTAGEM_ATIVA)}>
                     {aba.total}
                   </span>
                 </Link>
@@ -402,7 +432,7 @@ export function FiltrosContas({ pagina, filtro, opcoes, caminho }: ContasARecebe
         </ul>
       </nav>
 
-      <form method="get" action={caminho} className="space-y-3">
+      <form method="get" action={caminho} className={cn(FILTROS, 'space-y-3')}>
         {/* A situação e a ordenação viajam escondidas: filtrar dentro de um
             recorte não deve jogar a pessoa de volta para "Todas". */}
         {filtro.situacao ? <input type="hidden" name="situacao" value={filtro.situacao} /> : null}
@@ -413,8 +443,8 @@ export function FiltrosContas({ pagina, filtro, opcoes, caminho }: ContasARecebe
         <input type="hidden" name="porPagina" value={String(filtro.porPagina)} />
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="space-y-1">
-            <label htmlFor="contas-cliente" className="block text-xs font-medium text-muted">
+          <div className="space-y-1.5">
+            <label htmlFor="contas-cliente" className={ROTULO}>
               Cliente
             </label>
             <select
@@ -432,8 +462,8 @@ export function FiltrosContas({ pagina, filtro, opcoes, caminho }: ContasARecebe
             </select>
           </div>
 
-          <div className="space-y-1">
-            <label htmlFor="contas-competencia" className="block text-xs font-medium text-muted">
+          <div className="space-y-1.5">
+            <label htmlFor="contas-competencia" className={ROTULO}>
               Competência
             </label>
             <select
@@ -451,8 +481,8 @@ export function FiltrosContas({ pagina, filtro, opcoes, caminho }: ContasARecebe
             </select>
           </div>
 
-          <div className="space-y-1">
-            <label htmlFor="contas-tipo" className="block text-xs font-medium text-muted">
+          <div className="space-y-1.5">
+            <label htmlFor="contas-tipo" className={ROTULO}>
               Tipo de receita
             </label>
             <select
@@ -470,8 +500,8 @@ export function FiltrosContas({ pagina, filtro, opcoes, caminho }: ContasARecebe
             </select>
           </div>
 
-          <div className="space-y-1">
-            <label htmlFor="contas-recorrencia" className="block text-xs font-medium text-muted">
+          <div className="space-y-1.5">
+            <label htmlFor="contas-recorrencia" className={ROTULO}>
               Cobrança
             </label>
             <select
@@ -491,13 +521,13 @@ export function FiltrosContas({ pagina, filtro, opcoes, caminho }: ContasARecebe
         </div>
 
         <div className="flex flex-wrap items-end gap-2">
-          <div className="min-w-0 flex-1 space-y-1 sm:max-w-sm">
-            <label htmlFor="contas-busca" className="block text-xs font-medium text-muted">
+          <div className="min-w-0 flex-1 space-y-1.5 sm:max-w-sm">
+            <label htmlFor="contas-busca" className={ROTULO}>
               Buscar
             </label>
             <div className="relative">
               <Search
-                className="pointer-events-none absolute inset-y-0 left-3 my-auto h-4 w-4 text-muted"
+                className="pointer-events-none absolute inset-y-0 left-3 my-auto h-4 w-4 text-fx-text-2"
                 aria-hidden="true"
               />
               <input
@@ -507,19 +537,21 @@ export function FiltrosContas({ pagina, filtro, opcoes, caminho }: ContasARecebe
                 defaultValue={filtro.busca}
                 maxLength={120}
                 placeholder="Cliente, CNPJ ou número da fatura"
-                className="h-10 w-full rounded-md border border-line-strong bg-surface pl-9 pr-3 text-[0.9375rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out placeholder:text-muted/90 hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15"
+                className={cn(CONTROLE, 'pl-9')}
               />
             </div>
           </div>
 
-          <Botao type="submit" tamanho="md">
+          {/* Neutro, como o "Aplicar filtros" da fila de interessados: o
+              primário da tela é "Nova cobrança avulsa", no cabeçalho. */}
+          <Botao type="submit" tamanho="md" variante="neutro">
             Aplicar filtros
           </Botao>
 
           {contasSemRecorte(filtro) ? null : (
             <Link
               href={caminho}
-              className="inline-flex h-10 items-center rounded-md px-3 text-[0.8125rem] font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+              className="inline-flex h-[38px] items-center rounded-fx-md px-2.5 text-[13px] font-medium text-fx-text-2 underline-offset-2 transition-colors duration-150 hover:text-fx-text-1 hover:underline"
             >
               Limpar recorte
             </Link>
@@ -549,15 +581,15 @@ function Vazio({
   podeEditar: boolean;
 }) {
   return (
-    <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-surface-sunken text-muted">
+    <div className={VAZIO}>
+      <span className="mb-1 flex h-11 w-11 items-center justify-center rounded-fx-pill bg-fx-bg text-fx-text-2">
         <Receipt className="h-5 w-5" aria-hidden="true" />
       </span>
 
       {carteiraInteiraVazia ? (
         <>
-          <p className="text-[0.9375rem] font-medium text-ink">Nenhuma fatura foi emitida ainda</p>
-          <p className="max-w-md text-sm leading-relaxed text-muted">
+          <p className={VAZIO_TITULO}>Nenhuma fatura foi emitida ainda</p>
+          <p className="max-w-md">
             A fatura recorrente nasce da assinatura, que nasce de um contrato ativo. Até o primeiro
             ciclo abrir, esta tela fica vazia — e esse vazio é verdadeiro, não um defeito.
             {podeEditar
@@ -567,7 +599,7 @@ function Vazio({
           {podeEditar ? (
             <Link
               href={`${caminho}/avulsa`}
-              className="text-sm font-medium text-coral-text underline-offset-4 hover:underline"
+              className={cn(LINK, 'inline-flex min-h-9 items-center')}
             >
               Nova cobrança avulsa
             </Link>
@@ -575,8 +607,8 @@ function Vazio({
         </>
       ) : (
         <>
-          <p className="text-[0.9375rem] font-medium text-ink">Nenhuma fatura neste recorte</p>
-          <p className="max-w-md text-sm leading-relaxed text-muted">
+          <p className={VAZIO_TITULO}>Nenhuma fatura neste recorte</p>
+          <p className="max-w-md">
             {filtro.busca
               ? 'Tente um termo mais curto, ou confira se o número da fatura foi digitado inteiro. Para ver tudo, use “Limpar recorte” acima.'
               : 'Há faturas emitidas, mas nenhuma atende a esta combinação de filtros. Volte para “Todas” na faixa acima.'}
@@ -590,17 +622,16 @@ function Vazio({
 function Paginacao({ pagina, filtro, caminho }: ContasAReceberProps) {
   const anterior = pagina.pagina > 1;
   const proxima = pagina.pagina < pagina.paginas;
-  const classe =
-    'inline-flex h-9 items-center gap-1 rounded-md border border-line-strong bg-surface px-3 text-[0.8125rem] font-medium text-ink transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken';
+  const classe = LINK_BOTAO_SM;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-3 py-3 sm:px-4">
-      <p className="text-[0.8125rem] text-muted">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-fx-border px-4 py-3">
+      <p className={TIPO.legenda}>
         {pagina.total === 0 ? (
           'Nenhuma fatura'
         ) : (
           <>
-            <span className="font-medium tabular-nums text-ink-soft">
+            <span className="font-semibold tabular-nums text-fx-text-1">
               {pagina.primeiro}–{pagina.ultimo}
             </span>{' '}
             de <span className="tabular-nums">{pagina.total}</span>
@@ -610,7 +641,7 @@ function Paginacao({ pagina, filtro, caminho }: ContasAReceberProps) {
 
       {pagina.paginas > 1 ? (
         <div className="flex items-center gap-2">
-          <span className="text-[0.8125rem] tabular-nums text-muted">
+          <span className={cn(TIPO.legenda, 'tabular-nums')}>
             Página {pagina.pagina} de {pagina.paginas}
           </span>
           {anterior ? (
@@ -654,7 +685,7 @@ export function ContasAReceber({
   const props = { pagina, filtro, opcoes, caminho };
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-5">
       {pagina.truncada ? (
         <Aviso tom="alerta" titulo="A lista foi cortada e os totais são parciais">
           Este recorte tem mais faturas do que a tela carrega de uma vez. Filtre por cliente ou por
@@ -664,10 +695,12 @@ export function ContasAReceber({
 
       <Totais pagina={pagina} />
 
-      <FiltrosContas {...props} />
+      <div className="flex flex-col gap-5">
+        {/* Um cartão só, como no canvas e na carteira de clientes: situação,
+            filtros e a tabela são o mesmo recorte visto por partes. */}
+        <div className={CARTAO_TABELA}>
+          <FiltrosContas {...props} />
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
-        <div className="min-w-0 overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
           {pagina.total === 0 ? (
             <Vazio
               filtro={filtro}
@@ -680,21 +713,23 @@ export function ContasAReceber({
               {/* `overflow-x-auto` aqui, e não no container externo, para o
                   recorte arredondado continuar no lugar: sete colunas pedem
                   ~60rem e o `overflow-hidden` do pai cortaria em silêncio. */}
-              <div className="hidden overflow-x-auto lg:block">
-                <table className="w-full min-w-[58rem] border-collapse text-[0.8125rem]">
+              {/* `relative` prende o `sr-only` do cabeçalho ordenável aqui
+                  dentro, como na carteira de clientes. */}
+              <div className="relative hidden overflow-x-auto lg:block">
+                <table className={cn(TABELA, 'min-w-[58rem]')}>
                   <caption className="sr-only">
                     Contas a receber, {pagina.primeiro} a {pagina.ultimo} de {pagina.total},
                     ordenadas por {rotuloDaOrdenacaoContas(filtro.ordenarPor)}
                   </caption>
-                  <thead className="border-b border-line bg-surface-sunken/60 text-xs uppercase tracking-wide">
+                  <thead className={THEAD}>
                     <tr>
                       <CabecalhoOrdenavel chave="cliente" filtro={filtro} caminho={caminho} />
-                      <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+                      <th scope="col" className={TH}>
                         Fatura
                       </th>
                       <CabecalhoOrdenavel chave="competencia" filtro={filtro} caminho={caminho} />
                       <CabecalhoOrdenavel chave="vencimento" filtro={filtro} caminho={caminho} />
-                      <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+                      <th scope="col" className={TH}>
                         Situação
                       </th>
                       <CabecalhoOrdenavel
@@ -705,36 +740,39 @@ export function ContasAReceber({
                       />
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-line">
+                  <tbody>
                     {pagina.linhas.map((linha) => (
-                      <tr key={linha.faturaId} className="align-top hover:bg-surface-sunken/40">
-                        <td className="max-w-[18rem] px-3 py-2.5">
-                          <span className="block truncate font-medium text-ink" title={linha.cliente}>
+                      <tr key={linha.faturaId} className={cn(TR, 'align-top')}>
+                        <td className={cn(TD, 'max-w-[18rem] py-3')}>
+                          <span
+                            className="block truncate font-semibold text-fx-text-1"
+                            title={linha.cliente}
+                          >
                             {linha.cliente}
                           </span>
-                          <span className="block truncate text-xs tabular-nums text-muted">
+                          <span className={cn(TD_SECUNDARIO, 'truncate tabular-nums')}>
                             {linha.clienteCnpjFormatado ?? '—'}
                           </span>
                         </td>
-                        <td className="px-3 py-2.5">
-                          <span className="block whitespace-nowrap font-mono text-xs text-ink-soft">
+                        <td className={cn(TD, 'py-3')}>
+                          <span className="block whitespace-nowrap font-mono text-[12px] leading-[18px] text-fx-text-1">
                             {linha.numero}
                           </span>
-                          <span className="block text-xs text-muted">
+                          <span className={TD_SECUNDARIO}>
                             {ROTULO_RECORRENCIA_COBRANCA[linha.recorrencia]} ·{' '}
                             {linha.rotuloStatus}
                           </span>
                         </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-soft">
+                        <td className={cn(TD, 'whitespace-nowrap py-3 tabular-nums')}>
                           {linha.competenciaFormatada}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-soft">
+                        <td className={cn(TD, 'whitespace-nowrap py-3 tabular-nums text-fx-text-2')}>
                           {dataBR(linha.vencimentoEm)}
                         </td>
-                        <td className="px-3 py-2.5">
+                        <td className={cn(TD, 'py-3')}>
                           <SituacaoDaLinha linha={linha} />
                         </td>
-                        <td className="px-3 py-2.5">
+                        <td className={cn(TD, 'py-3')}>
                           <Valores linha={linha} />
                         </td>
                       </tr>
@@ -744,42 +782,44 @@ export function ContasAReceber({
               </div>
 
               {/* Celular: cartões. */}
-              <ul className="divide-y divide-line lg:hidden">
+              <ul className="divide-y divide-fx-border lg:hidden">
                 {pagina.linhas.map((linha) => (
-                  <li key={linha.faturaId} className="space-y-2 px-4 py-3.5">
+                  <li key={linha.faturaId} className="space-y-2 px-4 py-3.5 text-[14px] leading-5">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-ink">{linha.cliente}</p>
-                        <p className="truncate font-mono text-xs text-muted">{linha.numero}</p>
+                        <p className="truncate font-semibold text-fx-text-1">{linha.cliente}</p>
+                        <p className="mt-0.5 truncate font-mono text-[12px] leading-4 text-fx-text-2">
+                          {linha.numero}
+                        </p>
                       </div>
-                      <p className="shrink-0 text-right font-medium tabular-nums text-ink">
+                      <p className="shrink-0 text-right font-semibold tabular-nums text-fx-text-1">
                         {formatarReais(linha.totalCentavos)}
                       </p>
                     </div>
                     <SituacaoDaLinha linha={linha} />
-                    <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+                    <dl className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] leading-4 text-fx-text-2">
                       <div className="flex gap-1">
                         <dt>Competência</dt>
-                        <dd className="tabular-nums text-ink-soft">
+                        <dd className="tabular-nums text-fx-text-1">
                           {linha.competenciaFormatada}
                         </dd>
                       </div>
                       <div className="flex gap-1">
                         <dt>Vence</dt>
-                        <dd className="tabular-nums text-ink-soft">
+                        <dd className="tabular-nums text-fx-text-1">
                           {dataBR(linha.vencimentoEm)}
                         </dd>
                       </div>
                       <div className="flex gap-1">
                         <dt>Cobrança</dt>
-                        <dd className="text-ink-soft">
+                        <dd className="text-fx-text-1">
                           {ROTULO_RECORRENCIA_COBRANCA[linha.recorrencia]}
                         </dd>
                       </div>
                       {linha.recebidoCentavos > 0 && linha.saldoCentavos > 0 ? (
                         <div className="flex gap-1">
                           <dt>Recebido</dt>
-                          <dd className="tabular-nums text-ink-soft">
+                          <dd className="tabular-nums text-fx-text-1">
                             {formatarReais(linha.recebidoCentavos)}
                           </dd>
                         </div>
@@ -795,7 +835,7 @@ export function ContasAReceber({
         </div>
 
         {pagina.total === 0 ? null : (
-          <div className="space-y-5">
+          <div className={FAIXA_DE_QUEBRAS}>
             <ReceitaPorTipo pagina={pagina} />
             <PorCliente {...props} />
             <PorCompetencia {...props} />

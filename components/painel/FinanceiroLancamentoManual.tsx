@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { Botao } from '@/components/ui/Botao';
+import { Botao, classesBotao } from '@/components/ui/Botao';
 import { Campo } from '@/components/ui/Campo';
 import { Selecao } from '@/components/ui/Selecao';
 import { AreaTexto } from '@/components/ui/AreaTexto';
@@ -25,6 +25,18 @@ import {
   type EstadoLancamento,
 } from '@/lib/financeiro/interno/conciliacao-tipos';
 import type { FaturaParaLancamento } from '@/lib/financeiro/interno/conciliacao';
+import { cn } from '@/lib/utils';
+import {
+  CAIXA,
+  CARTAO,
+  NOTA,
+  SECAO_APOIO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TEXTO,
+  TEXTO_APOIO,
+  TIPO,
+} from './estilo';
 
 export type AcaoLancamento = (
   anterior: EstadoLancamento,
@@ -43,39 +55,39 @@ function Enviar() {
 /** O que já entrou nesta fatura. Sem ele, o mesmo valor entra duas vezes. */
 function Historico({ fatura }: { fatura: FaturaParaLancamento }) {
   if (fatura.historico.length === 0) {
-    return (
-      <p className="text-[0.8125rem] text-muted">
-        Nenhum pagamento registrado nesta fatura até agora.
-      </p>
-    );
+    return <p className={TEXTO_APOIO}>Nenhum pagamento registrado nesta fatura até agora.</p>;
   }
 
   return (
-    <ul className="divide-y divide-line">
+    <ul className="divide-y divide-fx-border">
       {fatura.historico.map((p) => (
         <li key={p.id} className="py-2.5">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-            <p className="text-[0.8125rem] text-ink">
-              <span className="font-medium tabular-nums">{formatarReais(p.valorCentavos)}</span>{' '}
+            <p className={TEXTO}>
+              <span className="font-semibold tabular-nums">{formatarReais(p.valorCentavos)}</span>{' '}
               por {ROTULO_MEIO_PAGAMENTO[p.meio].toLowerCase()}
             </p>
             <Etiqueta tom={p.status === 'ESTORNADO' ? 'informacao' : 'neutro'}>
               {ROTULO_STATUS_PAGAMENTO[p.status]}
             </Etiqueta>
           </div>
-          <p className="mt-0.5 text-xs text-muted">
+          <p className={cn('mt-0.5', TIPO.legenda)}>
             {ROTULO_ORIGEM_PAGAMENTO[p.origem]}
             {p.recebidoEm ? ` · ${dataHoraBR(p.recebidoEm)}` : null}
             {p.autor ? ` · ${p.autor}` : null}
           </p>
           {p.justificativa ? (
-            <p className="mt-1 text-xs italic text-ink-soft">{p.justificativa}</p>
+            <p className={cn('mt-1 italic', NOTA)}>{p.justificativa}</p>
           ) : null}
         </li>
       ))}
     </ul>
   );
 }
+
+/** Quadro de valor do canvas: fundo da página, rótulo em overline e valor 16/700. */
+const QUADRO = cn(CAIXA, 'px-3 py-2.5');
+const QUADRO_VALOR = 'mt-1 text-[16px] font-bold leading-6 tabular-nums';
 
 /**
  * Lançamento manual de pagamento (tarefa 5.11, seção 6.5).
@@ -131,43 +143,54 @@ export function LancamentoManual({
   const quitada = fatura.saldoCentavos <= 0;
 
   return (
+    // O cartão do canvas ("Lançar pagamento recebido fora do gateway"): barra
+    // de seção, os três quadros de valor e o formulário embaixo.
     <section
       id="lancamento"
       aria-labelledby="lancamento-titulo"
-      className="scroll-mt-4 rounded-lg border border-coral/30 bg-surface shadow-[0_1px_3px_rgba(16,24,40,0.07)]"
+      className={cn(CARTAO, 'flex scroll-mt-4 flex-col gap-4 p-5 sm:p-6')}
     >
-      <div className="border-b border-line px-4 py-3">
-        <h2 id="lancamento-titulo" className="text-sm font-medium text-navy">
-          Lançar pagamento recebido fora do gateway
-        </h2>
-        <p className="mt-0.5 text-xs text-muted">
-          Fatura {fatura.numero} · {fatura.cliente} · competência {fatura.competenciaRotulo} · vence{' '}
-          <span className="tabular-nums">{dataBR(fatura.vencimento)}</span>
-        </p>
+      <div className={SECAO_CABECALHO}>
+        <div className="min-w-0 flex-1">
+          <h2 id="lancamento-titulo" className={SECAO_TITULO}>
+            Lançar pagamento recebido fora do gateway
+          </h2>
+          <p className={SECAO_APOIO}>
+            Fatura {fatura.numero} · {fatura.cliente} · competência {fatura.competenciaRotulo} ·
+            vence <span className="tabular-nums">{dataBR(fatura.vencimento)}</span>
+          </p>
+        </div>
       </div>
 
-      <dl className="grid grid-cols-1 divide-y divide-line border-b border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-        <div className="px-4 py-3">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted">Cobrado</dt>
-          <dd className="mt-1 font-display text-lg font-medium tabular-nums text-navy">
+      {/* Recebido no tom de sucesso e o que falta no de perigo, como no canvas;
+          falta zerada volta ao de sucesso. */}
+      <dl className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <div className={QUADRO}>
+          <dt className={TIPO.overline}>Cobrado</dt>
+          <dd className={cn(QUADRO_VALOR, 'text-fx-text-1')}>
             {formatarReais(fatura.totalCentavos)}
           </dd>
         </div>
-        <div className="px-4 py-3">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted">Já recebido</dt>
-          <dd className="mt-1 font-display text-lg font-medium tabular-nums text-navy">
+        <div className={QUADRO}>
+          <dt className={TIPO.overline}>Já recebido</dt>
+          <dd className={cn(QUADRO_VALOR, 'text-fx-ok-strong')}>
             {formatarReais(fatura.recebidoCentavos)}
           </dd>
         </div>
-        <div className="px-4 py-3">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted">Falta</dt>
-          <dd className="mt-1 font-display text-lg font-semibold tabular-nums text-navy">
+        <div className={QUADRO}>
+          <dt className={TIPO.overline}>Falta</dt>
+          <dd
+            className={cn(
+              QUADRO_VALOR,
+              fatura.saldoCentavos > 0 ? 'text-fx-danger-strong' : 'text-fx-ok-strong',
+            )}
+          >
             {formatarReais(Math.max(fatura.saldoCentavos, 0))}
           </dd>
         </div>
       </dl>
 
-      <div className="space-y-4 px-4 py-4">
+      <div className="space-y-4">
         {estado.lancado ? (
           <div ref={confirmacao} tabIndex={-1} className="focus-visible:outline-none">
             <Aviso tom="sucesso" titulo="Pagamento registrado">
@@ -240,23 +263,22 @@ export function LancamentoManual({
               erro={campos[CAMPO_LANCAMENTO.justificativa]}
             />
 
-            <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+            <div className="flex flex-wrap items-center gap-2 border-t border-fx-border pt-4">
               <Enviar />
-              <a
-                href={caminhoDaFila}
-                className="text-[0.8125rem] font-medium text-ink-soft underline-offset-4 hover:text-ink hover:underline"
-              >
+              <a href={caminhoDaFila} className={classesBotao({ variante: 'neutro', tamanho: 'md' })}>
                 Fechar sem lançar
               </a>
-              <p className="w-full text-xs text-muted sm:w-auto sm:flex-1 sm:text-right">
+              <p className={cn('w-full sm:w-auto sm:flex-1 sm:text-right', NOTA)}>
                 Registrado não se edita nem se apaga.
               </p>
             </div>
           </form>
         )}
 
-        <div className="border-t border-line pt-3">
-          <h3 className="text-[0.8125rem] font-medium text-ink">Pagamentos desta fatura</h3>
+        <div className="border-t border-fx-border pt-3">
+          <h3 className="text-[13px] font-semibold leading-[18px] text-fx-text-1">
+            Pagamentos desta fatura
+          </h3>
           <div className="mt-1.5">
             <Historico fatura={fatura} />
           </div>

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Search, TrendingUp, TriangleAlert } from 'lucide-react';
 import { Aviso } from '@/components/ui/Aviso';
+import { classesBotao } from '@/components/ui/Botao';
 import { Etiqueta } from '@/components/ui/Etiqueta';
 import { TOM_SITUACAO_COBRANCA } from '@/components/ui/tom-financeiro';
 import { formatarReais } from '@/lib/dominio/dinheiro';
@@ -23,6 +24,43 @@ import {
   type Previsao,
   type RelatorioFinanceiro,
 } from '@/lib/financeiro/interno/relatorios';
+import { cn } from '@/lib/utils';
+import {
+  CARTAO,
+  CARTAO_CABECALHO,
+  CARTAO_LATERAL,
+  CARTAO_LATERAL_TITULO,
+  CARTAO_META,
+  CARTAO_SUBTITULO,
+  CARTAO_TABELA,
+  CARTAO_TITULO,
+  CARTAO_VAZIO,
+  CONTROLE,
+  LINK,
+  NOTA,
+  PROGRESSO,
+  PROGRESSO_BARRA,
+  ROTULO,
+  SECAO_APOIO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TABELA,
+  TD,
+  TD_NUM,
+  TD_NUM_FORTE,
+  TD_NUM_PERIGO,
+  TEXTO_APOIO,
+  TFOOT,
+  TH,
+  TH_NUM,
+  THEAD,
+  TIPO,
+  TR,
+  TR_PE,
+  VAZIO,
+  VAZIO_TITULO,
+} from './estilo';
+import { GradeDeIndicadores, Indicador } from './Indicador';
 
 /**
  * Relatórios financeiros do Painel (tarefa 5.12, seção 6.5).
@@ -37,7 +75,7 @@ import {
  * ---------------------------------------------------------------------------
  * A previsão é a única parte com número que não existe no banco, e por isso ela
  * é a única seção com coluna etiquetada, regra escrita em texto e **nenhum
- * total que some as duas colunas**. O cartão de totais no topo mostra só
+ * total que some as duas colunas**. Os cartões de totais no topo mostram só
  * realizado. Em nenhum lugar da tela um valor projetado entra na mesma soma de
  * um valor faturado — é a mesma regra do módulo, agora visível.
  *
@@ -49,21 +87,21 @@ import {
  * página inteira rolar na horizontal.
  */
 
-const CARTAO =
-  'rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]';
-const CARTAO_TABELA = `min-w-0 overflow-hidden ${CARTAO}`;
-const CABECALHO_CARTAO =
-  'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-3';
-const TITULO_SECAO = 'text-sm font-medium text-navy';
-const NOTA = 'mt-0.5 text-xs text-muted';
-const TH = 'px-3 py-2 text-left font-medium text-muted';
-const TH_NUM = 'px-3 py-2 text-right font-medium text-muted';
-const TD_NUM = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-ink-soft';
-const TD_NUM_FORTE =
-  'whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-navy';
-const CLASSE_CAMPO =
-  'h-10 w-full appearance-none rounded-md border border-line-strong bg-surface px-3 text-[0.9375rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15';
-const ROTULO_CAMPO = 'block text-xs font-medium text-muted';
+/**
+ * Link de recorte (mês, cliente, tipo): no peso do texto vizinho, magenta e
+ * sublinhado só no hover, como o nome da empresa nas listas. O `after` leva o
+ * alvo a 36 px sem mudar a altura da linha; o texto que trunca vai num `span`
+ * dentro, para o `overflow` do truncamento não cortar o `after`.
+ */
+const LINK_RECORTE =
+  'relative font-medium text-fx-text-1 underline-offset-2 transition-colors duration-150 hover:text-fx-brand-magenta hover:underline after:absolute after:inset-x-0 after:-inset-y-[11px]';
+/** "Limpar recorte" ao lado do botão: o mesmo da barra de filtros das listas. */
+const LIMPAR =
+  'inline-flex h-[38px] shrink-0 items-center rounded-fx-md px-2.5 text-[13px] font-medium text-fx-text-2 underline-offset-2 transition-colors duration-150 hover:text-fx-text-1 hover:underline';
+/** Linha de total no pé da tabela: rótulo 12/600, sem caixa alta. */
+const TH_PE = 'px-4 text-left text-[12px] font-semibold leading-4 text-fx-text-2';
+/** CNPJ e número de fatura embaixo do nome, dentro da mesma célula. */
+const DETALHE_MONO = 'mt-0.5 block whitespace-nowrap font-mono text-[12px] leading-4 text-fx-text-2';
 
 export type RelatoriosProps = {
   relatorio: RelatorioFinanceiro;
@@ -80,7 +118,7 @@ export function Relatorios({ relatorio, previsao, opcoes, caminho }: RelatoriosP
   const vazio = totais.faturas === 0;
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-5">
       {relatorio.truncada ? (
         <Aviso tom="alerta" titulo="O recorte é grande e a lista foi cortada">
           Os totais abaixo somam só as faturas que couberam. Estreite o período ou escolha um
@@ -95,12 +133,14 @@ export function Relatorios({ relatorio, previsao, opcoes, caminho }: RelatoriosP
       {vazio ? (
         <Vazio relatorio={relatorio} caminho={caminho} />
       ) : (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
-          <div className="min-w-0 space-y-5">
+        // Coluna lateral de 340 px a partir de 1280, como a ficha do cliente e
+        // a lateral de contas a receber no canvas.
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="flex min-w-0 flex-col gap-5">
             <PorPeriodo relatorio={relatorio} caminho={caminho} />
             <PorCliente relatorio={relatorio} caminho={caminho} />
           </div>
-          <div className="space-y-5">
+          <div className="flex min-w-0 flex-col gap-4">
             <PorTipoReceita relatorio={relatorio} caminho={caminho} />
             <PorSituacao relatorio={relatorio} caminho={caminho} />
           </div>
@@ -111,7 +151,7 @@ export function Relatorios({ relatorio, previsao, opcoes, caminho }: RelatoriosP
 
       <Inadimplencia relatorio={relatorio} />
 
-      <p className="flex items-start gap-2 text-xs text-muted">
+      <p className={cn('flex items-start gap-2', NOTA)}>
         <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>
           Os números vêm do que a plataforma registrou — fatura emitida e pagamento lançado. Não há
@@ -128,8 +168,10 @@ export function Relatorios({ relatorio, previsao, opcoes, caminho }: RelatoriosP
 // ---------------------------------------------------------------------------
 
 /**
- * Faixa única dividida, e não quatro cartões: os quatro números são leituras do
- * mesmo dinheiro, e separá-los em caixas sugeriria que são quatro assuntos.
+ * Os quatro números em cartões de KPI, os mesmos quatro de contas a receber no
+ * canvas (cobrado, recebido, em aberto, vencido): a tela de relatório e a de
+ * contas leem o mesmo dinheiro, e o desenho igual diz isso. O vencido acende a
+ * barra e o valor no tom de perigo quando há atraso.
  *
  * Só realizado. A previsão tem seção própria, e um valor projetado nesta faixa
  * seria lido como receita.
@@ -141,67 +183,44 @@ function Totais({ relatorio }: { relatorio: RelatorioFinanceiro }) {
       rotulo: 'Cobrado',
       valor: totais.cobradoCentavos,
       detalhe: `${totais.faturas} ${totais.faturas === 1 ? 'fatura' : 'faturas'}`,
-      destaque: true,
       alarme: false,
     },
     {
       rotulo: 'Recebido',
       valor: totais.recebidoCentavos,
       detalhe: 'Pagamentos que abatem',
-      destaque: false,
       alarme: false,
     },
     {
       rotulo: 'Em aberto',
       valor: totais.emAbertoCentavos,
       detalhe: 'Saldo a receber',
-      destaque: false,
       alarme: false,
     },
     {
       rotulo: 'Vencido',
       valor: totais.vencidoCentavos,
       detalhe: 'Passou do vencimento',
-      destaque: false,
       alarme: totais.vencidoCentavos > 0,
     },
   ];
 
   return (
-    <div className={CARTAO}>
-      <dl className="grid grid-cols-1 divide-y divide-line sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4">
-        {itens.map((item, indice) => (
-          <div
+    <div className="flex flex-col gap-2.5">
+      <GradeDeIndicadores>
+        {itens.map((item) => (
+          <Indicador
             key={item.rotulo}
-            className={[
-              'px-4 py-3.5',
-              indice % 2 === 1 ? 'sm:border-l sm:border-line' : '',
-              indice >= 2 ? 'sm:border-t sm:border-line lg:border-t-0' : '',
-              indice > 0 ? 'lg:border-l lg:border-line' : '',
-              indice === 2 ? 'lg:border-l lg:border-line' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-          >
-            <dt className="text-xs font-medium uppercase tracking-wide text-muted">
-              {item.rotulo}
-            </dt>
-            <dd
-              className={[
-                'mt-1 font-display tabular-nums tracking-[-0.02em]',
-                item.destaque ? 'text-2xl font-semibold' : 'text-xl font-medium',
-                item.alarme ? 'text-danger' : 'text-navy',
-              ].join(' ')}
-            >
-              {formatarReais(item.valor)}
-            </dd>
-            <p className={NOTA}>{item.detalhe}</p>
-          </div>
+            rotulo={item.rotulo}
+            valor={formatarReais(item.valor)}
+            detalhe={item.detalhe}
+            alerta={item.alarme}
+          />
         ))}
-      </dl>
-      <p className="border-t border-line px-4 py-2 text-xs text-muted">
+      </GradeDeIndicadores>
+      <p className={NOTA}>
         Período por{' '}
-        <span className="font-medium text-ink-soft">
+        <span className="font-medium text-fx-text-1">
           {ROTULO_BASE_PERIODO[relatorio.base].toLowerCase()}
         </span>
         . {EXPLICACAO_BASE_PERIODO[relatorio.base]}
@@ -227,22 +246,29 @@ function Filtros({
   const semRecorte = relatorioSemRecorte(filtro);
 
   return (
-    <section className={`${CARTAO} p-4`} aria-labelledby="rel-filtros">
-      <h2 id="rel-filtros" className={TITULO_SECAO}>
-        Recorte
-      </h2>
-      <p className={NOTA}>
+    <section className={cn(CARTAO, 'p-5 sm:p-6')} aria-labelledby="rel-filtros">
+      <div className={SECAO_CABECALHO}>
+        <h2 id="rel-filtros" className={SECAO_TITULO}>
+          Recorte
+        </h2>
+      </div>
+      <p className={cn('mt-1.5 max-w-[72ch]', SECAO_APOIO)}>
         A faixa de período incide sobre a base escolhida. Trocar a base muda quais faturas entram e
         em que mês elas aparecem.
       </p>
 
-      <form method="get" action={caminho} className="mt-3 space-y-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="space-y-1">
-            <label className={ROTULO_CAMPO} htmlFor="rel-base">
+      <form method="get" action={caminho} className="mt-4 space-y-4">
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="space-y-1.5">
+            <label className={ROTULO} htmlFor="rel-base">
               Base do período
             </label>
-            <select id="rel-base" name="base" defaultValue={filtro.base} className={CLASSE_CAMPO}>
+            <select
+              id="rel-base"
+              name="base"
+              defaultValue={filtro.base}
+              className={cn(CONTROLE, 'px-2.5')}
+            >
               {BASES_PERIODO.map((base) => (
                 <option key={base} value={base}>
                   {ROTULO_BASE_PERIODO[base]}
@@ -251,8 +277,8 @@ function Filtros({
             </select>
           </div>
 
-          <div className="space-y-1">
-            <label className={ROTULO_CAMPO} htmlFor="rel-de">
+          <div className="space-y-1.5">
+            <label className={ROTULO} htmlFor="rel-de">
               De (mês)
             </label>
             <input
@@ -260,12 +286,12 @@ function Filtros({
               name="de"
               type="month"
               defaultValue={filtro.de ?? ''}
-              className={CLASSE_CAMPO}
+              className={CONTROLE}
             />
           </div>
 
-          <div className="space-y-1">
-            <label className={ROTULO_CAMPO} htmlFor="rel-ate">
+          <div className="space-y-1.5">
+            <label className={ROTULO} htmlFor="rel-ate">
               Até (mês)
             </label>
             <input
@@ -273,19 +299,19 @@ function Filtros({
               name="ate"
               type="month"
               defaultValue={filtro.ate ?? ''}
-              className={CLASSE_CAMPO}
+              className={CONTROLE}
             />
           </div>
 
-          <div className="space-y-1">
-            <label className={ROTULO_CAMPO} htmlFor="rel-cliente">
+          <div className="space-y-1.5">
+            <label className={ROTULO} htmlFor="rel-cliente">
               Cliente
             </label>
             <select
               id="rel-cliente"
               name="cliente"
               defaultValue={filtro.cliente ?? ''}
-              className={CLASSE_CAMPO}
+              className={cn(CONTROLE, 'px-2.5')}
             >
               <option value="">Todos</option>
               {opcoes.clientes.map((cliente) => (
@@ -296,15 +322,15 @@ function Filtros({
             </select>
           </div>
 
-          <div className="space-y-1">
-            <label className={ROTULO_CAMPO} htmlFor="rel-tipo">
+          <div className="space-y-1.5">
+            <label className={ROTULO} htmlFor="rel-tipo">
               Tipo de receita
             </label>
             <select
               id="rel-tipo"
               name="tipo"
               defaultValue={filtro.tipoReceita ?? ''}
-              className={CLASSE_CAMPO}
+              className={cn(CONTROLE, 'px-2.5')}
             >
               <option value="">Todos</option>
               {TIPOS_RECEITA.map((tipo) => (
@@ -315,15 +341,15 @@ function Filtros({
             </select>
           </div>
 
-          <div className="space-y-1">
-            <label className={ROTULO_CAMPO} htmlFor="rel-situacao">
+          <div className="space-y-1.5">
+            <label className={ROTULO} htmlFor="rel-situacao">
               Status
             </label>
             <select
               id="rel-situacao"
               name="situacao"
               defaultValue={filtro.situacao ?? ''}
-              className={CLASSE_CAMPO}
+              className={cn(CONTROLE, 'px-2.5')}
             >
               <option value="">Todos</option>
               {SITUACOES_COBRANCA.map((situacao) => (
@@ -334,13 +360,13 @@ function Filtros({
             </select>
           </div>
 
-          <div className="space-y-1 sm:col-span-2">
-            <label className={ROTULO_CAMPO} htmlFor="rel-busca">
+          <div className="space-y-1.5 sm:col-span-2">
+            <label className={ROTULO} htmlFor="rel-busca">
               Buscar
             </label>
             <div className="relative">
               <Search
-                className="pointer-events-none absolute inset-y-0 left-3 my-auto h-4 w-4 text-muted"
+                className="pointer-events-none absolute inset-y-0 left-3 my-auto h-4 w-4 text-fx-text-2"
                 aria-hidden="true"
               />
               <input
@@ -349,24 +375,23 @@ function Filtros({
                 type="search"
                 defaultValue={filtro.busca}
                 placeholder="Razão social, CNPJ ou número da fatura"
-                className="h-10 w-full rounded-md border border-line-strong bg-surface pl-9 pr-3 text-[0.9375rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out placeholder:text-muted/90 hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15"
+                className={cn(CONTROLE, 'pl-9')}
               />
             </div>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Mesmo tom do "Aplicar filtros" das listas: botão neutro, porque o
+              recorte não é a ação principal da tela. */}
           <button
             type="submit"
-            className="h-10 shrink-0 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
+            className={cn(classesBotao({ variante: 'neutro', tamanho: 'md' }), 'shrink-0')}
           >
             Aplicar recorte
           </button>
           {semRecorte ? null : (
-            <Link
-              href={caminho}
-              className="inline-flex h-10 shrink-0 items-center rounded-md px-3 text-sm font-medium text-ink-soft underline-offset-4 transition-colors duration-150 hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
-            >
+            <Link href={caminho} className={LIMPAR}>
               Limpar recorte
             </Link>
           )}
@@ -388,23 +413,20 @@ function Filtros({
 function Vazio({ relatorio, caminho }: { relatorio: RelatorioFinanceiro; caminho: string }) {
   const nunca = relatorio.carteiraInteiraVazia;
   return (
-    <section className={`${CARTAO} px-6 py-14 text-center`}>
-      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-surface-sunken text-muted">
+    <section className={cn(CARTAO, VAZIO)}>
+      <span className="mb-1 flex h-11 w-11 items-center justify-center rounded-fx-pill bg-fx-bg text-fx-text-2">
         <TrendingUp className="h-5 w-5" aria-hidden="true" />
-      </div>
-      <h2 className="mt-3 text-[0.9375rem] font-medium text-ink">
+      </span>
+      <h2 className={VAZIO_TITULO}>
         {nunca ? 'Ainda não há receita para relatar' : 'Nenhuma fatura neste recorte'}
       </h2>
-      <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-muted">
+      <p className="max-w-md">
         {nunca
           ? 'Nenhuma fatura foi apresentada a nenhum cliente até agora. Quando o primeiro contrato formalizado gerar cobrança, os números aparecem aqui.'
           : 'Há faturas na carteira, mas nenhuma atende ao recorte escolhido. Amplie o período, troque a base ou limpe o recorte.'}
       </p>
       {nunca ? null : (
-        <Link
-          href={caminho}
-          className="mt-3 inline-block text-sm font-medium text-coral-text underline-offset-4 hover:underline"
-        >
+        <Link href={caminho} className={cn(LINK, 'inline-flex min-h-9 items-center')}>
           Limpar recorte
         </Link>
       )}
@@ -428,25 +450,27 @@ function PorPeriodo({
 
   return (
     <section className={CARTAO_TABELA} aria-labelledby="rel-periodo">
-      <div className={CABECALHO_CARTAO}>
-        <div>
-          <h2 id="rel-periodo" className={TITULO_SECAO}>
+      <div className={CARTAO_CABECALHO}>
+        <div className="min-w-0">
+          <h2 id="rel-periodo" className={CARTAO_TITULO}>
             Por período
           </h2>
-          <p className={NOTA}>Mês de {rotuloBase.toLowerCase()}, do mais recente para o mais antigo.</p>
+          <p className={CARTAO_SUBTITULO}>
+            Mês de {rotuloBase.toLowerCase()}, do mais recente para o mais antigo.
+          </p>
         </div>
-        <span className="text-xs tabular-nums text-muted">
+        <span className={CARTAO_META}>
           {porPeriodo.length} {porPeriodo.length === 1 ? 'mês' : 'meses'}
         </span>
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[42rem] border-collapse text-[0.8125rem]">
+        <table className={cn(TABELA, 'min-w-[42rem]')}>
           <caption className="sr-only">
             Receita por mês de {rotuloBase.toLowerCase()}, com cobrado, recebido, em aberto e
             vencido.
           </caption>
-          <thead className="border-b border-line bg-surface-sunken text-xs">
+          <thead className={THEAD}>
             <tr>
               <th scope="col" className={TH}>
                 {rotuloBase}
@@ -468,13 +492,13 @@ function PorPeriodo({
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody>
             {porPeriodo.map((linha) => (
-              <tr key={linha.chave} className="align-top hover:bg-surface-sunken/40">
-                <th scope="row" className="px-3 py-2.5 text-left font-normal">
+              <tr key={linha.chave} className={TR}>
+                <th scope="row" className={cn(TD, 'text-left font-normal')}>
                   <Link
                     href={urlDeRelatorio({ ...filtro, de: linha.chave, ate: linha.chave }, caminho)}
-                    className="font-medium tabular-nums text-ink underline-offset-4 hover:text-coral-text hover:underline"
+                    className={cn(LINK_RECORTE, 'font-semibold tabular-nums')}
                   >
                     {linha.rotulo}
                   </Link>
@@ -483,32 +507,28 @@ function PorPeriodo({
                 <td className={TD_NUM_FORTE}>{formatarReais(linha.cobradoCentavos)}</td>
                 <td className={TD_NUM}>{formatarReais(linha.recebidoCentavos)}</td>
                 <td className={TD_NUM}>{formatarReais(linha.emAbertoCentavos)}</td>
-                <td
-                  className={
-                    linha.vencidoCentavos > 0
-                      ? 'whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-danger'
-                      : TD_NUM
-                  }
-                >
+                <td className={linha.vencidoCentavos > 0 ? TD_NUM_PERIGO : TD_NUM}>
                   {formatarReais(linha.vencidoCentavos)}
                 </td>
               </tr>
             ))}
           </tbody>
-          <tfoot className="border-t border-line bg-surface-sunken/60">
-            <tr>
-              <th scope="row" className="px-3 py-2.5 text-left text-xs font-medium text-muted">
+          <tfoot className={TFOOT}>
+            <tr className={TR_PE}>
+              <th scope="row" className={TH_PE}>
                 Total do recorte
               </th>
-              <td className={`${TD_NUM} font-medium`}>{relatorio.totais.faturas}</td>
+              <td className={cn(TD_NUM, 'font-semibold text-fx-text-1')}>
+                {relatorio.totais.faturas}
+              </td>
               <td className={TD_NUM_FORTE}>{formatarReais(relatorio.totais.cobradoCentavos)}</td>
-              <td className={`${TD_NUM} font-medium`}>
+              <td className={cn(TD_NUM, 'font-semibold text-fx-text-1')}>
                 {formatarReais(relatorio.totais.recebidoCentavos)}
               </td>
-              <td className={`${TD_NUM} font-medium`}>
+              <td className={cn(TD_NUM, 'font-semibold text-fx-text-1')}>
                 {formatarReais(relatorio.totais.emAbertoCentavos)}
               </td>
-              <td className={`${TD_NUM} font-medium`}>
+              <td className={cn(TD_NUM, 'font-semibold text-fx-text-1')}>
                 {formatarReais(relatorio.totais.vencidoCentavos)}
               </td>
             </tr>
@@ -530,24 +550,24 @@ function PorCliente({
 
   return (
     <section className={CARTAO_TABELA} aria-labelledby="rel-cliente">
-      <div className={CABECALHO_CARTAO}>
-        <div>
-          <h2 id="rel-cliente" className={TITULO_SECAO}>
+      <div className={CARTAO_CABECALHO}>
+        <div className="min-w-0">
+          <h2 id="rel-cliente" className={CARTAO_TITULO}>
             Por cliente
           </h2>
-          <p className={NOTA}>Do maior valor cobrado para o menor.</p>
+          <p className={CARTAO_SUBTITULO}>Do maior valor cobrado para o menor.</p>
         </div>
-        <span className="text-xs tabular-nums text-muted">
+        <span className={CARTAO_META}>
           {porCliente.length} {porCliente.length === 1 ? 'cliente' : 'clientes'}
         </span>
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[46rem] border-collapse text-[0.8125rem]">
+        <table className={cn(TABELA, 'min-w-[46rem]')}>
           <caption className="sr-only">
             Receita por cliente, com cobrado, recebido, em aberto e vencido.
           </caption>
-          <thead className="border-b border-line bg-surface-sunken text-xs">
+          <thead className={THEAD}>
             <tr>
               <th scope="col" className={TH}>
                 Cliente
@@ -566,22 +586,21 @@ function PorCliente({
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody>
             {porCliente.map((linha) => (
-              <tr key={linha.chave} className="align-top hover:bg-surface-sunken/40">
-                <th scope="row" className="max-w-[20rem] px-3 py-2.5 text-left font-normal">
+              <tr key={linha.chave} className={TR}>
+                {/* 16rem, e não 20: com o recuo de 16 px das células e a
+                    lateral de 340, a coluna larga empurrava "Em aberto" para
+                    fora do cartão em 1440. O nome inteiro fica no `title`. */}
+                <th scope="row" className={cn(TD, 'max-w-[16rem] py-3 text-left font-normal')}>
                   <Link
                     href={urlDeRelatorio({ ...filtro, cliente: linha.chave }, caminho)}
-                    className="block truncate font-medium text-ink underline-offset-4 hover:text-coral-text hover:underline"
+                    className={cn(LINK_RECORTE, 'block font-semibold')}
                     title={linha.rotulo}
                   >
-                    {linha.rotulo}
+                    <span className="block truncate">{linha.rotulo}</span>
                   </Link>
-                  {linha.detalhe ? (
-                    <span className="block whitespace-nowrap font-mono text-xs text-ink-soft">
-                      {linha.detalhe}
-                    </span>
-                  ) : null}
+                  {linha.detalhe ? <span className={DETALHE_MONO}>{linha.detalhe}</span> : null}
                 </th>
                 <td className={TD_NUM}>{linha.faturas}</td>
                 <td className={TD_NUM_FORTE}>{formatarReais(linha.cobradoCentavos)}</td>
@@ -600,6 +619,9 @@ function PorCliente({
  * A composição da receita. A barra é proporcional ao maior tipo do recorte, e
  * não ao total: com um tipo dominante, barras sobre o total ficariam todas
  * invisíveis e a comparação entre os menores se perderia.
+ *
+ * Desenho do cartão lateral "Receita por tipo" de contas a receber no canvas:
+ * rótulo e valor na linha, barra de 6 px embaixo, borda em cima.
  */
 function PorTipoReceita({
   relatorio,
@@ -615,28 +637,30 @@ function PorTipoReceita({
   const maior = Math.max(...porTipoReceita.map((l) => l.totalCentavos), 1);
 
   return (
-    <section className={`${CARTAO} p-4`} aria-labelledby="rel-tipo">
-      <h2 id="rel-tipo" className={TITULO_SECAO}>
-        Por tipo de receita
-      </h2>
-      <p className={NOTA}>A composição inteira das faturas do recorte.</p>
-      <ul className="mt-3 divide-y divide-line">
+    <section className={CARTAO_LATERAL} aria-labelledby="rel-tipo">
+      <div>
+        <h2 id="rel-tipo" className={CARTAO_LATERAL_TITULO}>
+          Por tipo de receita
+        </h2>
+        <p className={cn('mt-0.5', TIPO.legenda)}>A composição inteira das faturas do recorte.</p>
+      </div>
+      <ul>
         {porTipoReceita.map((linha) => (
-          <li key={linha.tipo} className="py-2">
-            <div className="flex items-baseline justify-between gap-3">
+          <li key={linha.tipo} className="border-t border-fx-border py-2.5">
+            <div className="flex items-baseline justify-between gap-3 text-[13px] leading-[18px]">
               <Link
                 href={urlDeRelatorio({ ...filtro, tipoReceita: linha.tipo }, caminho)}
-                className="min-w-0 truncate text-[0.8125rem] font-medium text-ink underline-offset-4 hover:text-coral-text hover:underline"
+                className={cn(LINK_RECORTE, 'min-w-0')}
               >
-                {linha.rotulo}
+                <span className="block truncate">{linha.rotulo}</span>
               </Link>
-              <span className="shrink-0 text-right text-[0.8125rem] tabular-nums text-ink-soft">
+              <span className="shrink-0 text-right font-semibold tabular-nums text-fx-text-1">
                 {formatarReais(linha.totalCentavos)}
               </span>
             </div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-sunken">
+            <div className={cn(PROGRESSO, 'mt-1.5')}>
               <div
-                className="h-full rounded-full bg-coral/70"
+                className={PROGRESSO_BARRA}
                 style={{ width: `${Math.max(2, Math.round((linha.totalCentavos / maior) * 100))}%` }}
               />
             </div>
@@ -659,19 +683,26 @@ function PorSituacao({
   if (comFatura.length === 0) return null;
 
   return (
-    <section className={`${CARTAO} p-4`} aria-labelledby="rel-situacao">
-      <h2 id="rel-situacao" className={TITULO_SECAO}>
-        Por status
-      </h2>
-      <p className={NOTA}>
-        A contagem não muda quando você escolhe um status: ela é o que cada escolha vai mostrar.
-      </p>
-      <ul className="mt-3 divide-y divide-line">
+    <section className={CARTAO_LATERAL} aria-labelledby="rel-situacao">
+      <div>
+        <h2 id="rel-situacao" className={CARTAO_LATERAL_TITULO}>
+          Por status
+        </h2>
+        <p className={cn('mt-0.5', TIPO.legenda)}>
+          A contagem não muda quando você escolhe um status: ela é o que cada escolha vai mostrar.
+        </p>
+      </div>
+      <ul>
         {comFatura.map((linha) => (
-          <li key={linha.situacao} className="flex items-baseline justify-between gap-3 py-2">
+          <li
+            key={linha.situacao}
+            className="flex items-center justify-between gap-3 border-t border-fx-border py-2.5"
+          >
+            {/* A etiqueta é o link: o `after` estende o alvo a 36 px em volta
+                da pílula de 22. */}
             <Link
               href={urlDeRelatorio({ ...filtro, situacao: linha.situacao }, caminho)}
-              className="shrink-0 underline-offset-4 hover:underline"
+              className="relative inline-flex shrink-0 rounded-fx-pill transition-opacity duration-150 hover:opacity-80 after:absolute after:-inset-x-1 after:-inset-y-2"
             >
               <Etiqueta
                 tom={TOM_SITUACAO_COBRANCA[linha.situacao]}
@@ -680,9 +711,9 @@ function PorSituacao({
                 {linha.rotulo}
               </Etiqueta>
             </Link>
-            <span className="text-right text-[0.8125rem] tabular-nums text-ink-soft">
+            <span className="text-right text-[13px] font-semibold leading-[18px] tabular-nums text-fx-text-1">
               {formatarReais(linha.cobradoCentavos)}
-              <span className="block text-xs tabular-nums text-muted">
+              <span className={cn('block font-normal tabular-nums', TIPO.legenda)}>
                 {linha.faturas} {linha.faturas === 1 ? 'fatura' : 'faturas'}
               </span>
             </span>
@@ -708,12 +739,12 @@ function PorSituacao({
 function PrevisaoDeRecebimento({ previsao }: { previsao: Previsao }) {
   return (
     <section className={CARTAO_TABELA} aria-labelledby="rel-previsao">
-      <div className={CABECALHO_CARTAO}>
-        <div>
-          <h2 id="rel-previsao" className={TITULO_SECAO}>
+      <div className={CARTAO_CABECALHO}>
+        <div className="min-w-0">
+          <h2 id="rel-previsao" className={CARTAO_TITULO}>
             Previsão de recebimento
           </h2>
-          <p className={NOTA}>
+          <p className={CARTAO_SUBTITULO}>
             Os próximos meses, por mês de vencimento. Independe da faixa de período escolhida
             acima: o horizonte é de {previsao.de.slice(5)}/{previsao.de.slice(0, 4)} a{' '}
             {previsao.ate.slice(5)}/{previsao.ate.slice(0, 4)}.
@@ -722,7 +753,7 @@ function PrevisaoDeRecebimento({ previsao }: { previsao: Previsao }) {
       </div>
 
       {previsao.projecaoForaDoRecorte ? (
-        <div className="px-4 pt-4">
+        <div className="px-5 pt-4">
           <Aviso tom="informacao" titulo="A projeção está fora deste recorte">
             A assinatura projeta mensalidade, e o recorte pede outro tipo de receita. A coluna de
             projeção fica vazia de propósito: projetar um item que só é cobrado uma vez inventaria
@@ -732,7 +763,7 @@ function PrevisaoDeRecebimento({ previsao }: { previsao: Previsao }) {
       ) : null}
 
       {previsao.ciclosAtrasados > 0 ? (
-        <div className="px-4 pt-4">
+        <div className="px-5 pt-4">
           <Aviso tom="alerta" titulo="Há ciclos de assinatura atrasados de faturamento">
             {previsao.ciclosAtrasados}{' '}
             {previsao.ciclosAtrasados === 1
@@ -745,19 +776,19 @@ function PrevisaoDeRecebimento({ previsao }: { previsao: Previsao }) {
       ) : null}
 
       {previsao.semPrevisao ? (
-        <p className="px-4 py-6 text-center text-[0.8125rem] text-muted">
+        <p className={cn(CARTAO_VAZIO, 'text-center')}>
           Nada a receber no horizonte: nenhuma fatura a vencer e nenhuma assinatura em estado que
           cobre.
         </p>
       ) : (
         <>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[40rem] border-collapse text-[0.8125rem]">
+            <table className={cn(TABELA, 'min-w-[40rem]')}>
               <caption className="sr-only">
                 Previsão por mês de vencimento, separando o já faturado a vencer da projeção das
                 assinaturas.
               </caption>
-              <thead className="border-b border-line bg-surface-sunken text-xs">
+              <thead className={THEAD}>
                 <tr>
                   <th scope="col" className={TH}>
                     Mês
@@ -781,12 +812,12 @@ function PrevisaoDeRecebimento({ previsao }: { previsao: Previsao }) {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody>
                 {previsao.linhas.map((linha) => (
-                  <tr key={linha.competencia} className="align-top hover:bg-surface-sunken/40">
+                  <tr key={linha.competencia} className={TR}>
                     <th
                       scope="row"
-                      className="px-3 py-2.5 text-left font-medium tabular-nums text-ink"
+                      className={cn(TD, 'text-left font-semibold tabular-nums')}
                     >
                       {linha.rotulo}
                     </th>
@@ -801,9 +832,9 @@ function PrevisaoDeRecebimento({ previsao }: { previsao: Previsao }) {
                   </tr>
                 ))}
               </tbody>
-              <tfoot className="border-t border-line bg-surface-sunken/60">
-                <tr>
-                  <th scope="row" className="px-3 py-2.5 text-left text-xs font-medium text-muted">
+              <tfoot className={TFOOT}>
+                <tr className={TR_PE}>
+                  <th scope="row" className={TH_PE}>
                     Total do horizonte
                   </th>
                   <td className={TD_NUM} />
@@ -811,7 +842,7 @@ function PrevisaoDeRecebimento({ previsao }: { previsao: Previsao }) {
                     {formatarReais(previsao.totalFaturadoCentavos)}
                   </td>
                   <td className={TD_NUM} />
-                  <td className={`${TD_NUM} font-medium`}>
+                  <td className={cn(TD_NUM, 'font-semibold text-fx-text-1')}>
                     {formatarReais(previsao.totalProjetadoCentavos)}
                   </td>
                 </tr>
@@ -819,12 +850,12 @@ function PrevisaoDeRecebimento({ previsao }: { previsao: Previsao }) {
             </table>
           </div>
 
-          <div className="border-t border-line px-4 py-3">
-            <p className="max-w-prose text-xs leading-relaxed text-muted">
-              <span className="font-medium text-ink-soft">Como a projeção é calculada:</span>{' '}
+          <div className="border-t border-fx-border px-5 py-3.5">
+            <p className={cn('max-w-prose', NOTA)}>
+              <span className="font-medium text-fx-text-1">Como a projeção é calculada:</span>{' '}
               {previsao.regra}
             </p>
-            <p className="mt-1.5 text-xs text-muted">
+            <p className={cn('mt-1.5', NOTA)}>
               {previsao.semAssinaturaQueProjeta
                 ? 'Nenhuma assinatura em estado que cobre: a coluna de projeção está vazia porque não há contrato gerando ciclo, e não porque o valor seja zero.'
                 : `${previsao.assinaturas} ${previsao.assinaturas === 1 ? 'assinatura' : 'assinaturas'} em estado que cobra entraram na projeção. As duas colunas não se somam: uma é fatura, a outra é estimativa.`}
@@ -845,11 +876,11 @@ function Inadimplencia({ relatorio }: { relatorio: RelatorioFinanceiro }) {
 
   if (i.semInadimplencia) {
     return (
-      <section className={`${CARTAO} p-6 text-center`} aria-labelledby="rel-inad">
-        <h2 id="rel-inad" className={TITULO_SECAO}>
+      <section className={cn(CARTAO, 'p-6 text-center')} aria-labelledby="rel-inad">
+        <h2 id="rel-inad" className={CARTAO_TITULO}>
           Inadimplência
         </h2>
-        <p className="mx-auto mt-1 max-w-prose text-[0.8125rem] text-muted">
+        <p className={cn('mx-auto mt-1 max-w-prose', TEXTO_APOIO)}>
           {relatorio.carteiraInteiraVazia
             ? 'Não há fatura nenhuma na carteira, então não há atraso a relatar.'
             : 'Nenhuma fatura deste recorte passou do vencimento com saldo em aberto. Fatura que vence hoje não conta como atraso.'}
@@ -862,35 +893,38 @@ function Inadimplencia({ relatorio }: { relatorio: RelatorioFinanceiro }) {
 
   return (
     <section className={CARTAO_TABELA} aria-labelledby="rel-inad">
-      <div className={CABECALHO_CARTAO}>
-        <div>
-          <h2 id="rel-inad" className={TITULO_SECAO}>
+      <div className={CARTAO_CABECALHO}>
+        <div className="min-w-0">
+          <h2 id="rel-inad" className={CARTAO_TITULO}>
             Inadimplência
           </h2>
-          <p className={NOTA}>
+          <p className={CARTAO_SUBTITULO}>
             Saldo em aberto de fatura que passou do vencimento, por idade do atraso.
           </p>
         </div>
-        <span className="text-xs font-medium tabular-nums text-danger">
+        <span className="shrink-0 text-[12px] font-semibold leading-4 tabular-nums text-fx-danger-strong">
           {formatarReais(i.totalSaldoCentavos)} em {i.totalFaturas}{' '}
           {i.totalFaturas === 1 ? 'fatura' : 'faturas'}
         </span>
       </div>
 
-      <div className="border-b border-line px-4 py-3">
-        <h3 className="text-[0.8125rem] font-medium text-ink">Por idade do atraso</h3>
-        <ul className="mt-2 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+      <div className="border-b border-fx-border px-5 py-4">
+        <h3 className="text-[13px] font-semibold leading-[18px] text-fx-text-1">
+          Por idade do atraso
+        </h3>
+        <ul className="mt-2.5 grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
           {i.porFaixa.map((faixa) => (
             <li key={faixa.chave}>
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="text-[0.8125rem] text-ink-soft">{faixa.rotulo}</span>
-                <span className="shrink-0 text-right text-[0.8125rem] tabular-nums text-ink-soft">
+              <div className="flex items-baseline justify-between gap-3 text-[13px] leading-[18px]">
+                <span className="text-fx-text-2">{faixa.rotulo}</span>
+                <span className="shrink-0 text-right font-medium tabular-nums text-fx-text-1">
                   {faixa.faturas === 0 ? '—' : formatarReais(faixa.saldoCentavos)}
                 </span>
               </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-sunken">
+              {/* Barra no tom de perigo, e não na marca: aqui ela mede atraso. */}
+              <div className={cn(PROGRESSO, 'mt-1.5')}>
                 <div
-                  className="h-full rounded-full bg-danger"
+                  className="block h-full bg-fx-danger"
                   style={{
                     width:
                       faixa.saldoCentavos === 0
@@ -905,11 +939,11 @@ function Inadimplencia({ relatorio }: { relatorio: RelatorioFinanceiro }) {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[42rem] border-collapse text-[0.8125rem]">
+        <table className={cn(TABELA, 'min-w-[42rem]')}>
           <caption className="sr-only">
             Inadimplência por cliente, com saldo em aberto e o atraso mais antigo.
           </caption>
-          <thead className="border-b border-line bg-surface-sunken text-xs">
+          <thead className={THEAD}>
             <tr>
               <th scope="col" className={TH}>
                 Cliente
@@ -925,28 +959,26 @@ function Inadimplencia({ relatorio }: { relatorio: RelatorioFinanceiro }) {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody>
             {i.porCliente.map((linha) => (
-              <tr key={linha.organizationId} className="align-top hover:bg-surface-sunken/40">
-                <th scope="row" className="max-w-[20rem] px-3 py-2.5 text-left font-normal">
-                  <span className="block truncate font-medium text-ink" title={linha.cliente}>
+              <tr key={linha.organizationId} className={TR}>
+                <th scope="row" className={cn(TD, 'max-w-[20rem] py-3 text-left font-normal')}>
+                  <span className="block truncate font-semibold text-fx-text-1" title={linha.cliente}>
                     {linha.cliente}
                   </span>
                   {linha.clienteCnpjFormatado ? (
-                    <span className="block whitespace-nowrap font-mono text-xs text-ink-soft">
-                      {linha.clienteCnpjFormatado}
-                    </span>
+                    <span className={DETALHE_MONO}>{linha.clienteCnpjFormatado}</span>
                   ) : null}
                 </th>
                 <td className={TD_NUM}>{linha.faturas}</td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-danger">
-                  {formatarReais(linha.saldoCentavos)}
-                </td>
-                <td className="px-3 py-2.5">
-                  <span className="block whitespace-nowrap tabular-nums text-ink-soft">
+                <td className={TD_NUM_PERIGO}>{formatarReais(linha.saldoCentavos)}</td>
+                <td className={cn(TD, 'py-3')}>
+                  <span className="block whitespace-nowrap tabular-nums text-fx-text-1">
                     {linha.maiorAtrasoDias} {linha.maiorAtrasoDias === 1 ? 'dia' : 'dias'}
                   </span>
-                  <span className="block text-xs text-muted">{linha.rotuloFaixaMaisVelha}</span>
+                  <span className={cn('mt-0.5 block', TIPO.legenda)}>
+                    {linha.rotuloFaixaMaisVelha}
+                  </span>
                 </td>
               </tr>
             ))}

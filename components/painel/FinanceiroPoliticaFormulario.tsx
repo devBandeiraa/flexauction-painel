@@ -19,6 +19,8 @@ import {
   type EstadoPolitica,
   type Politica,
 } from '@/lib/dominio/financeiro-interno';
+import { cn } from '@/lib/utils';
+import { CARTAO, NOTA, SECAO_APOIO, SECAO_CABECALHO, SECAO_TITULO } from './estilo';
 
 export type AcaoPolitica = (
   anterior: EstadoPolitica,
@@ -124,19 +126,25 @@ export function PoliticaFormulario({
       key={alvo}
       id="formulario"
       aria-labelledby="formulario-titulo"
-      className="scroll-mt-4 rounded-lg border border-line-strong bg-surface shadow-[0_1px_3px_rgba(16,24,40,0.07)]"
+      className={cn(CARTAO, 'scroll-mt-4 p-5 sm:p-6')}
     >
-      <div className="border-b border-line px-4 py-3">
-        <h2 id="formulario-titulo" className="text-sm font-medium text-navy">
+      {/* O título leva o nome da empresa, que pode ocupar duas linhas: com
+          `flex-1` ele fica ao lado da barra em vez de cair para baixo dela, e a
+          barra acompanha a primeira linha (22 px de altura, barra de 18). */}
+      <div className={cn(SECAO_CABECALHO, 'flex-nowrap items-start before:mt-0.5')}>
+        <h2
+          id="formulario-titulo"
+          className={cn(SECAO_TITULO, 'min-w-0 flex-1 [overflow-wrap:anywhere]')}
+        >
           {vazia ? 'Definir a política' : 'Alterar a política'} de {nomeDoAlvo}
         </h2>
-        <p className="mt-0.5 text-xs text-muted">
-          Quem grava responde pela política: o seu nome, a data, o valor anterior e o novo ficam na
-          trilha de auditoria.
-        </p>
       </div>
+      <p className={cn('mt-1.5 max-w-[72ch]', SECAO_APOIO)}>
+        Quem grava responde pela política: o seu nome, a data, o valor anterior e o novo ficam na
+        trilha de auditoria.
+      </p>
 
-      <div className="space-y-4 px-4 py-4">
+      <div className="mt-4 space-y-4">
         {estado.gravado ? (
           <div ref={confirmacao} tabIndex={-1} className="focus-visible:outline-none">
             <Aviso
@@ -186,10 +194,12 @@ export function PoliticaFormulario({
           </div>
 
           <fieldset>
-            <legend className="text-[0.8125rem] font-medium text-ink">
+            <legend className="text-[12px] font-medium leading-4 text-fx-text-1">
               Quando a empresa quita o atraso
             </legend>
-            <div className="mt-2 space-y-2">
+            {/* O recuo negativo com o respiro no rótulo dá ao rádio de uma linha
+                o alvo de 36 px sem afastar as opções, como no estado do cliente. */}
+            <div className="mt-2.5 space-y-2.5 [&_label]:-my-1.5 [&_label]:py-2">
               {MODOS_REATIVACAO.map((modo) => (
                 <Radio
                   key={modo}
@@ -198,25 +208,26 @@ export function PoliticaFormulario({
                   value={modo}
                   defaultChecked={politica?.reativacao === modo}
                 >
-                  <span className="font-medium text-ink">{ROTULO_REATIVACAO[modo]}</span>
-                  <span className="mt-0.5 block text-xs text-muted">
-                    {EXPLICACAO_REATIVACAO[modo]}
-                  </span>
+                  <span className="font-medium text-fx-text-1">{ROTULO_REATIVACAO[modo]}</span>
+                  <span className={cn('mt-0.5 block', NOTA)}>{EXPLICACAO_REATIVACAO[modo]}</span>
                 </Radio>
               ))}
             </div>
             {campos[CAMPO_POLITICA.reativacao] ? (
-              <p role="alert" className="mt-2 text-xs font-medium text-danger">
+              <p
+                role="alert"
+                className="mt-2 text-[12px] font-medium leading-4 text-fx-danger-strong"
+              >
                 {campos[CAMPO_POLITICA.reativacao]}
               </p>
             ) : null}
           </fieldset>
 
-          <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+          <div className="flex flex-wrap items-center gap-3 border-t border-fx-border pt-4">
             <Enviar vazia={vazia} />
             {/* Só há o que desligar quando há política gravada. */}
             {vazia ? null : <Desligar />}
-            <p className="w-full text-xs text-muted sm:w-auto sm:flex-1">
+            <p className={cn('w-full sm:w-auto sm:flex-1', NOTA)}>
               {vazia
                 ? 'Enquanto estes campos estiverem vazios, nada é suspenso nem cancelado por atraso.'
                 : alvo === ALVO_PADRAO_FLEX
