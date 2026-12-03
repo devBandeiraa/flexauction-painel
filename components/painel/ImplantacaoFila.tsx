@@ -3,6 +3,18 @@ import { ArrowRight } from 'lucide-react';
 import { Etiqueta } from '@/components/ui/Etiqueta';
 import { ROTULO_ESTADO } from '@/lib/implantacao/estados';
 import { rotaDaImplantacao, type LinhaDaLista, type ListaDeImplantacoes } from '@/lib/implantacao/implantacao';
+import { cn } from '@/lib/utils';
+import {
+  CARTAO,
+  CARTAO_TABELA,
+  TABELA,
+  TD,
+  TH,
+  THEAD,
+  TR,
+  VAZIO,
+  VAZIO_TITULO,
+} from './estilo';
 import { tomDoChecklist, tomDoEstadoImplantacao } from './ImplantacaoTom';
 
 /**
@@ -37,11 +49,11 @@ function EstadoDaLinha({ linha }: { linha: LinhaDaLista }) {
  */
 function Checklist({ linha }: { linha: LinhaDaLista }) {
   if (linha.itens === 0) {
-    return <span className="text-muted">Sem checklist</span>;
+    return <span className="text-fx-text-2">Sem checklist</span>;
   }
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span className="tabular-nums text-ink-soft">
+      <span className="tabular-nums text-fx-text-1">
         {linha.concluidos} de {linha.itens}
       </span>
       {linha.obrigatoriosPendentes > 0 ? (
@@ -55,17 +67,20 @@ function Checklist({ linha }: { linha: LinhaDaLista }) {
   );
 }
 
-/** O nome da empresa, que é o caminho para a ficha. */
+/**
+ * O nome da empresa, que é o caminho para a ficha. Sem linha de apoio embaixo,
+ * o link ocupa os 36 px de alvo sem mudar a altura da linha da tabela.
+ */
 function Empresa({ linha }: { linha: LinhaDaLista }) {
   return (
     <Link
       href={rotaDaImplantacao(linha.organizacaoId)}
-      className="group flex items-center gap-1.5 rounded-sm font-medium text-navy underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-coral/50"
+      className="group inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-fx-sm font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 hover:text-fx-brand-magenta hover:underline"
     >
       <span className="truncate">{linha.razaoSocial}</span>
       <ArrowRight
         aria-hidden
-        className="size-3.5 shrink-0 text-muted transition-transform duration-150 group-hover:translate-x-0.5"
+        className="size-3.5 shrink-0 text-fx-text-2 transition-transform duration-150 group-hover:translate-x-0.5"
       />
     </Link>
   );
@@ -81,9 +96,9 @@ function Empresa({ linha }: { linha: LinhaDaLista }) {
  */
 function Vazio() {
   return (
-    <div className="rounded-lg border border-dashed border-line-strong bg-surface-sunken/40 px-4 py-10 text-center">
-      <p className="text-[0.9375rem] font-medium text-ink">Nenhuma empresa em implantação</p>
-      <p className="mx-auto mt-1 max-w-prose text-sm leading-relaxed text-muted">
+    <div className={cn(CARTAO, VAZIO)}>
+      <p className={VAZIO_TITULO}>Nenhuma empresa em implantação</p>
+      <p className="max-w-prose">
         A fila mostra toda empresa que deixou de ser prospect. Assim que um interessado for ganho e
         promovido a cliente, ele aparece aqui para a implantação ser aberta.
       </p>
@@ -95,60 +110,57 @@ export function ImplantacaoFila({ lista }: { lista: ListaDeImplantacoes }) {
   if (lista.linhas.length === 0) return <Vazio />;
 
   return (
-    <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+    <div className={CARTAO_TABELA}>
       {/* Desktop. `overflow-x-auto` aqui, e não no container externo, para o
           recorte arredondado continuar no lugar. */}
       <div className="hidden overflow-x-auto lg:block">
-        <table className="w-full min-w-[52rem] border-collapse text-[0.8125rem]">
+        <table className={cn(TABELA, 'min-w-[52rem]')}>
           <caption className="sr-only">
             Implantações dos clientes, {lista.linhas.length} no total, as não concluídas primeiro
           </caption>
-          <thead className="border-b border-line bg-surface-sunken/60 text-xs uppercase tracking-wide">
+          <thead className={THEAD}>
             <tr>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Empresa
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Estado
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Responsável
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Checklist
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Movimento
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody>
             {lista.linhas.map((linha) => (
-              <tr
-                key={linha.organizacaoId}
-                className="align-middle transition-colors duration-150 hover:bg-surface-sunken/50"
-              >
-                <td className="max-w-[24rem] px-3 py-2.5">
+              <tr key={linha.organizacaoId} className={TR}>
+                <td className={cn(TD, 'max-w-[24rem]')}>
                   <Empresa linha={linha} />
                 </td>
-                <td className="px-3 py-2.5">
+                <td className={TD}>
                   <EstadoDaLinha linha={linha} />
                 </td>
-                <td className="max-w-[14rem] px-3 py-2.5 text-ink-soft">
+                <td className={cn(TD, 'max-w-[14rem]')}>
                   {linha.responsavel ? (
                     <span className="block truncate">{linha.responsavel}</span>
                   ) : (
-                    <span className="text-muted">Ninguém</span>
+                    <span className="text-fx-text-2">Ninguém</span>
                   )}
                 </td>
-                <td className="px-3 py-2.5">
+                <td className={TD}>
                   <Checklist linha={linha} />
                 </td>
                 {/* A data vem pronta de `listaDeImplantacoes`, que já a
                     formatou. Reformatá-la aqui seria passar texto em
                     português para `new Date`, que devolve data inválida. */}
-                <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-soft">
-                  {linha.atualizadoEm ?? <span className="text-muted">—</span>}
+                <td className={cn(TD, 'whitespace-nowrap tabular-nums text-fx-text-2')}>
+                  {linha.atualizadoEm ?? <span>—</span>}
                 </td>
               </tr>
             ))}
@@ -157,9 +169,9 @@ export function ImplantacaoFila({ lista }: { lista: ListaDeImplantacoes }) {
       </div>
 
       {/* Celular e tablet */}
-      <ul className="divide-y divide-line lg:hidden">
+      <ul className="divide-y divide-fx-border lg:hidden">
         {lista.linhas.map((linha) => (
-          <li key={linha.organizacaoId} className="space-y-2 px-3 py-3 sm:px-4">
+          <li key={linha.organizacaoId} className="space-y-1.5 px-4 py-3">
             <div className="flex items-start justify-between gap-3">
               {/* `min-w-0` segura o `truncate` do nome: sem ele o item flex
                   nasce com a largura do conteúdo e uma razão social longa vaza
@@ -167,14 +179,14 @@ export function ImplantacaoFila({ lista }: { lista: ListaDeImplantacoes }) {
               <div className="min-w-0">
                 <Empresa linha={linha} />
               </div>
-              <span className="mt-0.5 shrink-0">
+              <span className="mt-2 shrink-0">
                 <EstadoDaLinha linha={linha} />
               </span>
             </div>
-            <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+            <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] leading-4 text-fx-text-2">
               <div className="flex min-w-0 max-w-full items-center gap-1">
                 <dt>Responsável</dt>
-                <dd className="truncate text-ink-soft">{linha.responsavel ?? 'ninguém'}</dd>
+                <dd className="truncate font-medium text-fx-text-1">{linha.responsavel ?? 'ninguém'}</dd>
               </div>
               <div className="flex min-w-0 max-w-full items-center gap-1">
                 <dt className="sr-only">Checklist</dt>

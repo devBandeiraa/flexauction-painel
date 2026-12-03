@@ -9,6 +9,8 @@ import { AreaTexto } from '@/components/ui/AreaTexto';
 import { Botao } from '@/components/ui/Botao';
 import { Campo } from '@/components/ui/Campo';
 import { Selecao } from '@/components/ui/Selecao';
+import { cn } from '@/lib/utils';
+import { CARTAO, SECAO_APOIO, SECAO_CABECALHO, SECAO_TITULO } from './estilo';
 import {
   APOIO_TIPO_RELEASE,
   LIMITES_RELEASE,
@@ -67,19 +69,18 @@ export function ReleaseCadastro({
   }
 
   return (
-    <section
-      aria-labelledby="rel-nova-titulo"
-      className="space-y-4 rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5"
-    >
+    <section aria-labelledby="rel-nova-titulo" className={cn(CARTAO, 'flex flex-col gap-4 p-5 sm:p-6')}>
       <div className="flex items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h2 id="rel-nova-titulo" className="text-[0.9375rem] font-medium text-ink">
-            Nova versão
-          </h2>
-          <p className="max-w-prose text-sm leading-relaxed text-muted">
-            Ela nasce como rascunho. As notas de versão e as atualizações dos clientes entram na
-            ficha dela.
-          </p>
+        <div className={cn(SECAO_CABECALHO, 'min-w-0 flex-nowrap items-start before:mt-0.5')}>
+          <div className="min-w-0">
+            <h2 id="rel-nova-titulo" className={SECAO_TITULO}>
+              Nova versão
+            </h2>
+            <p className={cn('mt-1 max-w-prose', SECAO_APOIO)}>
+              Ela nasce como rascunho. As notas de versão e as atualizações dos clientes entram na
+              ficha dela.
+            </p>
+          </div>
         </div>
         <Botao variante="fantasma" onClick={() => setAberto(false)}>
           <X aria-hidden className="size-4" />

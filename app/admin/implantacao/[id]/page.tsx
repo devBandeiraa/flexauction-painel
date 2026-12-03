@@ -3,7 +3,10 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { ImplantacaoFicha } from '@/components/painel/ImplantacaoFicha';
+import { TIPO } from '@/components/painel/estilo';
+import { classesBotao } from '@/components/ui/Botao';
 import { Etiqueta } from '@/components/ui/Etiqueta';
+import { cn } from '@/lib/utils';
 import { ROTA_IMPLANTACAO, fichaDeImplantacao, rotaDaImplantacao } from '@/lib/implantacao/implantacao';
 import { eStatusCliente, rotuloInternoCliente } from '@/lib/dominio/cliente-status';
 import { tomDoEstadoCliente } from '@/components/ui/tom-cliente';
@@ -45,33 +48,32 @@ export default function FichaDeImplantacaoPage({ params }: Params) {
   if (!ficha) notFound();
 
   return moldura(
-    <div className="mx-auto w-full max-w-[64rem] space-y-6">
-      <Link
-        href={ROTA_IMPLANTACAO}
-        className="group inline-flex items-center gap-1.5 rounded-sm text-[0.8125rem] text-muted underline-offset-4 outline-none hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-coral/50"
-      >
-        <ArrowLeft
-          aria-hidden
-          className="size-3.5 transition-transform duration-150 group-hover:-translate-x-0.5"
-        />
-        Todas as implantações
-      </Link>
+    <div className="flex flex-col gap-5">
+      {/* Voltar ao lado do título, como no canvas e nas outras fichas: botão
+          secundário com o nome de onde volta. */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
+        <Link
+          href={ROTA_IMPLANTACAO}
+          className={cn(classesBotao({ variante: 'neutro', tamanho: 'md' }), 'shrink-0')}
+        >
+          <ArrowLeft aria-hidden className="h-4 w-4" />
+          Todas as implantações
+        </Link>
 
-      <div className="space-y-2">
-        <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-          {ficha.razaoSocial}
-        </h1>
-        <div className="flex flex-wrap items-center gap-2">
-          {/* O rótulo interno, e não o status cru do banco: "EM_IMPLANTACAO" é
-              nome de coluna, não é o que a equipe chama a situação. */}
-          {eStatusCliente(ficha.statusCliente) ? (
-            <Etiqueta tom={tomDoEstadoCliente(ficha.statusCliente)}>
-              {rotuloInternoCliente(ficha.statusCliente)}
-            </Etiqueta>
-          ) : null}
-          {ficha.podeEditar ? null : (
-            <span className="text-xs text-muted">Somente leitura para o seu perfil</span>
-          )}
+        <div className="min-w-0 flex-1 basis-[240px]">
+          <h1 className={cn(TIPO.h1, '[overflow-wrap:anywhere]')}>{ficha.razaoSocial}</h1>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {/* O rótulo interno, e não o status cru do banco: "EM_IMPLANTACAO" é
+                nome de coluna, não é o que a equipe chama a situação. */}
+            {eStatusCliente(ficha.statusCliente) ? (
+              <Etiqueta tom={tomDoEstadoCliente(ficha.statusCliente)}>
+                {rotuloInternoCliente(ficha.statusCliente)}
+              </Etiqueta>
+            ) : null}
+            {ficha.podeEditar ? null : (
+              <span className={TIPO.legenda}>Somente leitura para o seu perfil</span>
+            )}
+          </div>
         </div>
       </div>
 

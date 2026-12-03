@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { PAGINA_APOIO, TIPO } from '@/components/painel/estilo';
+import { cn } from '@/lib/utils';
 import { SuporteAbas } from '@/components/painel/SuporteAbas';
 import { SuporteComunicados } from '@/components/painel/SuporteComunicados';
 import { comunicadosDoPainel, ROTA_COMUNICADOS } from '@/lib/suporte/conteudo';
@@ -31,19 +33,17 @@ export default function ComunicadosDoSuportePage() {
   const dados = comunicadosDoPainel(db, ctx);
 
   return moldura(
-    <div className="mx-auto w-full max-w-[90rem] space-y-6">
+    <div className="flex flex-col gap-5">
       <SuporteAbas atual={ROTA_COMUNICADOS} />
 
-      <div className="space-y-1">
-        <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-          Comunicados
-        </h1>
-        <p className="max-w-prose text-sm leading-relaxed text-muted">
+      <div className="min-w-0">
+        <h1 className={TIPO.h1}>Comunicados</h1>
+        <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
           O que a Central mostra às empresas sobre janela de manutenção, indisponibilidade e versão
           nova. O comunicado nasce rascunho; publicar é um segundo ato, e ele some da Central no
           instante em que você o recolhe ou a vigência termina.
         </p>
-        <p className="text-xs tabular-nums text-muted">
+        <p className={cn('mt-1.5 tabular-nums', TIPO.legenda)}>
           {dados.itens.length === 0
             ? 'Nenhum comunicado cadastrado'
             : `${dados.ativos} ${dados.ativos === 1 ? 'ativo' : 'ativos'} · ${

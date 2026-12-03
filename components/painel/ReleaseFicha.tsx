@@ -34,6 +34,36 @@ import {
   type EstadoReleaseTela,
 } from '@/lib/releases/releases-tipos';
 import { tomDoEstadoDeploy, tomDoTipoNota, tomDoTipoRelease } from './ReleaseTom';
+import { cn } from '@/lib/utils';
+import {
+  CAIXA,
+  CALLOUT,
+  CALLOUT_PERIGO,
+  CARTAO,
+  NOTA,
+  SECAO_APOIO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TIPO,
+  VAZIO,
+  VAZIO_TITULO,
+} from './estilo';
+
+/** Cada parte da ficha (a versão, as notas, a cobertura) é um cartão. */
+const CARTAO_SECAO = cn(CARTAO, 'flex flex-col gap-4 p-5 sm:p-6');
+/** Linha do título da seção, com a ação dela à direita. */
+const CABECALHO_SECAO = 'flex flex-wrap items-start justify-between gap-3';
+/** Barra de seção com título e apoio em duas linhas: a barra acompanha o título. */
+const SECAO_COM_APOIO = cn(
+  SECAO_CABECALHO,
+  'min-w-0 flex-1 basis-[16rem] flex-nowrap items-start before:mt-0.5',
+);
+/** Formulário aberto dentro de um cartão: caixa no fundo da página. */
+const FORMULARIO_EM_CAIXA = cn(CAIXA, 'space-y-4 p-4 sm:p-5');
+/** Lista de linhas dentro de um cartão (notas de um tipo, cobertura). */
+const LISTA = 'divide-y divide-fx-border overflow-hidden rounded-fx-md border border-fx-border';
+/** Estado vazio dentro de um cartão. */
+const VAZIO_NA_SECAO = cn(CAIXA, VAZIO, 'py-8');
 
 export type AcaoRelease = (
   anterior: EstadoReleaseTela,
@@ -173,11 +203,13 @@ function Identificacao({
   }, [estado.feito, estado.tentativa]);
 
   return (
-    <section aria-labelledby="rel-dados-titulo" className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 id="rel-dados-titulo" className="text-[0.9375rem] font-medium text-ink">
-          A versão
-        </h2>
+    <section aria-labelledby="rel-dados-titulo" className={CARTAO_SECAO}>
+      <div className={cn(CABECALHO_SECAO, 'items-center')}>
+        <div className={SECAO_CABECALHO}>
+          <h2 id="rel-dados-titulo" className={SECAO_TITULO}>
+            A versão
+          </h2>
+        </div>
         {ficha.podeEditar && !aberto ? (
           <Botao variante="neutro" onClick={() => setAberto(true)}>
             <Pencil aria-hidden className="size-3.5" />
@@ -191,7 +223,7 @@ function Identificacao({
       {aberto ? (
         <form
           action={enviar}
-          className="space-y-4 rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5"
+          className="space-y-4"
         >
           <input type="hidden" name={CAMPOS_RELEASE.csrf} value={tokenCsrf} />
           <input type="hidden" name={CAMPOS_RELEASE.release} value={ficha.id} />
@@ -266,32 +298,32 @@ function Identificacao({
           </div>
         </form>
       ) : (
-        <dl className="grid gap-x-6 gap-y-3 rounded-lg border border-line bg-surface p-4 text-sm shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:grid-cols-2 sm:p-5">
-          <div className="space-y-0.5">
-            <dt className="text-xs uppercase tracking-wide text-muted">Tamanho da mudança</dt>
+        <dl className="grid gap-x-6 gap-y-4 text-[13px] leading-[18px] sm:grid-cols-2">
+          <div className="space-y-1">
+            <dt className={TIPO.overline}>Tamanho da mudança</dt>
             <dd>
               <Etiqueta tom={tomDoTipoRelease(ficha.tipo)}>
                 {ROTULO_TIPO_RELEASE[ficha.tipo]}
               </Etiqueta>
             </dd>
           </div>
-          <div className="space-y-0.5">
-            <dt className="text-xs uppercase tracking-wide text-muted">Publicação</dt>
-            <dd className="tabular-nums text-ink-soft">
-              {ficha.publicadoEm ?? <span className="text-muted">Rascunho, ainda não publicada</span>}
+          <div className="space-y-1">
+            <dt className={TIPO.overline}>Publicação</dt>
+            <dd className="tabular-nums text-fx-text-1">
+              {ficha.publicadoEm ?? <span className="text-fx-text-2">Rascunho, ainda não publicada</span>}
             </dd>
           </div>
-          <div className="space-y-0.5 sm:col-span-2">
-            <dt className="text-xs uppercase tracking-wide text-muted">Resumo</dt>
-            <dd className="leading-relaxed text-ink-soft [overflow-wrap:anywhere]">
-              {ficha.resumo ?? <span className="text-muted">Sem resumo</span>}
+          <div className="space-y-1 sm:col-span-2">
+            <dt className={TIPO.overline}>Resumo</dt>
+            <dd className="text-fx-text-1 [overflow-wrap:anywhere]">
+              {ficha.resumo ?? <span className="text-fx-text-2">Sem resumo</span>}
             </dd>
           </div>
-          <div className="space-y-0.5 sm:col-span-2">
-            <dt className="text-xs uppercase tracking-wide text-muted">Estratégia de rollback</dt>
-            <dd className="whitespace-pre-line leading-relaxed text-ink-soft [overflow-wrap:anywhere]">
+          <div className="space-y-1 sm:col-span-2">
+            <dt className={TIPO.overline}>Estratégia de rollback</dt>
+            <dd className="whitespace-pre-line text-fx-text-1 [overflow-wrap:anywhere]">
               {ficha.estrategiaRollback ?? (
-                <span className="text-muted">
+                <span className="text-fx-text-2">
                   Nenhuma escrita. Enquanto ela faltar, quem precisar reverter uma atualização desta
                   versão vai decidir o procedimento na hora.
                 </span>
@@ -337,7 +369,7 @@ function FormularioDeNota({
   return (
     <form
       action={enviar}
-      className="space-y-4 rounded-lg border border-line bg-surface-sunken/40 p-4 sm:p-5"
+      className={FORMULARIO_EM_CAIXA}
     >
       <input type="hidden" name={CAMPOS_RELEASE.csrf} value={tokenCsrf} />
       <input type="hidden" name={CAMPOS_RELEASE.release} value={releaseId} />
@@ -418,7 +450,7 @@ function RemoverNota({
         <span className="sr-only sm:not-sr-only">Retirar</span>
       </Enviar>
       {estado.erro ? (
-        <p className="mt-1 text-xs text-danger" role="alert">
+        <p className="mt-1 text-[12px] leading-4 text-fx-danger-strong" role="alert">
           {estado.erro}
         </p>
       ) : null}
@@ -448,16 +480,18 @@ function Notas({
   const grupos = notasPorTipo(ficha.notas);
 
   return (
-    <section aria-labelledby="rel-notas-titulo" className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h2 id="rel-notas-titulo" className="text-[0.9375rem] font-medium text-ink">
-            Notas de versão
-          </h2>
-          <p className="max-w-prose text-sm leading-relaxed text-muted">
-            O que esta versão entrega, do ponto de vista de quem usa o sistema: funcionalidade,
-            melhoria e correção.
-          </p>
+    <section aria-labelledby="rel-notas-titulo" className={CARTAO_SECAO}>
+      <div className={CABECALHO_SECAO}>
+        <div className={SECAO_COM_APOIO}>
+          <div className="min-w-0">
+            <h2 id="rel-notas-titulo" className={SECAO_TITULO}>
+              Notas de versão
+            </h2>
+            <p className={cn('mt-1 max-w-prose', SECAO_APOIO)}>
+              O que esta versão entrega, do ponto de vista de quem usa o sistema: funcionalidade,
+              melhoria e correção.
+            </p>
+          </div>
         </div>
         {ficha.podeEditar && !acrescentando ? (
           <Botao variante="neutro" onClick={() => setAcrescentando(true)}>
@@ -478,9 +512,9 @@ function Notas({
       ) : null}
 
       {ficha.notas.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-line-strong bg-surface-sunken/40 px-4 py-8 text-center">
-          <p className="text-[0.9375rem] font-medium text-ink">Nenhuma nota escrita</p>
-          <p className="mx-auto mt-1 max-w-prose text-sm leading-relaxed text-muted">
+        <div className={VAZIO_NA_SECAO}>
+          <p className={VAZIO_TITULO}>Nenhuma nota escrita</p>
+          <p className="max-w-prose">
             Sem nota, quem for atualizar o ambiente de um cliente não tem o que dizer a ele sobre o
             que muda.
           </p>
@@ -489,11 +523,11 @@ function Notas({
         <div className="space-y-5">
           {grupos.map((grupo) => (
             <div key={grupo.tipo} className="space-y-2">
-              <h3 className="flex items-center gap-2 text-xs uppercase tracking-wide text-muted">
+              <h3 className={cn('flex items-center gap-2 font-medium', TIPO.legenda)}>
                 <Etiqueta tom={tomDoTipoNota(grupo.tipo)}>{ROTULO_TIPO_NOTA[grupo.tipo]}</Etiqueta>
                 <span className="tabular-nums">{grupo.notas.length}</span>
               </h3>
-              <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+              <ul className={LISTA}>
                 {grupo.notas.map((nota) =>
                   editando === nota.id ? (
                     <li key={nota.id} className="p-3 sm:p-4">
@@ -508,14 +542,14 @@ function Notas({
                   ) : (
                     <li
                       key={nota.id}
-                      className="flex items-start justify-between gap-3 px-3 py-3 transition-colors duration-150 hover:bg-surface-sunken/50 sm:px-4"
+                      className="flex items-start justify-between gap-3 px-4 py-3 transition-colors duration-150 hover:bg-fx-surface-hover"
                     >
                       <div className="min-w-0 space-y-1">
-                        <p className="text-sm font-medium text-ink [overflow-wrap:anywhere]">
+                        <p className="text-[13px] font-semibold leading-[18px] text-fx-text-1 [overflow-wrap:anywhere]">
                           {nota.titulo}
                         </p>
                         {nota.detalhe ? (
-                          <p className="whitespace-pre-line text-xs leading-relaxed text-muted [overflow-wrap:anywhere]">
+                          <p className={cn('whitespace-pre-line [overflow-wrap:anywhere]', NOTA)}>
                             {nota.detalhe}
                           </p>
                         ) : null}
@@ -592,7 +626,7 @@ function Agendar({
   return (
     <form
       action={enviar}
-      className="space-y-4 rounded-lg border border-line bg-surface-sunken/40 p-4 sm:p-5"
+      className={FORMULARIO_EM_CAIXA}
     >
       <input type="hidden" name={CAMPOS_RELEASE.csrf} value={tokenCsrf} />
       <input type="hidden" name={CAMPOS_RELEASE.release} value={ficha.id} />
@@ -690,7 +724,7 @@ function AvancarAtualizacao({
 
   if (atualizacao.proximos.length === 0) {
     return (
-      <p className="text-xs leading-relaxed text-muted">
+      <p className={NOTA}>
         Revertido é o fim desta linha. Subir a mesma versão de novo é uma atualização nova, com
         janela própria.
       </p>
@@ -764,13 +798,13 @@ function LinhaDaCobertura({
   tokenCsrf: string;
 }) {
   return (
-    <li className="space-y-3 px-3 py-3 sm:px-4">
+    <li className="space-y-3 px-4 py-3.5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 space-y-0.5">
-          <p className="text-sm font-medium text-ink [overflow-wrap:anywhere]">
+          <p className="text-[13px] font-semibold leading-[18px] text-fx-text-1 [overflow-wrap:anywhere]">
             {atualizacao.razaoSocial}
           </p>
-          <p className="text-xs text-muted [overflow-wrap:anywhere]">
+          <p className={cn('[overflow-wrap:anywhere]', TIPO.legenda)}>
             {atualizacao.ambienteNome ?? 'Sem ambiente definido'}
           </p>
         </div>
@@ -779,44 +813,44 @@ function LinhaDaCobertura({
         </Etiqueta>
       </div>
 
-      <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+      <dl className={cn('flex flex-wrap gap-x-4 gap-y-1', TIPO.legenda)}>
         <div className="flex items-center gap-1">
           <dt>Janela</dt>
-          <dd className="tabular-nums text-ink-soft">{atualizacao.agendadoPara}</dd>
+          <dd className="tabular-nums text-fx-text-1">{atualizacao.agendadoPara}</dd>
         </div>
         {atualizacao.iniciadoEm ? (
           <div className="flex items-center gap-1">
             <dt>Início</dt>
-            <dd className="tabular-nums text-ink-soft">{atualizacao.iniciadoEm}</dd>
+            <dd className="tabular-nums text-fx-text-1">{atualizacao.iniciadoEm}</dd>
           </div>
         ) : null}
         {atualizacao.concluidoEm ? (
           <div className="flex items-center gap-1">
             <dt>Fim</dt>
-            <dd className="tabular-nums text-ink-soft">{atualizacao.concluidoEm}</dd>
+            <dd className="tabular-nums text-fx-text-1">{atualizacao.concluidoEm}</dd>
           </div>
         ) : null}
         {atualizacao.revertidoEm ? (
           <div className="flex items-center gap-1">
             <dt>Revertido</dt>
-            <dd className="tabular-nums text-ink-soft">{atualizacao.revertidoEm}</dd>
+            <dd className="tabular-nums text-fx-text-1">{atualizacao.revertidoEm}</dd>
           </div>
         ) : null}
       </dl>
 
       {atualizacao.causaFalha ? (
-        <div className="space-y-0.5 rounded-md border border-danger/25 bg-danger-bg px-3 py-2">
-          <p className="text-xs uppercase tracking-wide text-danger">
+        <div className={cn(CALLOUT, CALLOUT_PERIGO, 'flex-col gap-0.5 px-3 py-2')}>
+          <p className={cn(TIPO.overline, 'text-current')}>
             Causa da falha{atualizacao.falhouEm ? ` · ${atualizacao.falhouEm}` : ''}
           </p>
-          <p className="whitespace-pre-line text-xs leading-relaxed text-danger [overflow-wrap:anywhere]">
+          <p className="whitespace-pre-line text-[12px] leading-[18px] [overflow-wrap:anywhere]">
             {atualizacao.causaFalha}
           </p>
         </div>
       ) : null}
 
       {atualizacao.observacao ? (
-        <p className="whitespace-pre-line text-xs leading-relaxed text-muted [overflow-wrap:anywhere]">
+        <p className={cn('whitespace-pre-line [overflow-wrap:anywhere]', NOTA)}>
           {atualizacao.observacao}
         </p>
       ) : null}
@@ -853,33 +887,35 @@ function Cobertura({
   const [agendando, setAgendando] = React.useState(false);
 
   return (
-    <section aria-labelledby="rel-cobertura-titulo" className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h2 id="rel-cobertura-titulo" className="text-[0.9375rem] font-medium text-ink">
-            Quem recebeu esta versão
-          </h2>
-          <p className="max-w-prose text-sm leading-relaxed text-muted">
-            O registro do que a equipe fez em cada ambiente. Nada aqui executa a atualização: quem
-            muda o ambiente é a operação, e esta tela guarda a janela, o resultado e a causa de uma
-            falha.
-          </p>
-          <p className="text-xs tabular-nums text-muted">
-            {ficha.cobertura.concluidos === 0
-              ? 'Nenhum ambiente nesta versão'
-              : `${ficha.cobertura.clientes} ${
-                  ficha.cobertura.clientes === 1 ? 'cliente' : 'clientes'
-                } · ${ficha.cobertura.concluidos} ${
-                  ficha.cobertura.concluidos === 1 ? 'ambiente' : 'ambientes'
-                }`}
-            {ficha.cobertura.emAberto > 0 ? ` · ${ficha.cobertura.emAberto} em aberto` : ''}
-            {ficha.cobertura.falhas > 0 ? ` · ${ficha.cobertura.falhas} com falha` : ''}
-            {ficha.cobertura.revertidos > 0
-              ? ` · ${ficha.cobertura.revertidos} ${
-                  ficha.cobertura.revertidos === 1 ? 'revertido' : 'revertidos'
-                }`
-              : ''}
-          </p>
+    <section aria-labelledby="rel-cobertura-titulo" className={CARTAO_SECAO}>
+      <div className={CABECALHO_SECAO}>
+        <div className={SECAO_COM_APOIO}>
+          <div className="min-w-0">
+            <h2 id="rel-cobertura-titulo" className={SECAO_TITULO}>
+              Quem recebeu esta versão
+            </h2>
+            <p className={cn('mt-1 max-w-prose', SECAO_APOIO)}>
+              O registro do que a equipe fez em cada ambiente. Nada aqui executa a atualização: quem
+              muda o ambiente é a operação, e esta tela guarda a janela, o resultado e a causa de uma
+              falha.
+            </p>
+            <p className={cn('mt-1.5 font-medium tabular-nums', TIPO.legenda, 'text-fx-text-1')}>
+              {ficha.cobertura.concluidos === 0
+                ? 'Nenhum ambiente nesta versão'
+                : `${ficha.cobertura.clientes} ${
+                    ficha.cobertura.clientes === 1 ? 'cliente' : 'clientes'
+                  } · ${ficha.cobertura.concluidos} ${
+                    ficha.cobertura.concluidos === 1 ? 'ambiente' : 'ambientes'
+                  }`}
+              {ficha.cobertura.emAberto > 0 ? ` · ${ficha.cobertura.emAberto} em aberto` : ''}
+              {ficha.cobertura.falhas > 0 ? ` · ${ficha.cobertura.falhas} com falha` : ''}
+              {ficha.cobertura.revertidos > 0
+                ? ` · ${ficha.cobertura.revertidos} ${
+                    ficha.cobertura.revertidos === 1 ? 'revertido' : 'revertidos'
+                  }`
+                : ''}
+            </p>
+          </div>
         </div>
         {ficha.podeEditar && !agendando ? (
           <Botao variante="neutro" onClick={() => setAgendando(true)}>
@@ -899,16 +935,16 @@ function Cobertura({
       ) : null}
 
       {ficha.atualizacoes.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-line-strong bg-surface-sunken/40 px-4 py-8 text-center">
-          <p className="text-[0.9375rem] font-medium text-ink">Nenhuma atualização registrada</p>
-          <p className="mx-auto mt-1 max-w-prose text-sm leading-relaxed text-muted">
+        <div className={VAZIO_NA_SECAO}>
+          <p className={VAZIO_TITULO}>Nenhuma atualização registrada</p>
+          <p className="max-w-prose">
             {ficha.rascunho
               ? 'Esta versão ainda é rascunho. Publique-a quando as notas estiverem escritas e agende a primeira janela.'
               : 'Agende a janela combinada com o primeiro cliente e registre o resultado quando a atualização acontecer.'}
           </p>
         </div>
       ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <ul className={LISTA}>
           {ficha.atualizacoes.map((atualizacao) => (
             <LinhaDaCobertura
               key={atualizacao.id}
@@ -935,7 +971,7 @@ export function ReleaseFicha({
   tokenCsrf: string;
 }) {
   return (
-    <div className="space-y-8">
+    <div className="flex flex-col gap-5">
       {ficha.rascunho ? (
         <Aviso tom="informacao" titulo="Esta versão é um rascunho">
           Ela não foi publicada: escreva as notas, confira a estratégia de rollback e preencha a

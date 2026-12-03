@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { PAGINA_APOIO, TIPO } from '@/components/painel/estilo';
+import { cn } from '@/lib/utils';
 import { SuporteAbas } from '@/components/painel/SuporteAbas';
 import { SuporteConhecimento } from '@/components/painel/SuporteConhecimento';
 import { conhecimentoDoPainel, ROTA_CONHECIMENTO } from '@/lib/suporte/conteudo';
@@ -29,18 +31,16 @@ export default function ConhecimentoDoSuportePage() {
   const dados = conhecimentoDoPainel(db, ctx);
 
   return moldura(
-    <div className="mx-auto w-full max-w-[90rem] space-y-6">
+    <div className="flex flex-col gap-5">
       <SuporteAbas atual={ROTA_CONHECIMENTO} />
 
-      <div className="space-y-1">
-        <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-          Base de conhecimento
-        </h1>
-        <p className="max-w-prose text-sm leading-relaxed text-muted">
+      <div className="min-w-0">
+        <h1 className={TIPO.h1}>Base de conhecimento</h1>
+        <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
           Os artigos, vídeos e perguntas frequentes que a ajuda da Central mostra. Cada verbete
           nasce rascunho e só aparece para o cliente depois de publicado.
         </p>
-        <p className="text-xs tabular-nums text-muted">
+        <p className={cn('mt-1.5 tabular-nums', TIPO.legenda)}>
           {dados.itens.length === 0
             ? 'Nenhum verbete cadastrado'
             : `${dados.publicados} ${

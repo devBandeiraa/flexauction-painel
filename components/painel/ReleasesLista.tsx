@@ -1,9 +1,25 @@
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Package } from 'lucide-react';
 import { Etiqueta } from '@/components/ui/Etiqueta';
 import { ROTULO_TIPO_RELEASE } from '@/lib/releases/estados';
 import { rotaDoRelease, type LinhaDeRelease, type ListaDeReleases } from '@/lib/releases/releases';
 import { tomDoTipoRelease } from './ReleaseTom';
+import { cn } from '@/lib/utils';
+import {
+  CARTAO,
+  CARTAO_TABELA,
+  TABELA,
+  TD,
+  TH,
+  THEAD,
+  TIPO,
+  TR,
+  VAZIO,
+  VAZIO_TITULO,
+} from './estilo';
+
+/** O resumo da versão: 12/16 em text-2, até duas linhas. */
+const RESUMO = 'text-[12px] leading-4 text-fx-text-2 [overflow-wrap:anywhere]';
 
 /**
  * A lista de versões do produto (tarefa 6.16, seção 6.9).
@@ -18,12 +34,12 @@ function Versao({ linha }: { linha: LinhaDeRelease }) {
   return (
     <Link
       href={rotaDoRelease(linha.id)}
-      className="group flex items-center gap-1.5 rounded-sm font-medium tabular-nums text-navy underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-coral/50"
+      className="group flex items-center gap-1.5 rounded-fx-sm font-semibold tabular-nums text-fx-text-1 underline-offset-2 transition-colors duration-150 hover:text-fx-brand-magenta hover:underline"
     >
       <span className="truncate">{linha.versao}</span>
       <ArrowRight
         aria-hidden
-        className="size-3.5 shrink-0 text-muted transition-transform duration-150 group-hover:translate-x-0.5"
+        className="size-3.5 shrink-0 text-fx-text-2 transition-transform duration-150 group-hover:translate-x-0.5"
       />
     </Link>
   );
@@ -40,7 +56,7 @@ function Publicacao({ linha }: { linha: LinhaDeRelease }) {
   if (linha.rascunho) {
     return <Etiqueta tom="informacao">Rascunho</Etiqueta>;
   }
-  return <span className="tabular-nums text-ink-soft">{linha.publicadoEm}</span>;
+  return <span className="tabular-nums text-fx-text-1">{linha.publicadoEm}</span>;
 }
 
 /**
@@ -55,12 +71,12 @@ function Publicacao({ linha }: { linha: LinhaDeRelease }) {
  */
 function Cobertura({ linha }: { linha: LinhaDeRelease }) {
   if (linha.concluidos === 0 && linha.emAberto === 0 && linha.falhas === 0) {
-    return <span className="text-muted">Ninguém ainda</span>;
+    return <span className="text-fx-text-2">Ninguém ainda</span>;
   }
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {linha.concluidos > 0 ? (
-        <span className="tabular-nums text-ink-soft">
+        <span className="tabular-nums text-fx-text-1">
           {linha.clientes} {linha.clientes === 1 ? 'cliente' : 'clientes'}
         </span>
       ) : null}
@@ -68,7 +84,7 @@ function Cobertura({ linha }: { linha: LinhaDeRelease }) {
           com o que já está executando, e chamar de agendada uma atualização em
           curso é a tela afirmando o estado errado. */}
       {linha.emAberto > 0 ? (
-        <span className="tabular-nums text-muted">{linha.emAberto} em aberto</span>
+        <span className="tabular-nums text-fx-text-2">{linha.emAberto} em aberto</span>
       ) : null}
       {linha.falhas > 0 ? (
         <Etiqueta tom="erro">
@@ -88,9 +104,12 @@ function Cobertura({ linha }: { linha: LinhaDeRelease }) {
  */
 function Vazio() {
   return (
-    <div className="rounded-lg border border-dashed border-line-strong bg-surface-sunken/40 px-4 py-10 text-center">
-      <p className="text-[0.9375rem] font-medium text-ink">Nenhuma versão cadastrada</p>
-      <p className="mx-auto mt-1 max-w-prose text-sm leading-relaxed text-muted">
+    <div className={cn(CARTAO, VAZIO)}>
+      <span className="mb-1 flex h-11 w-11 items-center justify-center rounded-fx-pill bg-fx-bg text-fx-text-2">
+        <Package className="h-5 w-5" aria-hidden="true" />
+      </span>
+      <p className={VAZIO_TITULO}>Nenhuma versão cadastrada</p>
+      <p className="max-w-prose">
         Cadastre a versão com o número e o tamanho da mudança. Ela nasce como rascunho: as notas
         entram na ficha dela, e a publicação é o último passo, quando a versão está pronta para ir
         aos ambientes.
@@ -103,60 +122,59 @@ export function ReleasesLista({ lista }: { lista: ListaDeReleases }) {
   if (lista.linhas.length === 0) return <Vazio />;
 
   return (
-    <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+    <div className={CARTAO_TABELA}>
       {/* Desktop. `overflow-x-auto` aqui, e não no container externo, para o
           recorte arredondado continuar no lugar. */}
       <div className="hidden overflow-x-auto lg:block">
-        <table className="w-full min-w-[48rem] border-collapse text-[0.8125rem]">
+        <table className={cn(TABELA, 'min-w-[48rem]')}>
           <caption className="sr-only">
             Versões do produto, {lista.linhas.length} no total, rascunho primeiro e as publicadas da
             mais recente para a mais antiga
           </caption>
-          <thead className="border-b border-line bg-surface-sunken/60 text-xs uppercase tracking-wide">
+          <thead className={THEAD}>
             <tr>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Versão
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Mudança
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Publicação
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Notas
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Onde chegou
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody>
             {lista.linhas.map((linha) => (
-              <tr
-                key={linha.id}
-                className="align-middle transition-colors duration-150 hover:bg-surface-sunken/50"
-              >
-                <td className="max-w-[16rem] px-3 py-2.5">
+              <tr key={linha.id} className={cn(TR, 'align-middle')}>
+                <td className={cn(TD, 'max-w-[16rem] py-3')}>
                   <Versao linha={linha} />
                   {linha.resumo ? (
-                    <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted [overflow-wrap:anywhere]">
-                      {linha.resumo}
-                    </p>
+                    <p className={cn('mt-0.5 line-clamp-2', RESUMO)}>{linha.resumo}</p>
                   ) : null}
                 </td>
-                <td className="px-3 py-2.5">
+                <td className={cn(TD, 'py-3')}>
                   <Etiqueta tom={tomDoTipoRelease(linha.tipo)}>
                     {ROTULO_TIPO_RELEASE[linha.tipo]}
                   </Etiqueta>
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5">
+                <td className={cn(TD, 'whitespace-nowrap py-3')}>
                   <Publicacao linha={linha} />
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-soft">
-                  {linha.notas === 0 ? <span className="text-muted">Nenhuma</span> : linha.notas}
+                <td className={cn(TD, 'whitespace-nowrap py-3 tabular-nums')}>
+                  {linha.notas === 0 ? (
+                    <span className="text-fx-text-2">Nenhuma</span>
+                  ) : (
+                    linha.notas
+                  )}
                 </td>
-                <td className="px-3 py-2.5">
+                <td className={cn(TD, 'py-3')}>
                   <Cobertura linha={linha} />
                 </td>
               </tr>
@@ -166,9 +184,9 @@ export function ReleasesLista({ lista }: { lista: ListaDeReleases }) {
       </div>
 
       {/* Celular e tablet */}
-      <ul className="divide-y divide-line lg:hidden">
+      <ul className="divide-y divide-fx-border lg:hidden">
         {lista.linhas.map((linha) => (
-          <li key={linha.id} className="space-y-2 px-3 py-3 sm:px-4">
+          <li key={linha.id} className="space-y-2 px-4 py-3.5 text-[13px] leading-[18px]">
             <div className="flex items-start justify-between gap-3">
               {/* `min-w-0` segura o `truncate` do número: sem ele o item flex
                   nasce com a largura do conteúdo e uma versão longa vaza pela
@@ -183,11 +201,11 @@ export function ReleasesLista({ lista }: { lista: ListaDeReleases }) {
               </span>
             </div>
             {linha.resumo ? (
-              <p className="text-xs leading-relaxed text-muted [overflow-wrap:anywhere]">
-                {linha.resumo}
-              </p>
+              <p className={RESUMO}>{linha.resumo}</p>
             ) : null}
-            <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+            <dl
+              className={cn('flex flex-wrap items-center gap-x-4 gap-y-1.5', TIPO.legenda)}
+            >
               <div className="flex items-center gap-1">
                 <dt>Publicação</dt>
                 <dd>
@@ -196,7 +214,7 @@ export function ReleasesLista({ lista }: { lista: ListaDeReleases }) {
               </div>
               <div className="flex items-center gap-1">
                 <dt>Notas</dt>
-                <dd className="tabular-nums text-ink-soft">{linha.notas}</dd>
+                <dd className="tabular-nums text-fx-text-1">{linha.notas}</dd>
               </div>
               <div className="flex min-w-0 max-w-full items-center gap-1">
                 <dt className="sr-only">Onde chegou</dt>

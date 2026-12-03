@@ -3,7 +3,16 @@ import Link from 'next/link';
 import { FilaDeMudancas } from '@/components/painel/FilaDeMudancas';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
+import {
+  ABA,
+  ABA_ATIVA,
+  ABAS as FAIXA_DE_ABAS,
+  NOTA,
+  PAGINA_APOIO,
+  TIPO,
+} from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
+import { cn } from '@/lib/utils';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
 import {
@@ -90,39 +99,41 @@ export default function SolicitacoesDeMudancaPage({ searchParams }: Params) {
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="mx-auto w-full max-w-[72rem] space-y-6">
-        <div className="space-y-1">
-          <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-            Solicitações de mudança
-          </h1>
-          <p className="max-w-prose text-sm leading-relaxed text-muted">
+      <div className="flex flex-col gap-5">
+        <div className="min-w-0">
+          <h1 className={TIPO.h1}>Solicitações de mudança</h1>
+          <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
             O que os clientes pediram de alteração na infraestrutura. Nenhuma execução acontece
             sem validação técnica, aprovação e — quando há valor — o aceite do cliente; cada linha
             diz o que ainda falta.
           </p>
           {!temProvedor ? (
-            <p className="max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+            <p className={cn('mt-1.5 max-w-prose', NOTA)}>
               Nenhum provedor cloud está integrado: o sistema registra a ordem de cada execução,
               e a alteração no ambiente é feita pela equipe técnica.
             </p>
           ) : null}
-          <p className="text-xs text-muted">
+          <p className={cn('mt-1.5 tabular-nums', TIPO.legenda)}>
             {itens.length === 0
               ? 'Nenhuma solicitação neste recorte'
               : `${itens.length} ${itens.length === 1 ? 'solicitação' : 'solicitações'}`}
           </p>
         </div>
 
-        <nav aria-label="Filtrar por estado" className="flex flex-wrap gap-x-4 gap-y-2">
-          <FiltroLink ativo={filtro.status === null} para={CAMINHO} rotulo="Em aberto" />
-          {STATUS_MUDANCA.map((status) => (
-            <FiltroLink
-              key={status}
-              ativo={filtro.status === status}
-              para={`${CAMINHO}?status=${status}`}
-              rotulo={ROTULO_STATUS_MUDANCA[status]}
-            />
-          ))}
+        {/* As abas do canvas, numa faixa que rola no celular em vez de quebrar
+            em várias linhas sem a linha de base. */}
+        <nav aria-label="Filtrar por estado" className="overflow-x-auto pb-1 [scrollbar-width:thin]">
+          <div className={cn(FAIXA_DE_ABAS, 'w-max min-w-full flex-nowrap')}>
+            <FiltroLink ativo={filtro.status === null} para={CAMINHO} rotulo="Em aberto" />
+            {STATUS_MUDANCA.map((status) => (
+              <FiltroLink
+                key={status}
+                ativo={filtro.status === status}
+                para={`${CAMINHO}?status=${status}`}
+                rotulo={ROTULO_STATUS_MUDANCA[status]}
+              />
+            ))}
+          </div>
         </nav>
 
         <FilaDeMudancas
@@ -151,11 +162,7 @@ function FiltroLink({
     <Link
       href={para}
       aria-current={ativo ? 'page' : undefined}
-      className={
-        ativo
-          ? 'rounded text-[0.8125rem] font-medium text-coral-text underline decoration-coral decoration-1 underline-offset-[5px] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/15'
-          : 'rounded text-[0.8125rem] text-muted underline decoration-transparent decoration-1 underline-offset-[5px] transition-colors duration-150 ease-out hover:text-ink hover:decoration-line-strong focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/15'
-      }
+      className={cn(ABA, 'whitespace-nowrap', ativo && ABA_ATIVA)}
     >
       {rotulo}
     </Link>

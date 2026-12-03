@@ -30,6 +30,20 @@ import {
 } from '@/lib/infraestrutura/solicitacoes-tipos';
 import type { ItemDaFila } from '@/lib/infraestrutura/solicitacoes';
 import type { OrdemRegistrada } from '@/lib/infraestrutura/provisionamento';
+import { cn } from '@/lib/utils';
+import {
+  CAIXA,
+  CARTAO,
+  CARTAO_TITULO,
+  CARTAO_VAZIO,
+  NOTA,
+  TEXTO,
+  TEXTO_APOIO,
+  TIPO,
+} from './estilo';
+
+/** Bloco "Falta para executar" e "Ordem ao provedor": linha em cima, 12 de respiro. */
+const BLOCO = 'mt-3 border-t border-fx-border pt-3';
 
 export type AcaoDecisao = (
   anterior: EstadoMutacaoMudanca,
@@ -79,7 +93,7 @@ export function FilaDeMudancas({
 }: FilaDeMudancasProps) {
   if (itens.length === 0) {
     return (
-      <p className="rounded-lg border border-line bg-surface p-4 text-[0.8125rem] leading-relaxed text-muted sm:p-5">
+      <p className={cn(CARTAO, CARTAO_VAZIO)}>
         Nenhuma solicitação neste recorte. Quando um cliente pedir uma expansão na Central, ela
         aparece aqui.
       </p>
@@ -123,13 +137,13 @@ function Linha({
   const oferecidas = acoesDisponiveis(item);
 
   return (
-    <li className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
+    <li className={cn(CARTAO, 'p-5')}>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5">
         <div className="min-w-0">
-          <h3 className="truncate text-[0.9375rem] font-medium text-navy">
+          <h3 className={cn(CARTAO_TITULO, 'truncate')}>
             {item.empresaRotulo}
           </h3>
-          <p className="mt-0.5 text-xs text-muted">
+          <p className={cn('mt-0.5', TIPO.legenda)}>
             {ROTULO_TIPO_MUDANCA[item.tipo]}
             {item.ambienteNome ? ` · ${item.ambienteNome}` : ''} · pedido por{' '}
             {item.solicitadoPorNome} em {dataHoraBR(item.solicitadoEm)}
@@ -147,12 +161,12 @@ function Linha({
         </div>
       </div>
 
-      <p className="mt-2.5 max-w-prose whitespace-pre-line text-[0.8125rem] leading-relaxed text-ink-soft">
+      <p className={cn('mt-2.5 max-w-prose whitespace-pre-line', TEXTO)}>
         {item.escopo}
       </p>
 
       {temValorDaFlex(item) ? (
-        <p className="mt-2 text-[0.8125rem] tabular-nums text-ink-soft">
+        <p className={cn('mt-2 font-medium tabular-nums', TEXTO)}>
           {item.precoCentavos !== null && item.precoCentavos > 0
             ? `${formatarReais(item.precoCentavos)} por mês`
             : 'Sem acréscimo mensal'}
@@ -165,31 +179,31 @@ function Linha({
         // A Flex fatura esta infraestrutura e o preço ainda não foi definido:
         // dizer "sem valor da Flex" aqui seria falso, e era o que a tela dizia
         // antes de o pedido guardar quem cobra (achado da revisão da 6.8).
-        <p className="mt-2 text-[0.8125rem] text-muted">
+        <p className={cn('mt-2', TEXTO_APOIO)}>
           Faturada pela Flex, com o preço por definir. Ele é informado na aprovação, e o cliente
           aceita antes da execução.
         </p>
       ) : (
-        <p className="mt-2 text-[0.8125rem] text-muted">
+        <p className={cn('mt-2', TEXTO_APOIO)}>
           Sem valor da Flex: pedido técnico, cobrança do provedor com o cliente.
         </p>
       )}
 
       {faltam.length > 0 ? (
-        <div className="mt-3 border-t border-line pt-3">
-          <h4 className="text-xs font-medium uppercase tracking-[0.04em] text-muted">
+        <div className={BLOCO}>
+          <h4 className={TIPO.overline}>
             Falta para executar
           </h4>
           <ul className="mt-1.5 space-y-1">
             {faltam.map((requisito) => (
-              <li key={requisito} className="text-[0.8125rem] leading-relaxed text-ink-soft">
+              <li key={requisito} className={TEXTO}>
                 {FRASE_REQUISITO[requisito]}
               </li>
             ))}
           </ul>
         </div>
       ) : (
-        <p className="mt-3 border-t border-line pt-3 text-[0.8125rem] text-success">
+        <p className={cn(BLOCO, 'text-[13px] font-medium leading-[18px] text-fx-ok-strong')}>
           Todas as condições de execução estão cumpridas.
         </p>
       )}
@@ -197,25 +211,28 @@ function Linha({
       <Provisionamento item={item} ordem={ordem} provedorContratado={provedorContratado} />
 
       {!podeDecidir ? (
-        <p className="mt-3 text-xs leading-relaxed text-muted">
+        <p className={cn('mt-3', NOTA)}>
           O seu perfil não inclui a permissão de aprovar mudança de infraestrutura, então esta fila é só leitura para você.
         </p>
       ) : oferecidas.length === 0 ? (
-        <p className="mt-3 text-xs leading-relaxed text-muted">
+        <p className={cn('mt-3', NOTA)}>
           Este pedido terminou e não tem ação pendente.
         </p>
       ) : (
         <>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-3.5 flex flex-wrap gap-2">
             {/* Uma ação em destaque por linha: a primeira da ordem, que é a
                 que faz o pedido andar. Três botões vermelhos empilhados no
                 celular competiam entre si e não diziam qual era o passo —
-                medido em 320 px. */}
+                medido em 320 px. No Painel o destaque é o botão secundário
+                com borda, e as outras ações são fantasma, como as ações de
+                linha do checklist do canvas: o magenta sólido fica para o
+                "Confirmar" do formulário, o único primário aberto na tela. */}
             {oferecidas.map((nome, indice) => (
               <Botao
                 key={nome}
                 type="button"
-                variante={indice === 0 ? 'primario' : 'neutro'}
+                variante={indice === 0 ? 'neutro' : 'fantasma'}
                 aria-expanded={escolhida === nome}
                 aria-controls={`acao-${item.id}`}
                 onClick={() => setEscolhida(escolhida === nome ? null : nome)}
@@ -267,9 +284,9 @@ function Provisionamento({
   if (!emExecucao) return null;
 
   return (
-    <div className="mt-3 border-t border-line pt-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
-        <h4 className="text-xs font-medium uppercase tracking-[0.04em] text-muted">
+    <div className={BLOCO}>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+        <h4 className={TIPO.overline}>
           Ordem ao provedor
         </h4>
         {ordem ? (
@@ -281,23 +298,23 @@ function Provisionamento({
 
       {ordem ? (
         <>
-          <p className="mt-1.5 text-[0.8125rem] leading-relaxed text-ink-soft">
+          <p className={cn('mt-1.5', TEXTO)}>
             {ROTULO_OPERACAO[ordem.operacao]} enviada em {dataHoraBR(ordem.criadoEm)} por{' '}
             {ordem.solicitadoPorNome}, pelo adaptador {ordem.adaptador}.
           </p>
-          <p className="mt-1 max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+          <p className={cn('mt-1 max-w-prose', TEXTO_APOIO)}>
             {ordem.mensagemErro ?? ordem.detalhe}
           </p>
         </>
       ) : (
-        <p className="mt-1.5 max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+        <p className={cn('mt-1.5 max-w-prose', TEXTO_APOIO)}>
           Nenhuma ordem foi registrada para este pedido. A execução foi marcada sem passar pela
           porta do provedor — confira com quem respondeu pelo ambiente o que foi feito à mão.
         </p>
       )}
 
       {!provedorContratado ? (
-        <p className="mt-1.5 max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+        <p className={cn('mt-1.5 max-w-prose', TEXTO_APOIO)}>
           Nenhum provedor cloud está contratado, então o sistema não provisiona nada: a mudança
           no ambiente é feita pela equipe, e aqui fica o registro de que ela foi autorizada.
         </p>
@@ -373,14 +390,14 @@ function Formulario({
       id={id}
       action={enviar}
       onSubmit={() => setEnviando(true)}
-      className="mt-3 space-y-3 rounded-md border border-line bg-surface-sunken p-3.5"
+      className={cn(CAIXA, 'mt-3 space-y-3 p-4')}
     >
       <input type="hidden" name={CAMPO_CSRF} value={tokenCsrf} />
       <input type="hidden" name={CAMPO_SOLICITACAO.solicitacao} value={item.id} />
       <input type="hidden" name="organizacao" value={item.organizationId} />
       <input type="hidden" name={CAMPO_SOLICITACAO.acao} value={nome} />
 
-      <p className="text-[0.8125rem] font-medium text-ink">{definicao.rotulo}</p>
+      <p className="text-[13px] font-semibold leading-[18px] text-fx-text-1">{definicao.rotulo}</p>
 
       {estado.erro ? (
         <Aviso tom="erro" titulo="A ação não passou" urgente>

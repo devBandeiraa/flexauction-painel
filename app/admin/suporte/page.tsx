@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { FilaChamados } from '@/components/painel/FilaChamados';
 import { SuporteAbas } from '@/components/painel/SuporteAbas';
+import { PAGINA_APOIO, TIPO } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
+import { cn } from '@/lib/utils';
 import { mensagemRecusaAnexo, type MotivoRecusaAbertura } from '@/lib/suporte/anexos';
 import { ROTA_FILA, filaDeChamados, filtroDaFila } from '@/lib/suporte/fila';
 import { abrirTelaDaFila } from './moldura';
@@ -55,23 +57,21 @@ export default function FilaDeSuportePage({ searchParams }: Params) {
   const aviso = avisoDaUrl(searchParams?.aviso);
 
   return moldura(
-    <div className="mx-auto w-full max-w-[90rem] space-y-6">
+    <div className="flex flex-col gap-5">
       {aviso ? (
         <Aviso tom="erro" urgente>
           {aviso}
         </Aviso>
       ) : null}
       <SuporteAbas atual={CAMINHO} />
-      <div className="space-y-1">
-        <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-          Suporte
-        </h1>
-        <p className="max-w-prose text-sm leading-relaxed text-muted">
+      <div className="min-w-0">
+        <h1 className={TIPO.h1}>Suporte</h1>
+        <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
           Os chamados de todos os clientes, do mais urgente para o menos. O prazo de cada linha
           vem da política de SLA que vale para aquele contrato; onde não há política, a fila diz
           que não há — nenhum prazo desta tela é estimado.
         </p>
-        <p className="text-xs tabular-nums text-muted">
+        <p className={cn('mt-1.5 tabular-nums', TIPO.legenda)}>
           {pagina.total === 0
             ? 'Nenhum chamado neste recorte'
             : `${pagina.total} ${pagina.total === 1 ? 'chamado' : 'chamados'} neste recorte`}

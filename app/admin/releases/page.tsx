@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { ReleaseCadastro } from '@/components/painel/ReleaseCadastro';
 import { ReleasesLista } from '@/components/painel/ReleasesLista';
+import { PAGINA_APOIO, TIPO } from '@/components/painel/estilo';
 import { pode } from '@/lib/auth/rbac';
+import { cn } from '@/lib/utils';
 import { PERMISSAO_EDICAO, ROTA_RELEASES, listaDeReleases } from '@/lib/releases/releases';
 import { abrirTelaDasReleases } from './moldura';
 import { salvarVersao } from './acoes';
@@ -29,16 +31,14 @@ export default function ReleasesPage() {
   const lista = listaDeReleases(db, ctx);
 
   return moldura(
-    <div className="mx-auto w-full max-w-[90rem] space-y-6">
-      <div className="space-y-1">
-        <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-          Versões
-        </h1>
-        <p className="max-w-prose text-sm leading-relaxed text-muted">
+    <div className="flex flex-col gap-5">
+      <div className="min-w-0">
+        <h1 className={TIPO.h1}>Versões</h1>
+        <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
           As versões do produto, o que cada uma mudou e quais ambientes de quais clientes já a
           receberam. Esta tela registra o que a operação fez — ela não executa atualização nenhuma.
         </p>
-        <p className="text-xs tabular-nums text-muted">
+        <p className={cn('mt-1.5 tabular-nums', TIPO.legenda)}>
           {lista.linhas.length === 0
             ? 'Nenhuma versão cadastrada'
             : `${lista.publicadas} ${lista.publicadas === 1 ? 'publicada' : 'publicadas'}`}
