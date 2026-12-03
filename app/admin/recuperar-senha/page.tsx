@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { FormularioRecuperacao } from '@/components/autenticacao/FormularioRecuperacao';
 import { MolduraAutenticacao } from '@/components/autenticacao/MolduraAutenticacao';
+import { TIPO } from '@/components/painel/estilo';
 import { tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { recuperarSenhaDoPainel } from '../acoes';
 
@@ -24,10 +25,8 @@ export default function RecuperarSenhaPainelPage() {
     >
       <div className="space-y-7">
         <div className="space-y-2">
-          <h1 className="font-display text-2xl font-semibold tracking-[-0.02em] text-navy">
-            Esqueci minha senha
-          </h1>
-          <p className="text-sm leading-relaxed text-muted">
+          <h1 className={TIPO.h1}>Esqueci minha senha</h1>
+          <p className={TIPO.corpo}>
             Informe seu e-mail da equipe FlexAuction. Enviaremos um link para você criar uma
             senha nova.
           </p>
