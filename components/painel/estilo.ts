@@ -247,3 +247,40 @@ export const PONTO_CLASSIFICACAO = {
   MORNO: 'bg-fx-brand-orange',
   FRIO: 'bg-fx-info',
 } as const;
+
+// ---------------------------------------------------------------------------
+// Ficha com coluna lateral (proposta, contrato)
+// ---------------------------------------------------------------------------
+
+/** Cartão da coluna principal com seções `.sec` dentro, 24 px de recuo. */
+export const CARTAO_SECOES = `${CARTAO} flex flex-col gap-6 p-5 sm:p-6`;
+/** Cartão da coluna lateral do canvas: 18 px de recuo e título 14/600. */
+export const CARTAO_LATERAL = `${CARTAO} flex flex-col gap-3 p-[18px]`;
+export const CARTAO_LATERAL_TITULO = 'text-[14px] font-semibold leading-5 text-fx-text-1';
+/** Linha rótulo–valor do canvas ("Totais da versão"): borda em cima, 8 px de respiro. */
+export const LINHA_VALOR = 'flex items-baseline justify-between gap-3 border-t border-fx-border py-2';
+/** Linha de lista do canvas (itens de preço): borda em cima, 12 px de respiro. */
+export const LINHA_LISTA = 'border-t border-fx-border py-3';
+/** Texto corrido 13/18: principal em text-1, de apoio em text-2. */
+export const TEXTO = 'text-[13px] leading-[18px] text-fx-text-1';
+export const TEXTO_APOIO = 'text-[13px] leading-[18px] text-fx-text-2';
+/** Nota 12/18 embaixo de um controle ou de uma lista. */
+export const NOTA = 'text-[12px] leading-[18px] text-fx-text-2';
+/**
+ * Callout do canvas (`.callout`): sem borda, raio 10, fundo `*-soft` e texto no
+ * tom forte — o mesmo desenho do `Aviso` no Painel, para blocos que não são
+ * aviso de estado (sem `role`).
+ */
+export const CALLOUT = 'flex items-start gap-2.5 rounded-fx-md px-3.5 py-3 text-[13px] leading-[18px]';
+export const CALLOUT_INFO = 'bg-fx-info-soft text-fx-info-strong';
+export const CALLOUT_ALERTA = 'bg-fx-warn-soft text-fx-warn-strong';
+/**
+ * Link dentro da linha de metadados de um cabeçalho (empresa, cadastro,
+ * proposta): no peso e na cor do valor vizinho, com o sublinhado discreto como
+ * a marca de que é link — magenta ali gritaria mais que o título.
+ */
+export const LINK_PEQUENO =
+  'font-medium text-fx-text-1 underline decoration-fx-border-strong underline-offset-2 transition-colors duration-150 hover:text-fx-brand-magenta hover:decoration-current';
+/** Botão só-ícone de 36 px numa linha de lista (editar, remover). */
+export const BOTAO_ICONE =
+  'relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-fx-md text-fx-text-2 transition-colors duration-150 hover:bg-fx-bg hover:text-fx-text-1 disabled:pointer-events-none disabled:opacity-55';

@@ -39,6 +39,20 @@ import {
   type EstadoProposta,
 } from '@/lib/propostas/estados-proposta';
 import type { ItemMontado, VisaoProposta } from '@/lib/propostas/visao-proposta';
+import { cn } from '@/lib/utils';
+import {
+  BOTAO_ICONE,
+  CAIXA,
+  CARTAO_SECOES,
+  LINHA_LISTA,
+  NOTA,
+  SECAO,
+  SECAO_APOIO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TEXTO_APOIO,
+  TIPO,
+} from './estilo';
 
 export type AcaoProposta = (
   anterior: EstadoProposta,
@@ -103,8 +117,13 @@ export function ConstrutorProposta({
   const congelada = Boolean(visao.versao?.congelada_em);
   const editavel = podeEditar && !congelada;
 
+  // Um cartão só com as três seções, como no canvas — quando há o que editar.
+  // Sem `podeEditar` nada daqui monta além do aviso de versão congelada, e um
+  // cartão vazio em volta dele seria moldura sem conteúdo. E, sem nada dentro,
+  // o contêiner some (`empty:hidden`): vazio, ele ainda ocupava um vão da
+  // coluna e abria um buraco duplo entre o aviso de leitura e as condições.
   return (
-    <div className="space-y-4">
+    <div className={podeEditar ? CARTAO_SECOES : 'flex flex-col gap-4 empty:hidden'}>
       <Identidade
         visao={visao}
         tokenCsrf={tokenCsrf}
@@ -230,7 +249,12 @@ export function Resultado({
   return null;
 }
 
-/** Moldura dos cartões de edição. Mesma do controle de estado do cliente. */
+/**
+ * Uma seção do cartão da montagem (`.sec` do canvas): barra de seção, título
+ * e apoio empilhados ao lado dela, e o formulário logo abaixo. O nome ficou
+ * `Cartao` porque é o que o resto do arquivo chama; a moldura agora é do
+ * cartão de fora, em `ConstrutorProposta`.
+ */
 function Cartao({
   titulo,
   descricao,
@@ -241,12 +265,14 @@ function Cartao({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <h2 className="text-[0.9375rem] font-semibold text-ink">{titulo}</h2>
-      {descricao ? (
-        <p className="mt-0.5 text-xs leading-relaxed text-muted">{descricao}</p>
-      ) : null}
-      <div className="mt-3.5">{children}</div>
+    <section className={SECAO}>
+      <div className={SECAO_CABECALHO}>
+        <div className="min-w-0 flex-1">
+          <h2 className={SECAO_TITULO}>{titulo}</h2>
+          {descricao ? <p className={SECAO_APOIO}>{descricao}</p> : null}
+        </div>
+      </div>
+      <div>{children}</div>
     </section>
   );
 }
@@ -383,7 +409,14 @@ function Condicoes({
         <fieldset className="space-y-3.5" disabled={enviando}>
           <legend className="sr-only">Condições comerciais da versão {v.numero}</legend>
 
-          <div className="grid gap-3.5 sm:grid-cols-2">
+          {/* Grade do canvas (três colunas onde cabem): a coluna nasce de
+              220 px e a grade põe quantas couberem — três no desktop largo,
+              duas na coluna mais estreita, uma no celular —, na mesma ordem
+              dos campos. `items-end` porque o `Campo` põe a ajuda entre o
+              rótulo e a caixa: com ajudas de uma, duas e três linhas lado a
+              lado, alinhar pelo topo deixava as caixas da mesma linha em três
+              alturas. */}
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-end gap-3.5">
             {/* `type="text"` com `inputMode="numeric"`, nunca `type="number"`
                 (D-158): o navegador sanitiza para string vazia tudo o que ele
                 mesmo não entende, e um prazo recusado sumiria do campo sem que
@@ -570,15 +603,24 @@ function Itens({
     >
       <div className="space-y-4">
         {visao.itens.length === 0 ? (
-          <p className="rounded-md border border-dashed border-line-strong bg-surface-sunken/40 px-3 py-6 text-center text-[0.8125rem] leading-relaxed text-muted">
+          <p
+            className={cn(
+              CAIXA,
+              TEXTO_APOIO,
+              'border-dashed border-fx-border-strong px-3 py-6 text-center',
+            )}
+          >
             Nenhum item lançado. A primeira linha costuma ser a mensalidade; a implantação vem
             depois, como cobrança única.
           </p>
         ) : (
-          <ul className="divide-y divide-line rounded-md border border-line">
+          // Linhas do canvas: borda em cima de cada uma, sem caixa em volta —
+          // a borda de baixo fecha a lista antes do "Acrescentar item".
+          <ul className="border-b border-fx-border">
             {visao.itens.map((item) =>
               editando === item.id ? (
-                <li key={item.id} className="bg-surface-sunken/40 p-3">
+                <li key={item.id} className={LINHA_LISTA}>
+                  <div className={cn(CAIXA, 'p-3')}>
                   <FormularioItem
                     propostaId={visao.proposta.id}
                     tokenCsrf={tokenCsrf}
@@ -586,6 +628,7 @@ function Itens({
                     item={item}
                     aoFechar={() => setEditando(null)}
                   />
+                  </div>
                 </li>
               ) : (
                 <LinhaItem
@@ -607,8 +650,8 @@ function Itens({
             parecidas ou abra uma versão nova.
           </Aviso>
         ) : (
-          <div className="rounded-md border border-line bg-surface-sunken/40 p-3">
-            <h3 className="text-[0.8125rem] font-semibold text-ink">Acrescentar item</h3>
+          <div className={cn(CAIXA, 'p-3 sm:p-4')}>
+            <h3 className="text-[13px] font-semibold leading-[18px] text-fx-text-1">Acrescentar item</h3>
             <div className="mt-3">
               <FormularioItem
                 propostaId={visao.proposta.id}
@@ -641,40 +684,39 @@ function LinhaItem({
   const { estado, enviando, enviar } = useEnvio(acaoRemover, tokenCsrf, propostaId);
 
   return (
-    <li className="px-3 py-2.5">
+    <li className={LINHA_LISTA}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         {/* `flex-[1_1_10rem]`: com `flex-1` e o irmão `shrink-0`, em 320 px a
             descrição colapsa para ~36 px e os 200 caracteres do limite viram
             uma tira de um caractere por linha. A base de 10rem segura a coluna;
             o `flex-wrap` do pai quebra o grupo do valor para a linha de baixo. */}
         <div className="min-w-0 flex-[1_1_10rem]">
-          <p className="text-[0.9375rem] font-medium leading-snug text-ink">
+          <p className="text-[13px] font-semibold leading-[18px] text-fx-text-1">
             <span className="break-words">{item.descricao}</span>
           </p>
-          <p className="mt-0.5 text-xs text-muted">
+          <p className={cn(TIPO.legenda, 'mt-0.5')}>
             {ROTULO_CATEGORIA_ITEM[item.categoria]} · {ROTULO_RECORRENCIA_ITEM[item.recorrencia]} ·{' '}
             <span className="tabular-nums">
               {item.quantidade} × {formatarReais(item.valorUnitarioCentavos)}
             </span>
           </p>
           {item.detalhe ? (
-            <p className="mt-1 break-words text-xs leading-relaxed text-ink-soft">{item.detalhe}</p>
+            <p className={cn(NOTA, 'mt-1 break-words text-fx-text-1')}>{item.detalhe}</p>
           ) : null}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        {/* Valor e os dois botões de 36 px na mesma linha; `-my-2` devolve à
+            linha a altura do texto, para os botões não a esticarem. */}
+        <div className="-my-2 flex shrink-0 items-center gap-1">
           <p
-            className={`text-[0.9375rem] font-semibold tabular-nums ${
-              item.totalCentavos < 0 ? 'text-success' : 'text-ink'
-            }`}
+            className={cn(
+              'mr-1 text-[13px] font-bold leading-[18px] tabular-nums',
+              item.totalCentavos < 0 ? 'text-fx-ok-strong' : 'text-fx-text-1',
+            )}
           >
             {formatarReais(item.totalCentavos)}
           </p>
-          <button
-            type="button"
-            onClick={aoEditar}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-sunken hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coral"
-          >
+          <button type="button" onClick={aoEditar} className={BOTAO_ICONE}>
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="sr-only">Editar “{item.descricao}”</span>
           </button>
@@ -686,7 +728,7 @@ function LinhaItem({
               dados.set(CAMPO_ITEM.item, item.id);
               void enviar(dados);
             }}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-danger-bg hover:text-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coral disabled:opacity-50"
+            className={cn(BOTAO_ICONE, 'hover:bg-fx-danger-soft hover:text-fx-danger-strong')}
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="sr-only">Remover “{item.descricao}”</span>
@@ -775,7 +817,7 @@ function FormularioItem({
       <fieldset className="space-y-3" disabled={enviando}>
         <legend className="sr-only">{item ? 'Editar item' : 'Novo item'}</legend>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid items-end gap-3 sm:grid-cols-2">
           <Selecao
             id={`item-categoria-${item?.id ?? 'novo'}`}
             name={CAMPO_ITEM.categoria}
@@ -808,7 +850,7 @@ function FormularioItem({
           erro={erro(CAMPO_ITEM.descricao)}
         />
 
-        <div className="grid gap-3 sm:grid-cols-[7rem_minmax(0,1fr)]">
+        <div className="grid items-end gap-3 sm:grid-cols-[7rem_minmax(0,1fr)]">
           <Campo
             id={`item-quantidade-${item?.id ?? 'novo'}`}
             name={CAMPO_ITEM.quantidade}
@@ -850,9 +892,9 @@ function FormularioItem({
       </fieldset>
 
       {previa !== null ? (
-        <p className="text-[0.8125rem] text-muted">
+        <p className={TEXTO_APOIO}>
           Subtotal desta linha:{' '}
-          <span className="font-semibold tabular-nums text-ink">{formatarReais(previa)}</span>
+          <span className="font-semibold tabular-nums text-fx-text-1">{formatarReais(previa)}</span>
         </p>
       ) : null}
 

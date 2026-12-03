@@ -8,6 +8,8 @@ import { dataBR, dataHoraBR } from '@/lib/dominio/formato';
 import { LIMITE_MOTIVO_DECISAO } from '@/lib/dominio/proposta';
 import { CAMPO_CICLO } from '@/lib/propostas/estados-proposta';
 import type { VisaoProposta } from '@/lib/propostas/visao-proposta';
+import { cn } from '@/lib/utils';
+import { CARTAO_LATERAL, CARTAO_LATERAL_TITULO, NOTA, TEXTO, TEXTO_APOIO } from './estilo';
 import { Resultado, useEnvio, type AcaoProposta } from './ConstrutorProposta';
 
 export type AcoesDoCiclo = {
@@ -71,11 +73,11 @@ export function CicloProposta({
 
   return (
     <Painel titulo="Ciclo da proposta">
-      <div className="space-y-3 px-4 py-3.5">
+      <div className="space-y-3">
         <Evidencia visao={visao} />
 
         {!podeEditar ? (
-          <p className="text-[0.8125rem] leading-relaxed text-muted">
+          <p className={TEXTO_APOIO}>
             O seu perfil vê o ciclo e não o movimenta. Para enviar a proposta ou registrar a
             resposta da empresa, peça a um administrador master a permissão de editar propostas.
           </p>
@@ -95,7 +97,7 @@ export function CicloProposta({
         ) : null}
 
         {podeEditar && proposta.status === 'ACEITA' ? (
-          <p className="text-[0.8125rem] leading-relaxed text-muted">
+          <p className={TEXTO_APOIO}>
             A versão aceita fica como está: mudar o que a empresa aceitou é aditivo de contrato,
             com aceite novo. Contrato, assinatura e liberação de acesso ao sistema de leilões são
             passos próprios e nenhum deles acontece nesta tela.
@@ -107,7 +109,8 @@ export function CicloProposta({
 }
 
 /**
- * Moldura do painel, igual à dos painéis de leitura ao lado.
+ * Moldura do painel, igual à dos painéis de leitura ao lado (cartão lateral
+ * do canvas, 18 px, título 14/600).
  *
  * Repetida aqui, e não importada de `FichaProposta.tsx`, porque lá ela é
  * interna a um arquivo de componentes de servidor — e a coluna precisa que os
@@ -116,10 +119,8 @@ export function CicloProposta({
  */
 function Painel({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
-    <section className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <h2 className="border-b border-line bg-surface-sunken/60 px-4 py-2.5 text-[0.8125rem] font-semibold uppercase tracking-wide text-muted">
-        {titulo}
-      </h2>
+    <section className={CARTAO_LATERAL}>
+      <h2 className={CARTAO_LATERAL_TITULO}>{titulo}</h2>
       {children}
     </section>
   );
@@ -136,7 +137,7 @@ function Evidencia({ visao }: { visao: VisaoProposta }) {
   const c = visao.ciclo;
   if (!c) {
     return (
-      <p className="text-[0.8125rem] leading-relaxed text-muted">
+      <p className={TEXTO_APOIO}>
         Esta proposta não tem versão. Recarregue a página.
       </p>
     );
@@ -146,7 +147,7 @@ function Evidencia({ visao }: { visao: VisaoProposta }) {
 
   if (!c.enviadaEm) {
     linhas.push({
-      icone: <Clock className="h-4 w-4 text-muted" aria-hidden="true" />,
+      icone: <Clock className="h-4 w-4 text-fx-text-2" aria-hidden="true" />,
       texto: (
         <>
           Versão {c.numero} em montagem. Nada foi apresentado à empresa ainda
@@ -162,7 +163,7 @@ function Evidencia({ visao }: { visao: VisaoProposta }) {
     });
   } else {
     linhas.push({
-      icone: <Send className="h-4 w-4 text-info" aria-hidden="true" />,
+      icone: <Send className="h-4 w-4 text-fx-info" aria-hidden="true" />,
       texto: (
         <>
           Apresentada por {c.enviadaPorNome ?? 'alguém da equipe'} em{' '}
@@ -187,13 +188,13 @@ function Evidencia({ visao }: { visao: VisaoProposta }) {
   // assinado, e prometer um botão que não existe seria pior que a ausência.
   if (c.documentoGeradoEm && c.documentoSha256) {
     linhas.push({
-      icone: <FileCheck2 className="h-4 w-4 text-muted" aria-hidden="true" />,
+      icone: <FileCheck2 className="h-4 w-4 text-fx-text-2" aria-hidden="true" />,
       texto: (
         <>
           Documento da versão guardado em{' '}
           <span className="tabular-nums">{dataHoraBR(c.documentoGeradoEm)}</span>, com impressão
           digital{' '}
-          <span className="font-mono text-xs" title={c.documentoSha256}>
+          <span className="font-mono text-[12px]" title={c.documentoSha256}>
             {c.documentoSha256.slice(0, 12)}
           </span>
           .
@@ -208,10 +209,10 @@ function Evidencia({ visao }: { visao: VisaoProposta }) {
     linhas.push({
       icone:
         c.decisao === 'ACEITA' ? (
-          <CircleCheck className="h-4 w-4 text-success" aria-hidden="true" />
+          <CircleCheck className="h-4 w-4 text-fx-ok" aria-hidden="true" />
         ) : (
           <CircleSlash
-            className={`h-4 w-4 ${c.decisao === 'RECUSADA' ? 'text-danger' : 'text-warning'}`}
+            className={cn('h-4 w-4', c.decisao === 'RECUSADA' ? 'text-fx-danger' : 'text-fx-warn')}
             aria-hidden="true"
           />
         ),
@@ -220,7 +221,7 @@ function Evidencia({ visao }: { visao: VisaoProposta }) {
           {desfecho} — registrada por {c.decididaPorNome ?? 'alguém da equipe'} em{' '}
           <span className="tabular-nums">{dataHoraBR(c.decididaEm ?? '')}</span>.
           {c.decisaoMotivo ? (
-            <span className="mt-1 block break-words text-muted">“{c.decisaoMotivo}”</span>
+            <span className="mt-1 block break-words text-fx-text-2">“{c.decisaoMotivo}”</span>
           ) : null}
         </>
       ),
@@ -230,11 +231,8 @@ function Evidencia({ visao }: { visao: VisaoProposta }) {
   return (
     <ul className="space-y-2">
       {linhas.map((linha, indice) => (
-        <li
-          key={indice}
-          className="flex items-start gap-2 text-[0.8125rem] leading-relaxed text-ink-soft"
-        >
-          <span className="mt-0.5 shrink-0">{linha.icone}</span>
+        <li key={indice} className={cn(TEXTO, 'flex items-start gap-2')}>
+          <span className="mt-px shrink-0">{linha.icone}</span>
           <span className="min-w-0">{linha.texto}</span>
         </li>
       ))}
@@ -296,7 +294,7 @@ function Envio({
   // produz, e que o painel não deve tentar resolver no escuro.
   if (congelada) {
     return (
-      <p className="text-[0.8125rem] leading-relaxed text-muted">
+      <p className={TEXTO_APOIO}>
         Esta versão está congelada sem registro de envio. Abra uma versão nova para continuar.
       </p>
     );
@@ -337,7 +335,7 @@ function Envio({
           Enviar à empresa
         </Botao>
       </FormaDeAcao>
-      <p id={idTrava} className="text-xs leading-relaxed text-muted">
+      <p id={idTrava} className={NOTA}>
         {impedido
           ? 'Antes de enviar, resolva o que o painel “Antes de apresentar” lista: congelar é definitivo.'
           : 'Congelar é definitivo: a versão passa a ser o registro do que foi apresentado, com autor e data. Enviar não contrata e não libera acesso ao sistema de leilões.'}
@@ -474,7 +472,7 @@ function Decisao({
               className="animate-fade-up space-y-2.5"
               onKeyDown={escFecha}
             >
-              <p className="text-[0.8125rem] leading-relaxed text-ink-soft">
+              <p className={TEXTO}>
                 O aceite fica registrado nesta versão, com o seu nome e a data, e não se reescreve
                 depois — nem por quem o registrou. A proposta aceita também não recebe versão nova:
                 a partir daí, mudança é aditivo de contrato.
@@ -525,7 +523,7 @@ function Decisao({
         </fieldset>
       </FormaDeAcao>
 
-      <p className="text-xs leading-relaxed text-muted">
+      <p className={NOTA}>
         {validadeVencida
           ? 'A validade desta proposta já passou: ela pode ser registrada como expirada. O aceite registra o “sim” da empresa e não libera acesso ao sistema de leilões.'
           : 'O aceite registra o “sim” da empresa — contrato, assinatura e liberação de acesso são passos próprios. Enquanto a validade não passar, a proposta que não vai andar se registra como recusada, com o motivo.'}
@@ -561,7 +559,7 @@ function Revisao({
   const numero = (visao.ciclo?.numero ?? 1) + 1;
 
   return (
-    <div className="space-y-2.5 border-t border-line pt-3">
+    <div className="space-y-2.5 border-t border-fx-border pt-3">
       <FormaDeAcao aoEnviar={(dados) => void enviar(dados)} enviando={enviando} formulario={formulario}>
         <Botao
           type="submit"
@@ -573,7 +571,7 @@ function Revisao({
           Abrir versão {numero}
         </Botao>
       </FormaDeAcao>
-      <p className="text-xs leading-relaxed text-muted">
+      <p className={NOTA}>
         {decidida
           ? `A versão ${numero} nasce aberta, com as condições e os itens desta — sem a validade e sem a nota interna. Esta fica inteira no histórico, com a resposta da empresa.`
           : `Para mudar valor ou condição depois de apresentar, a versão ${numero} nasce aberta com uma cópia desta. A versão apresentada fica inteira no histórico.`}

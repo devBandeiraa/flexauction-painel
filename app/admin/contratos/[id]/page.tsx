@@ -14,6 +14,7 @@ import {
 import { CicloContrato } from '@/components/painel/CicloContrato';
 import { CobrancaDoContrato } from '@/components/painel/CobrancaDoContrato';
 import { FaturasDoContrato } from '@/components/painel/FaturasDoContrato';
+import { CARTAO_SECOES } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
@@ -148,20 +149,27 @@ export default function ContratoPage({ params }: { params: { id: string } }) {
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="space-y-6">
+      <div className="flex flex-col gap-5">
         <CabecalhoContrato visao={visao} voltarPara={voltarPara} />
 
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-6">
+        {/* Duas colunas só a partir de 1280 px, como no canvas (leitura com
+            600 px de piso e coluna lateral de 340): em 1024 a leitura ficava
+            estreita demais para os pares rótulo–valor. */}
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
           {/* `min-w-0` nas duas colunas não é enfeite: item de grid nasce com
               `min-width: auto`, e `break-words` não reduz a largura de conteúdo
               mínimo de uma palavra longa. Sem isto, uma descrição de item longa
               e sem espaço empurra a coluna e a página inteira rola na
               horizontal. Mesma medição das fichas e da tela da proposta. */}
-          <div className="order-2 min-w-0 space-y-4 lg:order-1">
+          <div className="order-2 flex min-w-0 flex-col gap-5 xl:order-1">
             {podeEditar ? null : <SomenteLeituraContrato papel={moldura.usuario.papel} />}
-            <CondicoesHerdadas visao={visao} />
-            <ItensDoContrato visao={visao} />
-            <HistoricoDeVersoes visao={visao} />
+            {/* As três leituras num cartão só, cada uma uma seção com a barra
+                — o cartão principal do canvas. */}
+            <div className={CARTAO_SECOES}>
+              <CondicoesHerdadas visao={visao} />
+              <ItensDoContrato visao={visao} />
+              <HistoricoDeVersoes visao={visao} />
+            </div>
           </div>
 
           {/* Pegajosa no desktop, pelo mesmo motivo da coluna da proposta: a
@@ -169,7 +177,7 @@ export default function ContratoPage({ params }: { params: { id: string } }) {
               formalização é o que a pessoa consulta enquanto lê as condições.
               No celular ela não gruda: ali a coluna vem antes do conteúdo, e
               uma barra fixa comeria metade da primeira dobra. */}
-          <div className="order-1 min-w-0 space-y-4 lg:sticky lg:top-6 lg:order-2">
+          <div className="order-1 flex min-w-0 flex-col gap-4 xl:sticky xl:top-6 xl:order-2">
             <PendenciasDoContrato visao={visao} />
             {/* A formalização vem **depois** da conferência, e a ordem é a
                 leitura da coluna: o que falta, e só então o que se pode fazer.
