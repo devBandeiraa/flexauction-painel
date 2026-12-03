@@ -2,6 +2,13 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
+import {
+  CARTAO,
+  PAGINA_APOIO,
+  PAGINA_CABECALHO,
+  TEXTO_APOIO,
+  TIPO,
+} from '@/components/painel/estilo';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
@@ -9,6 +16,7 @@ import { banco } from '@/lib/db/driver';
 import { pode } from '@/lib/auth/rbac';
 import { contagemPorRecorte, filtroDaUrl } from '@/lib/crm/interessados';
 import { dataHoraBR } from '@/lib/dominio/formato';
+import { cn } from '@/lib/utils';
 import { sairDoPainel } from './acoes';
 
 export const metadata: Metadata = { title: 'Painel Administrativo' };
@@ -46,48 +54,49 @@ export default function AdminPage() {
       acaoSair={sairDoPainel}
       tokenCsrf={tokenCsrfDaPagina('PAINEL', sessao.id)}
     >
-      <div className="mx-auto w-full max-w-3xl space-y-6">
-        <div className="space-y-1">
-          <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-            Painel Administrativo
-          </h1>
-          <p className="text-sm text-muted">
-            Entrada da operação interna da Flex Auction. O que está construído aparece abaixo.
-          </p>
+      <div className="flex w-full max-w-3xl flex-col gap-5">
+        <div className={PAGINA_CABECALHO}>
+          <div className="min-w-0">
+            <h1 className={TIPO.h1}>Painel Administrativo</h1>
+            <p className={PAGINA_APOIO}>
+              Entrada da operação interna da Flex Auction. O que está construído aparece abaixo.
+            </p>
+          </div>
         </div>
 
         {emAberto === null ? null : (
           <Link
             href="/admin/interessados"
-            className="group flex items-center justify-between gap-4 rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[border-color,box-shadow] duration-150 hover:border-ink/20 hover:shadow-card sm:p-5"
+            className={cn(
+              CARTAO,
+              'group flex items-center justify-between gap-4 p-[18px] transition-colors duration-150 hover:border-fx-border-strong sm:p-5',
+            )}
           >
             <div className="min-w-0">
-              <p className="font-medium text-ink">Interessados</p>
-              <p className="mt-0.5 text-sm text-muted">
+              <p className="text-[14px] font-semibold leading-5 text-fx-text-1">Interessados</p>
+              <p className={cn('mt-0.5', TEXTO_APOIO)}>
                 {emAberto === 0
                   ? 'Nenhum cadastro em aberto no momento.'
                   : `${emAberto} ${emAberto === 1 ? 'cadastro' : 'cadastros'} com decisão comercial em aberto.`}
               </p>
             </div>
             <ArrowRight
-              className="h-4 w-4 shrink-0 text-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-ink"
+              className="h-4 w-4 shrink-0 text-fx-text-2 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-fx-text-1"
               aria-hidden="true"
             />
           </Link>
         )}
 
         <section className="space-y-3">
-          <h2 className="text-[0.8125rem] font-semibold uppercase tracking-wide text-muted">
-            Sua sessão
-          </h2>
-          <dl className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
+          <h2 className={TIPO.overline}>Sua sessão</h2>
+          <dl className={cn(CARTAO, 'divide-y divide-fx-border overflow-hidden')}>
             {sessaoLinhas.map(([rotulo, valor]) => (
               <div
                 key={rotulo}
-                className="grid gap-1 px-4 py-2.5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-4"
+                className="grid gap-1 px-4 py-3 text-[13px] leading-[18px] sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-4"
               >
-                <dt className="text-[0.8125rem] text-muted">{rotulo}</dt>
-                <dd className="break-words text-[0.9375rem] font-medium text-ink">{valor}</dd>
+                <dt className="text-fx-text-2">{rotulo}</dt>
+                <dd className="break-words font-medium text-fx-text-1">{valor}</dd>
               </div>
             ))}
           </dl>

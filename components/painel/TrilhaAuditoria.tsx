@@ -1,6 +1,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, ScrollText } from 'lucide-react';
+import { Botao } from '@/components/ui/Botao';
 import { Etiqueta, type TomEtiqueta } from '@/components/ui/Etiqueta';
 import { cn } from '@/lib/utils';
 import {
@@ -18,6 +19,23 @@ import {
   type LinhaDaTrilha,
   type PaginaDaTrilha,
 } from '@/lib/auditoria/consulta';
+import {
+  CARTAO_TABELA,
+  CONTROLE,
+  FILTROS,
+  LINK,
+  LINK_BOTAO_SM,
+  NOTA,
+  ROTULO,
+  TABELA,
+  TD,
+  TH,
+  THEAD,
+  TIPO,
+  TR,
+  VAZIO,
+  VAZIO_TITULO,
+} from './estilo';
 
 export type TrilhaAuditoriaProps = {
   pagina: PaginaDaTrilha;
@@ -58,7 +76,7 @@ const ROTULO_AREA: Record<LinhaDaTrilha['origemArea'], string> = {
 /** Valor que pode faltar. Travessão e não vazio: célula vazia parece defeito. */
 function Dado({ children }: { children: React.ReactNode }) {
   if (children === null || children === undefined || children === '') {
-    return <span className="text-muted">—</span>;
+    return <span className="text-fx-text-2">—</span>;
   }
   return <>{children}</>;
 }
@@ -79,16 +97,11 @@ function CampoFiltro({
   rotuloVazio: string;
 }) {
   return (
-    <div className="min-w-0 space-y-1">
-      <label htmlFor={id} className="block text-xs font-medium text-muted">
+    <div className="min-w-0 space-y-1.5">
+      <label htmlFor={id} className={ROTULO}>
         {rotulo}
       </label>
-      <select
-        id={id}
-        name={name}
-        defaultValue={valor}
-        className="h-9 w-full rounded-md border border-line-strong bg-surface px-2.5 text-[0.8125rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15"
-      >
+      <select id={id} name={name} defaultValue={valor} className={cn(CONTROLE, 'px-2.5')}>
         <option value="">{rotuloVazio}</option>
         {opcoes.map((o) => (
           <option key={o.valor} value={o.valor}>
@@ -112,8 +125,8 @@ function CampoDia({
   valor: string;
 }) {
   return (
-    <div className="min-w-0 space-y-1">
-      <label htmlFor={id} className="block text-xs font-medium text-muted">
+    <div className="min-w-0 space-y-1.5">
+      <label htmlFor={id} className={ROTULO}>
         {rotulo}
       </label>
       <input
@@ -121,7 +134,7 @@ function CampoDia({
         name={name}
         type="date"
         defaultValue={valor}
-        className="h-9 w-full rounded-md border border-line-strong bg-surface px-2.5 text-[0.8125rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15"
+        className={cn(CONTROLE, 'px-2.5')}
       />
     </div>
   );
@@ -129,11 +142,7 @@ function CampoDia({
 
 function FiltrosDaTrilha({ pagina, filtro, caminho }: TrilhaAuditoriaProps) {
   return (
-    <form
-      method="get"
-      action={caminho}
-      className="rounded-lg border border-line bg-surface p-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-4"
-    >
+    <form method="get" action={caminho} className={FILTROS}>
       {/* A página volta para a primeira a cada recorte novo: a página 4 do
           recorte anterior não significa nada no recorte novo. */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
@@ -178,17 +187,16 @@ function FiltrosDaTrilha({ pagina, filtro, caminho }: TrilhaAuditoriaProps) {
         ) : null}
       </div>
 
+      {/* Neutro, como o "Aplicar" da fila de chamados: o filtro não é a ação
+          principal da tela. */}
       <div className="mt-3 flex items-center justify-between gap-3">
-        <button
-          type="submit"
-          className="inline-flex h-9 items-center rounded-md bg-coral-deep px-4 text-[0.8125rem] font-medium text-white transition-colors duration-150 hover:bg-[hsl(var(--coral-text))]"
-        >
+        <Botao type="submit" tamanho="md" variante="neutro">
           Aplicar
-        </button>
+        </Botao>
         {auditoriaSemRecorte(filtro) ? null : (
           <Link
             href={caminho}
-            className="text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
+            className="inline-flex h-[38px] items-center rounded-fx-md px-2.5 text-[13px] font-medium text-fx-text-2 underline-offset-2 transition-colors duration-150 hover:text-fx-text-1 hover:underline"
           >
             Limpar o recorte
           </Link>
@@ -212,7 +220,7 @@ function ParDeValores({ linha }: { linha: LinhaDaTrilha }) {
     // Texto menor que o da linha, de propósito: aqui não há par de valores, e
     // uma frase explicativa no mesmo tamanho do dado competiria com o dado.
     return (
-      <span className="block text-xs leading-relaxed text-muted">
+      <span className={cn('block', NOTA)}>
         {linha.detalhe ? (
           <span className="line-clamp-3 break-words font-mono" title={linha.detalhe}>
             {linha.detalhe}
@@ -227,12 +235,15 @@ function ParDeValores({ linha }: { linha: LinhaDaTrilha }) {
   return (
     <div className="min-w-0 space-y-1">
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span className="shrink-0 text-xs uppercase tracking-wide text-muted">De</span>
-        <ValorDoPar valor={linha.valorAnterior} className="text-ink-soft line-through decoration-line-strong" />
+        <span className={cn('shrink-0', TIPO.overline)}>De</span>
+        <ValorDoPar
+          valor={linha.valorAnterior}
+          className="text-fx-text-2 line-through decoration-fx-border-strong"
+        />
       </div>
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span className="shrink-0 text-xs uppercase tracking-wide text-muted">Para</span>
-        <ValorDoPar valor={linha.valorNovo} className="font-medium text-ink" />
+        <span className={cn('shrink-0', TIPO.overline)}>Para</span>
+        <ValorDoPar valor={linha.valorNovo} className="font-medium text-fx-text-1" />
       </div>
     </div>
   );
@@ -264,13 +275,14 @@ function ValorDoPar({ valor, className }: { valor: string | null; className: str
     return <span className={`min-w-0 break-words ${className}`}>{valor}</span>;
   }
 
+  // O contorno de foco do `summary` vem de `painel.css`, como o dos links.
   return (
     <details className="group min-w-0">
-      <summary className="cursor-pointer list-none rounded marker:content-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2">
+      <summary className="cursor-pointer list-none rounded-fx-sm marker:content-none">
         <span className={`line-clamp-3 min-w-0 break-words group-open:line-clamp-none ${className}`}>
           {valor}
         </span>
-        <span className="mt-0.5 block text-xs text-accent underline-offset-2 hover:underline">
+        <span className="mt-0.5 block text-[12px] font-medium leading-4 text-fx-brand-magenta underline decoration-1 underline-offset-2 hover:text-fx-brand-magenta-strong">
           <span className="group-open:hidden">Ver o valor inteiro</span>
           <span className="hidden group-open:inline">Encolher o valor</span>
         </span>
@@ -290,8 +302,8 @@ function Acao({ linha }: { linha: LinhaDaTrilha }) {
           </Etiqueta>
         ) : null}
       </div>
-      <p className="break-words font-mono text-[0.8125rem] text-ink">{linha.acao}</p>
-      <p className="break-words text-xs text-muted">
+      <p className="break-words font-mono text-[13px] leading-[18px] text-fx-text-1">{linha.acao}</p>
+      <p className={cn('break-words', TIPO.legenda)}>
         {linha.entidade}
         {linha.entidadeId ? ` · ${linha.entidadeId}` : ''}
         {linha.campo ? ` · campo ${linha.campo}` : ''}
@@ -303,16 +315,16 @@ function Acao({ linha }: { linha: LinhaDaTrilha }) {
 function Autor({ linha }: { linha: LinhaDaTrilha }) {
   return (
     <div className="min-w-0 space-y-0.5">
-      <p className="break-words font-medium text-ink">{linha.autor}</p>
+      <p className="break-words font-semibold text-fx-text-1">{linha.autor}</p>
       {linha.autorEmail && linha.autorEmail !== linha.autor ? (
-        <p className="break-all text-xs text-muted">{linha.autorEmail}</p>
+        <p className={cn('break-all', TIPO.legenda)}>{linha.autorEmail}</p>
       ) : null}
-      <p className="text-xs text-muted">
+      <p className={TIPO.legenda}>
         {ROTULO_AREA[linha.origemArea]}
         {linha.origemIp ? ` · ${linha.origemIp}` : ''}
       </p>
       {linha.origemUserAgent ? (
-        <p className="line-clamp-2 break-words text-xs text-muted" title={linha.origemUserAgent}>
+        <p className={cn('line-clamp-2 break-words', TIPO.legenda)} title={linha.origemUserAgent}>
           {linha.origemUserAgent}
         </p>
       ) : null}
@@ -322,7 +334,7 @@ function Autor({ linha }: { linha: LinhaDaTrilha }) {
 
 function Quando({ linha }: { linha: LinhaDaTrilha }) {
   return (
-    <time dateTime={linha.ocorridoEm} className="whitespace-nowrap tabular-nums text-ink-soft">
+    <time dateTime={linha.ocorridoEm} className="whitespace-nowrap tabular-nums text-fx-text-2">
       {linha.ocorridoEmBR}
     </time>
   );
@@ -331,21 +343,20 @@ function Quando({ linha }: { linha: LinhaDaTrilha }) {
 function TrilhaVazia({ filtro, caminho }: { filtro: FiltroAuditoria; caminho: string }) {
   const semRecorte = auditoriaSemRecorte(filtro);
   return (
-    <div className="rounded-lg border border-dashed border-line-strong bg-surface-sunken px-6 py-12 text-center">
-      <ScrollText className="mx-auto h-6 w-6 text-muted" aria-hidden="true" />
-      <p className="mt-3 font-medium text-ink">
+    <div className={VAZIO}>
+      <span className="mb-1 flex h-11 w-11 items-center justify-center rounded-fx-pill bg-fx-bg text-fx-text-2">
+        <ScrollText className="h-5 w-5" aria-hidden="true" />
+      </span>
+      <p className={VAZIO_TITULO}>
         {semRecorte ? 'A trilha ainda não tem nenhum evento' : 'Nenhum evento neste recorte'}
       </p>
-      <p className="mx-auto mt-1 max-w-prose text-sm leading-relaxed text-muted">
+      <p className="max-w-prose">
         {semRecorte
           ? 'A trilha é escrita pelo próprio sistema: o primeiro login, o primeiro cadastro ou a primeira alteração de contrato já aparecem aqui.'
           : 'Nenhum evento foi registrado com esse período, esse tipo de ação e esse responsável. A ausência aqui é ausência de evento, não de registro: a trilha nunca é apagada.'}
       </p>
       {semRecorte ? null : (
-        <Link
-          href={caminho}
-          className="mt-4 inline-flex text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
-        >
+        <Link href={caminho} className={cn(LINK, 'inline-flex min-h-9 items-center')}>
           Ver a trilha inteira
         </Link>
       )}
@@ -361,24 +372,27 @@ function Paginacao({ pagina, filtro, caminho }: TrilhaAuditoriaProps) {
   const temAnterior = pagina.pagina > 1;
   const temProxima = pagina.pagina < pagina.paginas;
 
-  const classe =
-    'inline-flex h-9 items-center gap-1 rounded-md border border-line-strong bg-surface px-3 text-[0.8125rem] font-medium text-ink transition-colors duration-150 hover:bg-surface-sunken';
+  const classe = LINK_BOTAO_SM;
+  const desligado = cn(classe, 'cursor-not-allowed opacity-55 hover:bg-fx-surface');
 
   return (
-    <nav aria-label="Páginas da trilha" className="flex items-center justify-between gap-3">
+    <nav
+      aria-label="Páginas da trilha"
+      className="flex items-center justify-between gap-3 border-t border-fx-border px-4 py-3"
+    >
       {temAnterior ? (
         <Link href={anterior} className={classe} rel="prev">
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           Anterior
         </Link>
       ) : (
-        <span className={cn(classe, 'cursor-not-allowed opacity-50')} aria-disabled="true">
+        <span className={desligado} aria-disabled="true">
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           Anterior
         </span>
       )}
 
-      <p className="text-xs tabular-nums text-muted">
+      <p className={cn(TIPO.legenda, 'tabular-nums')}>
         Página {pagina.pagina} de {pagina.paginas}
       </p>
 
@@ -388,7 +402,7 @@ function Paginacao({ pagina, filtro, caminho }: TrilhaAuditoriaProps) {
           <ChevronRight className="h-4 w-4" aria-hidden="true" />
         </Link>
       ) : (
-        <span className={cn(classe, 'cursor-not-allowed opacity-50')} aria-disabled="true">
+        <span className={desligado} aria-disabled="true">
           Próxima
           <ChevronRight className="h-4 w-4" aria-hidden="true" />
         </span>
@@ -413,7 +427,9 @@ function Paginacao({ pagina, filtro, caminho }: TrilhaAuditoriaProps) {
  */
 export function TrilhaAuditoria({ pagina, filtro, caminho }: TrilhaAuditoriaProps) {
   return (
-    <div className="space-y-4">
+    // Um cartão só, como a fila de chamados: filtro, tabela e paginação são o
+    // mesmo recorte visto por partes.
+    <div className={CARTAO_TABELA}>
       <FiltrosDaTrilha pagina={pagina} filtro={filtro} caminho={caminho} />
 
       {pagina.itens.length === 0 ? (
@@ -422,19 +438,15 @@ export function TrilhaAuditoria({ pagina, filtro, caminho }: TrilhaAuditoriaProp
         <>
           {/* Desktop. */}
           <div className="hidden overflow-x-auto xl:block">
-            <table className="w-full min-w-[72rem] border-separate border-spacing-0 text-sm">
+            <table className={cn(TABELA, 'min-w-[60rem]')}>
               <caption className="sr-only">
                 Eventos da trilha de auditoria, do mais recente para o mais antigo, com autor,
                 origem, entidade, valor anterior e valor novo
               </caption>
-              <thead>
-                <tr className="border-b border-line">
+              <thead className={THEAD}>
+                <tr>
                   {['Quando', 'Quem e de onde', 'Empresa', 'O que', 'De / para'].map((rotulo) => (
-                    <th
-                      key={rotulo}
-                      scope="col"
-                      className="border-b border-line px-3 py-2 text-left font-medium text-muted"
-                    >
+                    <th key={rotulo} scope="col" className={TH}>
                       {rotulo}
                     </th>
                   ))}
@@ -442,22 +454,22 @@ export function TrilhaAuditoria({ pagina, filtro, caminho }: TrilhaAuditoriaProp
               </thead>
               <tbody>
                 {pagina.itens.map((linha) => (
-                  <tr key={linha.id} className="align-top transition-colors hover:bg-surface-sunken">
-                    <td className="border-b border-line px-3 py-3">
+                  <tr key={linha.id} className={cn(TR, 'align-top')}>
+                    <td className={cn(TD, 'py-3')}>
                       <Quando linha={linha} />
                     </td>
-                    <td className="max-w-[16rem] border-b border-line px-3 py-3">
+                    <td className={cn(TD, 'max-w-[16rem] py-3')}>
                       <Autor linha={linha} />
                     </td>
-                    <td className="max-w-[12rem] border-b border-line px-3 py-3">
-                      <span className="break-words text-ink-soft">
+                    <td className={cn(TD, 'max-w-[12rem] py-3')}>
+                      <span className="break-words">
                         <Dado>{linha.empresa ?? (linha.organizationId ? '—' : 'Interno da Flex')}</Dado>
                       </span>
                     </td>
-                    <td className="max-w-[18rem] border-b border-line px-3 py-3">
+                    <td className={cn(TD, 'max-w-[18rem] py-3')}>
                       <Acao linha={linha} />
                     </td>
-                    <td className="max-w-[22rem] border-b border-line px-3 py-3">
+                    <td className={cn(TD, 'max-w-[22rem] py-3')}>
                       <ParDeValores linha={linha} />
                     </td>
                   </tr>
@@ -467,21 +479,18 @@ export function TrilhaAuditoria({ pagina, filtro, caminho }: TrilhaAuditoriaProp
           </div>
 
           {/* Celular e tablet. */}
-          <ul className="space-y-3 xl:hidden">
+          <ul className="divide-y divide-fx-border xl:hidden">
             {pagina.itens.map((linha) => (
-              <li
-                key={linha.id}
-                className="space-y-3 rounded-lg border border-line bg-surface p-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+              <li key={linha.id} className="space-y-3 px-4 py-3.5 text-[13px] leading-[18px]">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12px] leading-4">
                   <Quando linha={linha} />
-                  <span className="min-w-0 break-words text-right text-muted">
+                  <span className="min-w-0 break-words text-right text-fx-text-2">
                     {linha.empresa ?? (linha.organizationId ? '—' : 'Interno da Flex')}
                   </span>
                 </div>
                 <Acao linha={linha} />
                 <ParDeValores linha={linha} />
-                <div className="border-t border-line pt-2 text-sm">
+                <div className="border-t border-fx-border pt-2.5">
                   <Autor linha={linha} />
                 </div>
               </li>

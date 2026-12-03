@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { BarChart3, Download } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Aviso } from '@/components/ui/Aviso';
+import { Botao } from '@/components/ui/Botao';
 import { dataBR } from '@/lib/dominio/formato';
 import {
   CHAVES_RELATORIO,
@@ -25,6 +26,29 @@ import {
   ROTULO_FORMATO,
   urlDeExportacaoDeGestao,
 } from '@/lib/relatorios/exportacao';
+import {
+  ABA,
+  ABA_ATIVA,
+  ABAS as FAIXA_DE_ABAS,
+  CARTAO,
+  CARTAO_TABELA,
+  CONTROLE,
+  LINK,
+  LINK_BOTAO_SM,
+  NOTA,
+  ROTULO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TABELA,
+  TD,
+  TH,
+  TH_NUM,
+  THEAD,
+  TIPO,
+  TR,
+  VAZIO,
+  VAZIO_TITULO,
+} from './estilo';
 
 export type RelatoriosGestaoProps = {
   relatorio: RelatorioMontado;
@@ -77,13 +101,14 @@ function Celula({ celula, alinhamento }: { celula: Celula | undefined; alinhamen
   const texto = textoDaCelula(celula);
   const numerico = celula?.tipo === 'dinheiro' || celula?.tipo === 'numero';
   if (texto === null) {
-    return <span className="text-muted">—</span>;
+    return <span className="text-fx-text-2">—</span>;
   }
   return (
     <span
       className={cn(
         'min-w-0 break-words',
-        numerico && 'tabular-nums',
+        // Valor em reais não quebra entre o "R$" e o número.
+        numerico && 'whitespace-nowrap tabular-nums',
         alinhamento === 'direita' && 'block text-right',
       )}
     >
@@ -122,14 +147,14 @@ function AbasDeRelatorio({
   const bloqueio = new Map(bloqueados.map((b) => [b.chave, b.falta]));
 
   return (
-    <nav aria-label="Relatórios de gestão" className="-mx-1">
-      <ul className="flex flex-wrap items-center gap-1 px-1">
+    // Quebra de linha, e não faixa rolável: a lista inteira visível é o índice
+    // do que a gestão pode perguntar, como diz o comentário acima.
+    <nav aria-label="Relatórios de gestão">
+      <ul className={FAIXA_DE_ABAS}>
         {CHAVES_RELATORIO.map((chave) => {
           const definicao = RELATORIOS[chave];
           const atual = chave === filtro.relatorio;
           const falta = bloqueio.get(chave);
-          const classe =
-            'inline-flex h-9 items-center rounded-md px-3 text-[0.8125rem] font-medium transition-colors duration-150';
 
           if (falta) {
             return (
@@ -137,7 +162,7 @@ function AbasDeRelatorio({
                 <span
                   aria-disabled="true"
                   title={`Exige a permissão ${falta}`}
-                  className={cn(classe, 'cursor-not-allowed text-muted/70')}
+                  className={cn(ABA, 'cursor-not-allowed opacity-55 hover:text-fx-text-2')}
                 >
                   {definicao.titulo}
                 </span>
@@ -159,12 +184,7 @@ function AbasDeRelatorio({
                   caminho,
                 )}
                 aria-current={atual ? 'page' : undefined}
-                className={cn(
-                  classe,
-                  atual
-                    ? 'bg-surface-sunken text-ink'
-                    : 'text-muted hover:bg-surface-sunken hover:text-ink',
-                )}
+                className={cn(ABA, atual && ABA_ATIVA)}
               >
                 {definicao.titulo}
               </Link>
@@ -180,8 +200,7 @@ function AbasDeRelatorio({
 // Filtros
 // ---------------------------------------------------------------------------
 
-const CLASSE_CAMPO =
-  'h-9 w-full rounded-md border border-line-strong bg-surface px-2.5 text-[0.8125rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15';
+const CLASSE_CAMPO = cn(CONTROLE, 'px-2.5');
 
 function Campo({
   id,
@@ -193,8 +212,8 @@ function Campo({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-w-0 space-y-1">
-      <label htmlFor={id} className="block text-xs font-medium text-muted">
+    <div className="min-w-0 space-y-1.5">
+      <label htmlFor={id} className={ROTULO}>
         {rotulo}
       </label>
       {children}
@@ -219,11 +238,7 @@ function Filtros({
   const temStatus = definicao.statusDisponiveis.length > 0;
 
   return (
-    <form
-      method="get"
-      action={caminho}
-      className="rounded-lg border border-line bg-surface p-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-4"
-    >
+    <form method="get" action={caminho} className={cn(CARTAO, 'px-4 py-3.5')}>
       {/* O relatório viaja escondido: o `GET` do formulário reescreve a query
           inteira, e sem isto aplicar um filtro devolveria sempre o padrão. */}
       <input type="hidden" name="relatorio" value={filtro.relatorio} />
@@ -296,23 +311,22 @@ function Filtros({
         </Campo>
       </div>
 
-      <p className="mt-3 text-xs leading-relaxed text-muted">
+      <p className={cn('mt-3', NOTA)}>
         O período recorta {definicao.periodo}
         {temStatus ? `; o status, ${definicao.status}` : ''}; o responsável é {definicao.responsavel}
         .
       </p>
 
+      {/* Neutro, como o "Aplicar" da fila de chamados e da auditoria: o
+          filtro não é a ação principal da tela. */}
       <div className="mt-3 flex items-center justify-between gap-3">
-        <button
-          type="submit"
-          className="inline-flex h-9 items-center rounded-md bg-coral-deep px-4 text-[0.8125rem] font-medium text-white transition-colors duration-150 hover:bg-[hsl(var(--coral-text))]"
-        >
+        <Botao type="submit" tamanho="md" variante="neutro">
           Aplicar
-        </button>
+        </Botao>
         {semRecorte(filtro) ? null : (
           <Link
             href={urlDeGestao({ relatorio: filtro.relatorio }, caminho)}
-            className="text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
+            className="inline-flex h-[38px] items-center rounded-fx-md px-2.5 text-[13px] font-medium text-fx-text-2 underline-offset-2 transition-colors duration-150 hover:text-fx-text-1 hover:underline"
           >
             Limpar o recorte
           </Link>
@@ -335,15 +349,24 @@ function Filtros({
  */
 function Resumo({ relatorio }: { relatorio: RelatorioMontado }) {
   return (
-    <dl className="grid gap-x-6 gap-y-4 border-y border-line py-4 sm:grid-cols-2 xl:grid-cols-4">
+    // Um cartão só, com a barra de KPI em cima, e não um cartão por número: o
+    // motivo é o do comentário acima. O valor encolhe com a coluna (`cqi`),
+    // como no `Indicador`, para "R$" não ficar sozinho numa linha.
+    <dl
+      className={cn(
+        CARTAO,
+        'relative grid gap-x-6 gap-y-4 overflow-hidden p-5 sm:grid-cols-2 xl:grid-cols-4',
+        'before:absolute before:inset-x-0 before:top-0 before:h-[3px] before:bg-fx-gradient',
+      )}
+    >
       {relatorio.resumo.map((item) => (
-        <div key={item.rotulo} className="min-w-0">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted">{item.rotulo}</dt>
-          <dd className="mt-1 break-words font-display text-lg font-semibold tabular-nums text-navy">
+        <div key={item.rotulo} className="min-w-0 [container-type:inline-size]">
+          <dt className={TIPO.overline}>{item.rotulo}</dt>
+          <dd className="mt-1 break-words text-[length:min(26px,11cqi)] font-bold leading-8 tabular-nums text-fx-text-1">
             {item.valor}
           </dd>
           {item.detalhe ? (
-            <dd className="mt-1 max-w-prose text-xs leading-relaxed text-muted">{item.detalhe}</dd>
+            <dd className={cn('mt-1 max-w-prose', NOTA)}>{item.detalhe}</dd>
           ) : null}
         </div>
       ))}
@@ -366,14 +389,16 @@ function Vazio({
 }) {
   const sem = semRecorte(filtro);
   return (
-    <div className="rounded-lg border border-dashed border-line-strong bg-surface-sunken px-6 py-12 text-center">
-      <BarChart3 className="mx-auto h-6 w-6 text-muted" aria-hidden="true" />
-      <p className="mt-3 font-medium text-ink">
+    <div className={cn(CARTAO, VAZIO)}>
+      <span className="mb-1 flex h-11 w-11 items-center justify-center rounded-fx-pill bg-fx-bg text-fx-text-2">
+        <BarChart3 className="h-5 w-5" aria-hidden="true" />
+      </span>
+      <p className={VAZIO_TITULO}>
         {sem
           ? `Nada a mostrar em ${relatorio.definicao.titulo.toLowerCase()} ainda`
           : 'Nenhuma linha neste recorte'}
       </p>
-      <p className="mx-auto mt-1 max-w-prose text-sm leading-relaxed text-muted">
+      <p className="max-w-prose">
         {sem
           ? 'A tabela é leitura do que existe no banco: nada aqui significa que esse fato ainda não aconteceu, não que o relatório falhou.'
           : `Nenhuma linha tem ${relatorio.definicao.periodo} dentro do período, com esse cliente, esse status e esse responsável.`}
@@ -381,7 +406,7 @@ function Vazio({
       {sem ? null : (
         <Link
           href={urlDeGestao({ relatorio: filtro.relatorio }, caminho)}
-          className="mt-4 inline-flex text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
+          className={cn(LINK, 'inline-flex min-h-9 items-center')}
         >
           Ver sem recorte
         </Link>
@@ -425,20 +450,20 @@ function Exportar({
     // esta é a frase que diz à pessoa o que vai dentro do arquivo.
     <div className="shrink-0 sm:w-[16rem]">
       <div className="flex items-center gap-2 sm:justify-end">
-        <Download className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+        <Download className="h-4 w-4 shrink-0 text-fx-text-2" aria-hidden="true" />
         {FORMATOS.map((formato) => (
           <a
             key={formato}
             href={urlDeExportacaoDeGestao(formato, filtro)}
             download
             aria-label={`Baixar ${relatorio.definicao.titulo.toLowerCase()} em ${ROTULO_FORMATO[formato]}`}
-            className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-[0.8125rem] font-medium tabular-nums text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
+            className={cn(LINK_BOTAO_SM, 'tabular-nums')}
           >
             {ROTULO_FORMATO[formato]}
           </a>
         ))}
       </div>
-      <p className="mt-2 text-xs leading-relaxed text-muted">
+      <p className={cn('mt-2', NOTA)}>
         {vazio
           ? 'O recorte não tem nenhuma linha: o arquivo sai só com o cabeçalho e as notas.'
           : recorte
@@ -476,15 +501,13 @@ export function RelatoriosGestao({
   const definicao = relatorio.definicao;
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <AbasDeRelatorio filtro={filtro} bloqueados={bloqueados} caminho={caminho} />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-        <div className="min-w-0 space-y-1">
-          <h2 className="font-display text-base font-semibold tracking-[-0.01em] text-navy">
-            {definicao.titulo}
-          </h2>
-          <p className="max-w-prose text-sm leading-relaxed text-muted">{definicao.resposta}</p>
+        <div className="min-w-0">
+          <h2 className={cn(SECAO_CABECALHO, SECAO_TITULO)}>{definicao.titulo}</h2>
+          <p className={cn('mt-1 max-w-prose', TIPO.corpo)}>{definicao.resposta}</p>
         </div>
 
         {podeExportar ? (
@@ -514,47 +537,41 @@ export function RelatoriosGestao({
         <>
           <Resumo relatorio={relatorio} />
 
-          {/* Desktop. */}
-          <div className="hidden overflow-x-auto xl:block">
-            <table className="w-full min-w-[64rem] border-separate border-spacing-0 text-sm">
-              <caption className="sr-only">
-                {definicao.titulo}: {definicao.resposta} Dia de referência:{' '}
-                {dataBR(relatorio.referencia)}.
-              </caption>
-              <thead>
-                <tr>
-                  {relatorio.colunas.map((coluna) => (
-                    <th
-                      key={coluna.rotulo}
-                      scope="col"
-                      className={cn(
-                        'border-b border-line px-3 py-2 font-medium text-muted',
-                        coluna.alinhamento === 'direita' ? 'text-right' : 'text-left',
-                      )}
-                    >
-                      {coluna.rotulo}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {relatorio.linhas.map((linha, i) => (
-                  <tr
-                    key={i}
-                    className="align-top transition-colors duration-150 hover:bg-surface-sunken"
-                  >
-                    {relatorio.colunas.map((coluna, j) => (
-                      <td
+          {/* Desktop. `overflow-x-auto` no bloco de dentro, e não no cartão,
+              para o recorte arredondado continuar no lugar. */}
+          <div className={cn(CARTAO_TABELA, 'hidden xl:block')}>
+            <div className="overflow-x-auto">
+              <table className={cn(TABELA, 'min-w-[64rem]')}>
+                <caption className="sr-only">
+                  {definicao.titulo}: {definicao.resposta} Dia de referência:{' '}
+                  {dataBR(relatorio.referencia)}.
+                </caption>
+                <thead className={THEAD}>
+                  <tr>
+                    {relatorio.colunas.map((coluna) => (
+                      <th
                         key={coluna.rotulo}
-                        className="max-w-[18rem] border-b border-line px-3 py-2.5 text-ink-soft"
+                        scope="col"
+                        className={coluna.alinhamento === 'direita' ? TH_NUM : TH}
                       >
-                        <Celula celula={linha[j]} alinhamento={coluna.alinhamento} />
-                      </td>
+                        {coluna.rotulo}
+                      </th>
                     ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {relatorio.linhas.map((linha, i) => (
+                    <tr key={i} className={cn(TR, 'align-top')}>
+                      {relatorio.colunas.map((coluna, j) => (
+                        <td key={coluna.rotulo} className={cn(TD, 'max-w-[18rem] py-2.5')}>
+                          <Celula celula={linha[j]} alinhamento={coluna.alinhamento} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           {/* Celular e tablet: cada linha vira pares rótulo/valor. A primeira
@@ -562,21 +579,18 @@ export function RelatoriosGestao({
               que é por onde a pessoa procura. */}
           <ul className="space-y-3 xl:hidden">
             {relatorio.linhas.map((linha, i) => (
-              <li
-                key={i}
-                className="rounded-lg border border-line bg-surface p-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
-              >
-                <p className="break-words font-medium text-ink">
+              <li key={i} className={cn(CARTAO, 'p-4')}>
+                <p className="break-words font-semibold text-fx-text-1">
                   <Celula celula={linha[0]} alinhamento="esquerda" />
                 </p>
-                <dl className="mt-2 space-y-1.5 border-t border-line pt-2 text-[0.8125rem]">
+                <dl className="mt-2 space-y-1.5 border-t border-fx-border pt-2 text-[13px] leading-[18px]">
                   {relatorio.colunas.slice(1).map((coluna, j) => (
                     <div
                       key={coluna.rotulo}
                       className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5"
                     >
-                      <dt className="shrink-0 text-xs text-muted">{coluna.rotulo}</dt>
-                      <dd className="min-w-0 text-right text-ink-soft">
+                      <dt className={cn('shrink-0', TIPO.legenda)}>{coluna.rotulo}</dt>
+                      <dd className="min-w-0 text-right text-fx-text-1">
                         <Celula celula={linha[j + 1]} alinhamento="esquerda" />
                       </dd>
                     </div>
@@ -586,7 +600,7 @@ export function RelatoriosGestao({
             ))}
           </ul>
 
-          <p className="text-xs text-muted">
+          <p className={cn('tabular-nums', TIPO.legenda)}>
             {relatorio.linhas.length.toLocaleString('pt-BR')}{' '}
             {relatorio.linhas.length === 1 ? 'linha' : 'linhas'} · dia de referência{' '}
             {dataBR(relatorio.referencia)}

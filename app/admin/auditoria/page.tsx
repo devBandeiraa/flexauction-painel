@@ -3,6 +3,7 @@ import type * as React from 'react';
 import { TrilhaAuditoria } from '@/components/painel/TrilhaAuditoria';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
+import { PAGINA_APOIO, PAGINA_CABECALHO, TIPO } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
 import {
   PERMISSAO_AUDITORIA,
@@ -13,6 +14,7 @@ import {
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { pode } from '@/lib/auth/rbac';
 import { banco } from '@/lib/db/driver';
+import { cn } from '@/lib/utils';
 import { sairDoPainel } from '../acoes';
 
 export const metadata: Metadata = {
@@ -66,24 +68,24 @@ export default function AuditoriaPage({ searchParams }: Params) {
   const pagina = trilhaDeAuditoria(db, ctx, filtro);
 
   return moldura(
-    <div className="mx-auto w-full max-w-[90rem] space-y-6">
-      <div className="space-y-1">
-        <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-          Auditoria
-        </h1>
-        <p className="max-w-prose text-sm leading-relaxed text-muted">
-          Tudo o que o sistema registrou: login, criação, edição e exclusão, alteração de preço,
-          contrato, pagamento, permissão e infraestrutura. Cada linha traz o autor, o instante, a
-          origem e o par de valores. A trilha nunca é alterada nem apagada — uma correção entra
-          como evento novo.
-        </p>
-        <p className="text-xs tabular-nums text-muted">
-          {pagina.total === 0
-            ? 'Nenhum evento neste recorte'
-            : `${pagina.totalTruncado ? 'Mais de ' : ''}${pagina.total} ${
-                pagina.total === 1 ? 'evento' : 'eventos'
-              } neste recorte`}
-        </p>
+    <div className="flex flex-col gap-5">
+      <div className={PAGINA_CABECALHO}>
+        <div className="min-w-0">
+          <h1 className={TIPO.h1}>Auditoria</h1>
+          <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
+            Tudo o que o sistema registrou: login, criação, edição e exclusão, alteração de preço,
+            contrato, pagamento, permissão e infraestrutura. Cada linha traz o autor, o instante, a
+            origem e o par de valores. A trilha nunca é alterada nem apagada — uma correção entra
+            como evento novo.
+          </p>
+          <p className={cn('mt-2 tabular-nums', TIPO.legenda)}>
+            {pagina.total === 0
+              ? 'Nenhum evento neste recorte'
+              : `${pagina.totalTruncado ? 'Mais de ' : ''}${pagina.total} ${
+                  pagina.total === 1 ? 'evento' : 'eventos'
+                } neste recorte`}
+          </p>
+        </div>
       </div>
 
       <TrilhaAuditoria pagina={pagina} filtro={filtro} caminho={ROTA_AUDITORIA} />
