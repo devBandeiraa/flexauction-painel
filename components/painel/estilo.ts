@@ -274,6 +274,10 @@ export const NOTA = 'text-[12px] leading-[18px] text-fx-text-2';
 export const CALLOUT = 'flex items-start gap-2.5 rounded-fx-md px-3.5 py-3 text-[13px] leading-[18px]';
 export const CALLOUT_INFO = 'bg-fx-info-soft text-fx-info-strong';
 export const CALLOUT_ALERTA = 'bg-fx-warn-soft text-fx-warn-strong';
+export const CALLOUT_OK = 'bg-fx-ok-soft text-fx-ok-strong';
+export const CALLOUT_PERIGO = 'bg-fx-danger-soft text-fx-danger-strong';
+/** Sem tom: estado que não é problema nem conquista (prospect, por exemplo). */
+export const CALLOUT_NEUTRO = 'border border-fx-border bg-fx-bg text-fx-text-1';
 /**
  * Link dentro da linha de metadados de um cabeçalho (empresa, cadastro,
  * proposta): no peso e na cor do valor vizinho, com o sublinhado discreto como

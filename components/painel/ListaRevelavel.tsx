@@ -1,6 +1,8 @@
 'use client';
 
 import * as React from 'react';
+import { classesBotao } from '@/components/ui/Botao';
+import { NOTA } from './estilo';
 
 export type ListaRevelavelProps = {
   /** Itens já renderizados pelo servidor, cada um com a sua `key`. */
@@ -70,21 +72,23 @@ export function ListaRevelavel({
 
   return (
     <>
-      <Lista className="divide-y divide-line">{itens.slice(0, visiveis)}</Lista>
+      {/* Os itens trazem a própria linha de cima (`LINHA_LISTA`), como as
+          linhas do canvas: a lista não desenha divisória. */}
+      <Lista>{itens.slice(0, visiveis)}</Lista>
 
       {faltam > 0 ? (
-        <div className="border-t border-line px-4 py-3">
+        <div className="border-t border-fx-border pt-3">
           <button
             type="button"
             onClick={revelar}
-            className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-[0.8125rem] font-medium text-ink transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20"
+            className={classesBotao({ variante: 'neutro', tamanho: 'md' })}
           >
             Mostrar mais {Math.min(porVez, faltam)} de {faltam} {substantivo}
           </button>
-          {avisoDeCorte ? <div className="mt-2 text-xs text-muted">{avisoDeCorte}</div> : null}
+          {avisoDeCorte ? <div className={`mt-2 ${NOTA}`}>{avisoDeCorte}</div> : null}
         </div>
       ) : completou || avisoDeCorte ? (
-        <div className="border-t border-line px-4 py-3 text-xs text-muted">
+        <div className={`border-t border-fx-border pt-3 ${NOTA}`}>
           {completou ? (
             <p ref={fim} tabIndex={-1} role="status" className="focus-visible:outline-none">
               Lista completa: {itens.length} {substantivo}.

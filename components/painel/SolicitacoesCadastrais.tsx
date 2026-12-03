@@ -14,6 +14,18 @@ import {
   ESTADO_DECISAO_CADASTRAL_INICIAL,
   type EstadoDecisaoCadastral,
 } from '@/lib/clientes/estados-cliente';
+import { cn } from '@/lib/utils';
+import {
+  CAIXA,
+  LINHA_LISTA,
+  NOTA,
+  SECAO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TEXTO,
+  TEXTO_APOIO,
+  TIPO,
+} from './estilo';
 
 export type AcaoDecisaoCadastral = (
   anterior: EstadoDecisaoCadastral,
@@ -64,11 +76,11 @@ function quandoLegivel(iso: string): string {
  */
 function Passagem({ pedido }: { pedido: Solicitacao }) {
   return (
-    <dl className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
-      <dt className="text-ink-soft">Valor atual</dt>
-      <dd className="break-words text-ink">{pedido.valorAtual ?? 'Não informado'}</dd>
-      <dt className="text-ink-soft">Valor pedido</dt>
-      <dd className="break-words font-medium text-ink">{pedido.valorSolicitado}</dd>
+    <dl className="mt-2 grid gap-x-4 gap-y-1 text-[13px] leading-[18px] sm:grid-cols-[auto_minmax(0,1fr)]">
+      <dt className="text-fx-text-2">Valor atual</dt>
+      <dd className="break-words text-fx-text-1">{pedido.valorAtual ?? 'Não informado'}</dd>
+      <dt className="text-fx-text-2">Valor pedido</dt>
+      <dd className="break-words font-semibold text-fx-text-1">{pedido.valorSolicitado}</dd>
     </dl>
   );
 }
@@ -138,14 +150,12 @@ export function SolicitacoesCadastrais({
 
   return (
     // Mesma moldura dos blocos irmãos da ficha (`Painel`, em `FichaCliente`):
-    // cabeçalho em caixa alta sobre a faixa recuada, borda e sombra iguais. Um
-    // bloco com título de outro tamanho no meio da coluna seria o mesmo
-    // controle com duas aparências.
-    <section className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-line bg-surface-sunken/60 px-4 py-2.5">
-        <h2 className="text-[0.8125rem] font-semibold uppercase tracking-wide text-muted">
-          Pedidos de alteração cadastral
-        </h2>
+    // a seção do canvas, com a barra e o título 15/600. Um bloco com título de
+    // outro tamanho no meio da coluna seria o mesmo controle com duas
+    // aparências.
+    <section className={SECAO}>
+      <div className={SECAO_CABECALHO}>
+        <h2 className={SECAO_TITULO}>Pedidos de alteração cadastral</h2>
         {pendentes.length > 0 ? (
           <Etiqueta tom="alerta" descricao="Pedidos que ainda esperam decisão da equipe.">
             {pendentes.length === 1 ? '1 aguardando' : `${pendentes.length} aguardando`}
@@ -153,8 +163,8 @@ export function SolicitacoesCadastrais({
         ) : null}
       </div>
 
-      <div className="space-y-4 px-4 py-4">
-        <p className="max-w-[60ch] text-[0.8125rem] leading-relaxed text-muted">
+      <div className="space-y-4">
+        <p className={cn('max-w-[60ch]', TEXTO_APOIO)}>
           A empresa não altera razão social, CNPJ e representante legal sozinha: ela pede, e a
           decisão é aqui. Aprovar aplica o valor na ficha e registra a alteração na auditoria.
         </p>
@@ -184,22 +194,24 @@ export function SolicitacoesCadastrais({
         ) : null}
 
         {pedidos.length === 0 ? (
-          <p className="text-sm text-muted">
+          <p className={TEXTO_APOIO}>
             Esta empresa nunca pediu alteração de razão social, CNPJ ou representante legal.
           </p>
         ) : null}
 
+        {/* Pedido aberto em caixa neutra: quem diz "espera decisão" é a
+            etiqueta laranja, e ela só se destaca sobre fundo sem tom. */}
         {pendentes.map((pedido) => (
-          <article key={pedido.id} className="rounded-lg border border-warning/30 bg-warning-bg/30 p-4">
+          <article key={pedido.id} className={cn(CAIXA, 'p-4')}>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-              <h3 className="text-sm font-semibold text-ink">{pedido.rotulo}</h3>
+              <h3 className="text-[14px] font-semibold leading-5 text-fx-text-1">{pedido.rotulo}</h3>
               <Etiqueta tom={TOM.PENDENTE}>{NOME_DO_STATUS.PENDENTE}</Etiqueta>
             </div>
 
             <Passagem pedido={pedido} />
 
             {pedido.fichaMudou ? (
-              <p className="mt-3 text-sm text-warning">
+              <p className="mt-3 text-[13px] font-medium leading-[18px] text-fx-warn-strong">
                 A ficha mudou depois do pedido: quando a empresa pediu, o valor era “
                 {pedido.valorAnterior ?? 'não informado'}”. Aprovar grava a passagem a partir do
                 valor atual.
@@ -208,16 +220,16 @@ export function SolicitacoesCadastrais({
 
             {pedido.justificativa ? (
               <div className="mt-3">
-                <p className="text-[0.8125rem] font-medium text-ink-soft">
+                <p className="text-[12px] font-medium leading-4 text-fx-text-2">
                   Justificativa da empresa
                 </p>
-                <p className="mt-0.5 whitespace-pre-line break-words text-sm text-ink">
+                <p className={cn('mt-0.5 whitespace-pre-line break-words', TEXTO)}>
                   {pedido.justificativa}
                 </p>
               </div>
             ) : null}
 
-            <p className="mt-3 text-xs text-muted">
+            <p className={cn('mt-3', NOTA)}>
               Pedido por {pedido.solicitadoPor} em {quandoLegivel(pedido.solicitadoEm)}
             </p>
 
@@ -250,7 +262,7 @@ export function SolicitacoesCadastrais({
                 <BotoesDaDecisao />
               </form>
             ) : (
-              <p className="mt-4 text-sm text-muted">
+              <p className={cn('mt-4', TEXTO_APOIO)}>
                 Seu perfil não decide pedido de alteração cadastral. Fale com um administrador
                 master.
               </p>
@@ -260,25 +272,25 @@ export function SolicitacoesCadastrais({
 
         {decididos.length > 0 ? (
           <div>
-            <h3 className="text-[0.8125rem] font-semibold uppercase tracking-wide text-ink-soft">
-              Já decididos
-            </h3>
-            <ul className="mt-2 divide-y divide-line">
+            <h3 className={TIPO.overline}>Já decididos</h3>
+            <ul className="mt-2">
               {decididos.map((pedido) => (
-                <li key={pedido.id} className="py-3 text-sm first:pt-0 last:pb-0">
+                <li key={pedido.id} className={LINHA_LISTA}>
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-                    <span className="font-medium text-ink">{pedido.rotulo}</span>
+                    <span className="text-[13px] font-semibold leading-[18px] text-fx-text-1">
+                      {pedido.rotulo}
+                    </span>
                     <Etiqueta tom={TOM[pedido.status]}>{NOME_DO_STATUS[pedido.status]}</Etiqueta>
                   </div>
-                  <p className="mt-1.5 break-words text-ink-soft">
-                    Pedido: <span className="text-ink">{pedido.valorSolicitado}</span>
+                  <p className={cn('mt-1.5 break-words', TEXTO_APOIO)}>
+                    Pedido: <span className="text-fx-text-1">{pedido.valorSolicitado}</span>
                   </p>
                   {pedido.motivoDecisao ? (
-                    <p className="mt-1 whitespace-pre-line break-words text-muted">
+                    <p className={cn('mt-1 whitespace-pre-line break-words', TEXTO_APOIO)}>
                       {pedido.motivoDecisao}
                     </p>
                   ) : null}
-                  <p className="mt-1.5 text-xs text-muted">
+                  <p className={cn('mt-1.5', NOTA)}>
                     {pedido.decididoEm ? `Decidido em ${quandoLegivel(pedido.decididoEm)}` : null}
                     {pedido.decididoPor ? ` por ${pedido.decididoPor}` : null}
                   </p>

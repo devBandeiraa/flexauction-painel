@@ -1,9 +1,11 @@
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Lock, ShieldOff } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CircleCheck, Info, Lock, ShieldOff } from 'lucide-react';
+import { classesBotao } from '@/components/ui/Botao';
 import { Etiqueta, type TomEtiqueta } from '@/components/ui/Etiqueta';
 import { tomDoEstadoCliente } from '@/components/ui/tom-cliente';
 import { Aviso } from '@/components/ui/Aviso';
+import { cn } from '@/lib/utils';
 import { dataBR, dataHoraBR } from '@/lib/dominio/formato';
 import { formatarCep, formatarTelefone } from '@/lib/dominio/documentos-br';
 import { rotuloInternoDocumento, type StatusDocumento } from '@/lib/dominio/documentos';
@@ -16,6 +18,34 @@ import type {
 } from '@/lib/clientes/ficha-cliente';
 import { CpfRepresentante, type AcaoCpf } from './CpfRepresentante';
 import { ListaRevelavel } from './ListaRevelavel';
+import {
+  CALLOUT,
+  CALLOUT_ALERTA,
+  CALLOUT_INFO,
+  CALLOUT_NEUTRO,
+  CALLOUT_OK,
+  CALLOUT_PERIGO,
+  CARTAO_LATERAL,
+  CARTAO_LATERAL_TITULO,
+  KV_CHAVE,
+  KV_LINHA,
+  KV_LISTA,
+  KV_VALOR,
+  LINHA_LISTA,
+  LINK,
+  NOTA,
+  PAGINA_APOIO,
+  SECAO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  SELO,
+  TEXTO,
+  TEXTO_APOIO,
+  TIPO,
+  TRILHA_DETALHE,
+  TRILHA_ITEM,
+  TRILHA_PONTO,
+} from './estilo';
 
 /**
  * Quantos itens cada lista longa mostra antes do primeiro clique.
@@ -35,11 +65,57 @@ const TOM_DOCUMENTO: Record<StatusDocumento, TomEtiqueta> = {
   REENVIAR: 'alerta',
 };
 
+/**
+ * O callout do estado (canvas: `.callout` no cartão "Estado do cliente") no
+ * mesmo tom da etiqueta do estado — uma conta não muda de cor entre o selo e a
+ * frase logo abaixo dele.
+ */
+const CALLOUT_DO_TOM: Record<TomEtiqueta, string> = {
+  neutro: CALLOUT_NEUTRO,
+  informacao: CALLOUT_INFO,
+  sucesso: CALLOUT_OK,
+  alerta: CALLOUT_ALERTA,
+  erro: CALLOUT_PERIGO,
+  magenta: CALLOUT_NEUTRO,
+  blue: CALLOUT_INFO,
+};
+
+const ICONE_DO_TOM: Record<TomEtiqueta, typeof Info> = {
+  neutro: Info,
+  informacao: Info,
+  sucesso: CircleCheck,
+  alerta: AlertTriangle,
+  erro: AlertTriangle,
+  magenta: Info,
+  blue: Info,
+};
+
+/** Trecho de tom fraco dentro de um valor (que é 500 em text-1). */
+const VALOR_FRACO = 'font-normal text-fx-text-2';
+
+/**
+ * Link solto numa linha de leitura (e-mail, site): o `after` leva o alvo a
+ * 36 px sem mudar a altura da linha. As linhas vizinhas ficam a 10 px, e a
+ * extensão não chega ao texto delas.
+ */
+const LINK_EM_LINHA = cn(
+  LINK,
+  'relative break-all after:absolute after:inset-x-0 after:-inset-y-[11px]',
+);
+
+/** Link de rodapé de seção ("Abrir …"): a linha inteira tem 36 px. */
+const LINK_RODAPE = cn(LINK, 'inline-flex min-h-9 items-center gap-1.5 text-[13px] leading-[18px]');
+
 // ---------------------------------------------------------------------------
 // Moldura comum
 // ---------------------------------------------------------------------------
 
-/** Painel de rótulo e valor. Mesma moldura da ficha do interessado. */
+/**
+ * Painel de rótulo e valor. Mesma moldura da ficha do interessado.
+ *
+ * Seção do canvas (`.sec`), e não cartão: a página junta as seções de leitura
+ * num cartão só, como o canvas faz com Empresa, Acesso e Contatos.
+ */
 function Painel({
   titulo,
   children,
@@ -50,12 +126,26 @@ function Painel({
   rodape?: React.ReactNode;
 }) {
   return (
-    <section className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <h2 className="border-b border-line bg-surface-sunken/60 px-4 py-2.5 text-[0.8125rem] font-semibold uppercase tracking-wide text-muted">
-        {titulo}
-      </h2>
+    <section className={SECAO}>
+      <div className={SECAO_CABECALHO}>
+        <h2 className={SECAO_TITULO}>{titulo}</h2>
+      </div>
       {children}
-      {rodape ? <div className="border-t border-line px-4 py-3">{rodape}</div> : null}
+      {rodape ? <div className="border-t border-fx-border pt-3">{rodape}</div> : null}
+    </section>
+  );
+}
+
+/**
+ * Cartão da coluna do estado (canvas: `.card` de 18 px com título 14/600). A
+ * coluna lateral fica fora do cartão de leitura, então cada painel dela é um
+ * cartão próprio.
+ */
+function PainelLateral({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  return (
+    <section className={CARTAO_LATERAL}>
+      <h2 className={CARTAO_LATERAL_TITULO}>{titulo}</h2>
+      {children}
     </section>
   );
 }
@@ -74,17 +164,14 @@ function Linhas({ linhas, vazio }: { linhas: readonly Linha[]; vazio: string }) 
     (l) => l.valor !== null && l.valor !== undefined && l.valor !== '',
   );
   if (visiveis.length === 0) {
-    return <p className="px-4 py-4 text-[0.8125rem] text-muted">{vazio}</p>;
+    return <p className={TEXTO_APOIO}>{vazio}</p>;
   }
   return (
-    <dl className="divide-y divide-line">
+    <dl className={KV_LISTA}>
       {visiveis.map((linha) => (
-        <div
-          key={linha.rotulo}
-          className="grid gap-0.5 px-4 py-2.5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4"
-        >
-          <dt className="text-[0.8125rem] text-muted">{linha.rotulo}</dt>
-          <dd className="min-w-0 break-words text-[0.9375rem] text-ink">{linha.valor}</dd>
+        <div key={linha.rotulo} className={KV_LINHA}>
+          <dt className={KV_CHAVE}>{linha.rotulo}</dt>
+          <dd className={KV_VALOR}>{linha.valor}</dd>
         </div>
       ))}
     </dl>
@@ -95,7 +182,7 @@ function Linhas({ linhas, vazio }: { linhas: readonly Linha[]; vazio: string }) 
 function SeBloqueado({ bloco }: { bloco: BlocoRestrito<unknown> }) {
   if (bloco.disponivel) return null;
   return (
-    <p className="flex items-start gap-2 px-4 py-4 text-[0.8125rem] leading-relaxed text-muted">
+    <p className={cn('flex items-start gap-2', TEXTO_APOIO)}>
       <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       {/* Diz o motivo em vez de desaparecer: bloco ausente é lido como "esta
           empresa não tem" — e o que é restrição viraria fato falso. */}
@@ -123,26 +210,25 @@ export function CabecalhoFichaCliente({
   voltarPara: string;
 }) {
   return (
-    <div className="space-y-3">
+    // O "voltar" do canvas fica ao lado do título; aqui ele leva o rótulo
+    // "Clientes" escrito, porque é o texto que a tela já tinha.
+    <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
       <Link
         href={voltarPara}
-        className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+        className={cn(classesBotao({ variante: 'neutro', tamanho: 'md' }), 'shrink-0')}
       >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         Clientes
       </Link>
 
-      <div className="space-y-2">
-        <h1 className="font-display text-xl font-semibold leading-tight tracking-[-0.02em] text-navy sm:text-2xl">
-          {ficha.razaoSocial}
-        </h1>
-        <p className="text-sm text-muted">
+      <div className="min-w-0 flex-1 basis-[240px]">
+        <h1 className={cn(TIPO.h1, '[overflow-wrap:anywhere]')}>{ficha.razaoSocial}</h1>
+        <p className={PAGINA_APOIO}>
           <span className="tabular-nums">{ficha.cnpjFormatado ?? ficha.cnpj ?? 'CNPJ não informado'}</span>
           {ficha.nomeFantasia ? <span> · {ficha.nomeFantasia}</span> : null}
         </p>
-      </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <Etiqueta
           tom={tomDoEstadoCliente(ficha.status)}
           descricao={`O cliente lê: ${ficha.rotuloStatusPublico}`}
@@ -153,35 +239,36 @@ export function CabecalhoFichaCliente({
         {/* Só aparece quando é verdade, e é o aviso mais importante da ficha:
             nestes estados o acesso ao sistema de leilões está barrado. */}
         {ficha.acessoAoProdutoBloqueado ? (
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-danger/25 bg-danger-bg px-2 py-0.5 text-xs font-medium text-danger">
+          <span className={cn(SELO, 'bg-fx-danger-soft text-fx-danger-strong')}>
             <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
             Acesso ao sistema de leilões barrado
           </span>
         ) : null}
       </div>
 
-      <dl className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted">
+      <dl className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] leading-4 text-fx-text-2">
         <div className="flex items-baseline gap-1.5">
           <dt>Cliente desde</dt>
-          <dd className="tabular-nums text-ink-soft">
+          <dd className="font-medium tabular-nums text-fx-text-1">
             {ficha.clienteDesde ? dataBR(ficha.clienteDesde) : 'ainda não promovido'}
           </dd>
         </div>
         {ficha.statusEm ? (
           <div className="flex items-baseline gap-1.5">
             <dt>Neste estado desde</dt>
-            <dd className="tabular-nums text-ink-soft" title={dataHoraBR(ficha.statusEm)}>
+            <dd className="font-medium tabular-nums text-fx-text-1" title={dataHoraBR(ficha.statusEm)}>
               {dataBR(ficha.statusEm)}
             </dd>
           </div>
         ) : null}
         <div className="flex items-baseline gap-1.5">
           <dt>Cadastro criado</dt>
-          <dd className="tabular-nums text-ink-soft" title={dataHoraBR(ficha.criadoEm)}>
+          <dd className="font-medium tabular-nums text-fx-text-1" title={dataHoraBR(ficha.criadoEm)}>
             {dataBR(ficha.criadoEm)}
           </dd>
         </div>
       </dl>
+      </div>
     </div>
   );
 }
@@ -191,38 +278,37 @@ export function CabecalhoFichaCliente({
 // ---------------------------------------------------------------------------
 
 export function PainelEstado({ ficha }: { ficha: Ficha }) {
+  const tom = tomDoEstadoCliente(ficha.status);
+  const Icone = ICONE_DO_TOM[tom];
   return (
-    <Painel titulo="Estado do cliente">
-      <div className="space-y-3 px-4 py-3.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Etiqueta tom={tomDoEstadoCliente(ficha.status)}>{ficha.rotuloStatus}</Etiqueta>
-          {ficha.statusEm ? (
-            <span className="text-xs tabular-nums text-muted" title={dataHoraBR(ficha.statusEm)}>
-              desde {dataBR(ficha.statusEm)}
-            </span>
-          ) : null}
-        </div>
-
-        {/* A frase que o cliente lê na Central, ao lado do rótulo interno: as
-            duas linguagens na mesma tela evitam que a equipe descreva o estado
-            de um jeito e o sistema de outro para a empresa. */}
-        <div className="rounded-md border border-line bg-surface-sunken/50 px-3 py-2.5">
-          <p className="text-[0.8125rem] font-medium text-ink-soft">
-            Na Central, o cliente lê “{ficha.rotuloStatusPublico}”
-          </p>
-          <p className="mt-0.5 text-xs leading-relaxed text-muted">
-            {ficha.descricaoStatusPublica}
-          </p>
-        </div>
-
-        {ficha.acessoAoProdutoBloqueado ? (
-          <Aviso tom="alerta" titulo="O acesso ao produto está barrado">
-            Neste estado, os usuários desta empresa não entram no sistema de leilões. A Central
-            continua aberta para eles acompanharem a conta.
-          </Aviso>
+    <PainelLateral titulo="Estado do cliente">
+      <div className="flex flex-wrap items-center gap-2">
+        <Etiqueta tom={tom}>{ficha.rotuloStatus}</Etiqueta>
+        {ficha.statusEm ? (
+          <span className={cn('tabular-nums', TIPO.legenda)} title={dataHoraBR(ficha.statusEm)}>
+            desde {dataBR(ficha.statusEm)}
+          </span>
         ) : null}
       </div>
-    </Painel>
+
+      {/* A frase que o cliente lê na Central, ao lado do rótulo interno: as
+          duas linguagens na mesma tela evitam que a equipe descreva o estado
+          de um jeito e o sistema de outro para a empresa. */}
+      <div className={cn(CALLOUT, CALLOUT_DO_TOM[tom])}>
+        <Icone className="mt-px h-4 w-4 shrink-0" aria-hidden="true" />
+        <div className="min-w-0">
+          <p className="font-semibold">Na Central, o cliente lê “{ficha.rotuloStatusPublico}”</p>
+          <p className="mt-0.5">{ficha.descricaoStatusPublica}</p>
+        </div>
+      </div>
+
+      {ficha.acessoAoProdutoBloqueado ? (
+        <Aviso tom="alerta" titulo="O acesso ao produto está barrado">
+          Neste estado, os usuários desta empresa não entram no sistema de leilões. A Central
+          continua aberta para eles acompanharem a conta.
+        </Aviso>
+      ) : null}
+    </PainelLateral>
   );
 }
 
@@ -251,7 +337,7 @@ export function PainelCadastro({ ficha }: { ficha: Ficha }) {
                 href={ficha.site}
                 target="_blank"
                 rel="noreferrer noopener nofollow"
-                className="break-all text-coral-text underline-offset-4 hover:underline"
+                className={LINK_EM_LINHA}
               >
                 {ficha.site}
               </a>
@@ -262,7 +348,7 @@ export function PainelCadastro({ ficha }: { ficha: Ficha }) {
             valor: ficha.emailGeral ? (
               <a
                 href={`mailto:${ficha.emailGeral}`}
-                className="break-all text-coral-text underline-offset-4 hover:underline"
+                className={LINK_EM_LINHA}
               >
                 {ficha.emailGeral}
               </a>
@@ -303,7 +389,7 @@ export function PainelEndereco({ ficha }: { ficha: Ficha }) {
             valor: ficha.cidade ? (
               <>
                 {ficha.cidade}
-                {ficha.uf ? <span className="text-muted"> · {ficha.uf}</span> : null}
+                {ficha.uf ? <span className={VALOR_FRACO}> · {ficha.uf}</span> : null}
               </>
             ) : null,
           },
@@ -374,7 +460,7 @@ export function PainelRepresentante({
               valor: representante.conta ? (
                 <>
                   {representante.conta.nome}
-                  <span className="block break-all text-[0.8125rem] text-muted">
+                  <span className={cn('block break-all', VALOR_FRACO)}>
                     {representante.conta.email}
                   </span>
                 </>
@@ -383,9 +469,7 @@ export function PainelRepresentante({
           ]}
         />
       ) : (
-        <p className="px-4 py-4 text-[0.8125rem] text-muted">
-          Esta empresa ainda não tem representante registrado.
-        </p>
+        <p className={TEXTO_APOIO}>Esta empresa ainda não tem representante registrado.</p>
       )}
     </Painel>
   );
@@ -395,7 +479,7 @@ export function PainelContatos({ ficha }: { ficha: Ficha }) {
   if (ficha.contatos.length === 0) {
     return (
       <Painel titulo="Contatos">
-        <p className="px-4 py-4 text-[0.8125rem] leading-relaxed text-muted">
+        <p className={TEXTO_APOIO}>
           Nenhum contato registrado. Os contatos administrativo, financeiro e técnico são mantidos
           pela própria empresa na Central do Cliente.
         </p>
@@ -405,41 +489,36 @@ export function PainelContatos({ ficha }: { ficha: Ficha }) {
 
   return (
     <Painel titulo="Contatos">
-      <ul className="divide-y divide-line">
+      <ul>
         {ficha.contatos.map((contato) => (
-          <li key={contato.id} className="space-y-1 px-4 py-3">
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <span className="min-w-0 break-words text-[0.9375rem] font-medium text-ink">
+          <li key={contato.id} className={cn(LINHA_LISTA, 'space-y-1')}>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="min-w-0 break-words text-[13px] font-semibold leading-[18px] text-fx-text-1">
                 {contato.nome}
               </span>
               <Etiqueta tom="neutro">{contato.rotuloTipo}</Etiqueta>
               {/* Diz de onde o contato veio: copiado do cadastro ou digitado
                   aqui. A diferença importa quando o dado está errado — um se
                   corrige com a empresa, o outro na ficha. */}
-              {contato.doCadastro ? (
-                <span className="text-xs text-muted">do cadastro</span>
-              ) : null}
+              {contato.doCadastro ? <span className={TIPO.legenda}>do cadastro</span> : null}
             </div>
-            {contato.cargo ? <p className="text-[0.8125rem] text-muted">{contato.cargo}</p> : null}
-            <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[0.8125rem]">
+            {contato.cargo ? <p className={TEXTO_APOIO}>{contato.cargo}</p> : null}
+            {/* `pt-1.5`: o alvo do e-mail se estende 11 px acima, e a folga
+                impede que ele cubra o cargo. */}
+            <div className="flex flex-wrap gap-x-4 gap-y-3 pt-1.5 text-[13px] leading-[18px]">
               {contato.email ? (
-                <a
-                  href={`mailto:${contato.email}`}
-                  className="min-w-0 break-all text-coral-text underline-offset-4 hover:underline"
-                >
+                <a href={`mailto:${contato.email}`} className={cn(LINK_EM_LINHA, 'min-w-0')}>
                   {contato.email}
                 </a>
               ) : null}
               {contato.telefone ? (
-                <span className="tabular-nums text-ink-soft">
+                <span className="tabular-nums text-fx-text-2">
                   {formatarTelefone(contato.telefone)}
                 </span>
               ) : null}
             </div>
             {contato.observacao ? (
-              <p className="break-words text-xs leading-relaxed text-muted">
-                {contato.observacao}
-              </p>
+              <p className={cn('break-words', NOTA)}>{contato.observacao}</p>
             ) : null}
           </li>
         ))}
@@ -473,7 +552,7 @@ export function PainelUsuarios({ ficha }: { ficha: Ficha }) {
   if (bloco.itens.length === 0) {
     return (
       <Painel titulo="Usuários">
-        <p className="px-4 py-4 text-[0.8125rem] leading-relaxed text-muted">
+        <p className={TEXTO_APOIO}>
           Nenhum usuário vinculado a esta empresa. Enquanto não houver, ninguém dela entra na
           Central do Cliente.
         </p>
@@ -492,7 +571,7 @@ export function PainelUsuarios({ ficha }: { ficha: Ficha }) {
     <Painel
       titulo="Usuários"
       rodape={
-        <p className="text-xs text-muted">
+        <p className={NOTA}>
           <span className="tabular-nums">{ativos}</span> de{' '}
           <span className="tabular-nums">{bloco.itens.length}</span>{' '}
           {bloco.itens.length === 1 ? 'usuário ativo' : 'usuários ativos'}. Convite, bloqueio e
@@ -504,15 +583,13 @@ export function PainelUsuarios({ ficha }: { ficha: Ficha }) {
         porVez={POR_VEZ}
         substantivo="usuários"
         itens={bloco.itens.map((usuario) => (
-          <li key={usuario.id} className="space-y-1 px-4 py-3">
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <span className="min-w-0 break-words text-[0.9375rem] font-medium text-ink">
+          <li key={usuario.id} className={cn(LINHA_LISTA, 'space-y-1')}>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="min-w-0 break-words text-[13px] font-semibold leading-[18px] text-fx-text-1">
                 {usuario.nome}
               </span>
               <Etiqueta tom="neutro">{usuario.papelNome}</Etiqueta>
-              {usuario.principal ? (
-                <span className="text-xs text-muted">conta principal</span>
-              ) : null}
+              {usuario.principal ? <span className={TIPO.legenda}>conta principal</span> : null}
               {/* Bloqueado e desativado são dois fatos diferentes: um é a
                   empresa tirando o acesso de alguém, o outro é a conta
                   desligada. Uma etiqueta só para os dois esconde qual foi. */}
@@ -527,23 +604,23 @@ export function PainelUsuarios({ ficha }: { ficha: Ficha }) {
                 </Etiqueta>
               ) : null}
             </div>
-            <p className="min-w-0 break-all text-[0.8125rem] text-muted">{usuario.email}</p>
-            <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted">
+            <p className={cn('min-w-0 break-all', TEXTO_APOIO)}>{usuario.email}</p>
+            <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] leading-4 text-fx-text-2">
               <div className="flex items-baseline gap-1">
                 <dt>Último acesso</dt>
-                <dd className="tabular-nums text-ink-soft">
+                <dd className="font-medium tabular-nums text-fx-text-1">
                   {usuario.ultimoAcessoEm ? dataBR(usuario.ultimoAcessoEm) : 'nunca entrou'}
                 </dd>
               </div>
               <div className="flex items-baseline gap-1">
                 <dt>E-mail confirmado</dt>
-                <dd className="tabular-nums text-ink-soft">
+                <dd className="font-medium tabular-nums text-fx-text-1">
                   {usuario.emailConfirmadoEm ? dataBR(usuario.emailConfirmadoEm) : 'não'}
                 </dd>
               </div>
             </dl>
             {usuario.motivoBloqueio ? (
-              <p className="break-words text-xs leading-relaxed text-muted">
+              <p className={cn('break-words', NOTA)}>
                 Motivo do bloqueio: {usuario.motivoBloqueio}
               </p>
             ) : null}
@@ -580,9 +657,7 @@ export function PainelDocumentos({ ficha }: { ficha: Ficha }) {
   if (bloco.itens.length === 0) {
     return (
       <Painel titulo="Documentos">
-        <p className="px-4 py-4 text-[0.8125rem] leading-relaxed text-muted">
-          Nenhum documento enviado por esta empresa.
-        </p>
+        <p className={TEXTO_APOIO}>Nenhum documento enviado por esta empresa.</p>
       </Painel>
     );
   }
@@ -594,7 +669,7 @@ export function PainelDocumentos({ ficha }: { ficha: Ficha }) {
         ficha.cadastroDeOrigem ? (
           <Link
             href={`/admin/interessados/${ficha.cadastroDeOrigem.id}#documentos`}
-            className="text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
+            className={LINK_RODAPE}
           >
             Abrir a análise documental do cadastro
           </Link>
@@ -603,37 +678,37 @@ export function PainelDocumentos({ ficha }: { ficha: Ficha }) {
           // perfil com `documento.ler` e sem `lead.ler` lia que a empresa não
           // tem cadastro de origem — a frase exata que `cadastroRestrito`
           // existe para evitar. Achado na revisão independente.
-          <p className="text-xs text-muted">
+          <p className={NOTA}>
             A análise documental fica na ficha do cadastro de origem, que o seu perfil não abre.
           </p>
         ) : ficha.promovido ? (
-          <p className="text-xs text-muted">
+          <p className={NOTA}>
             A análise documental fica na ficha do cadastro de origem, e esta empresa não veio de um
             cadastro público.
           </p>
         ) : (
-          <p className="text-xs text-muted">
+          <p className={NOTA}>
             O vínculo com o cadastro de origem é registrado na promoção a cliente. Até lá, a análise
             documental fica na fila de interessados.
           </p>
         )
       }
     >
-      <ul className="divide-y divide-line">
+      <ul>
         {bloco.itens.map((documento) => (
-          <li key={documento.id} className="space-y-1 px-4 py-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <span className="min-w-0 break-words text-[0.9375rem] text-ink">
+          <li key={documento.id} className={cn(LINHA_LISTA, 'space-y-1')}>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <span className="min-w-0 break-words text-[13px] font-medium leading-[18px] text-fx-text-1">
                 {documento.tipoNome}
                 {documento.titulo ? (
-                  <span className="text-muted"> · {documento.titulo}</span>
+                  <span className={VALOR_FRACO}> · {documento.titulo}</span>
                 ) : null}
               </span>
               <Etiqueta tom={TOM_DOCUMENTO[documento.status]} className="shrink-0">
                 {rotuloInternoDocumento(documento.status)}
               </Etiqueta>
             </div>
-            <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted">
+            <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] leading-4 text-fx-text-2">
               {documento.sensivel ? (
                 <div className="flex items-center gap-1">
                   <dt className="sr-only">Sensibilidade</dt>
@@ -645,12 +720,12 @@ export function PainelDocumentos({ ficha }: { ficha: Ficha }) {
               ) : null}
               <div className="flex items-baseline gap-1">
                 <dt>Versões</dt>
-                <dd className="tabular-nums text-ink-soft">{documento.versoes}</dd>
+                <dd className="font-medium tabular-nums text-fx-text-1">{documento.versoes}</dd>
               </div>
               {documento.enviadoEm ? (
                 <div className="flex items-baseline gap-1">
                   <dt>Enviado</dt>
-                  <dd className="tabular-nums text-ink-soft" title={dataHoraBR(documento.enviadoEm)}>
+                  <dd className="font-medium tabular-nums text-fx-text-1" title={dataHoraBR(documento.enviadoEm)}>
                     {dataBR(documento.enviadoEm)}
                   </dd>
                 </div>
@@ -659,7 +734,7 @@ export function PainelDocumentos({ ficha }: { ficha: Ficha }) {
                 <div className="flex items-baseline gap-1">
                   <dt>Decidido</dt>
                   <dd
-                    className="tabular-nums text-ink-soft"
+                    className="font-medium tabular-nums text-fx-text-1"
                     title={dataHoraBR(documento.decididoEm)}
                   >
                     {dataBR(documento.decididoEm)}
@@ -688,7 +763,7 @@ export function PainelCadastroDeOrigem({ ficha }: { ficha: Ficha }) {
   if (!origem) {
     return (
       <Painel titulo="Cadastro de origem">
-        <p className="flex items-start gap-2 px-4 py-4 text-[0.8125rem] leading-relaxed text-muted">
+        <p className={cn('flex items-start gap-2', TEXTO_APOIO)}>
           {ficha.cadastroRestrito ? (
             <>
               <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -727,7 +802,7 @@ export function PainelCadastroDeOrigem({ ficha }: { ficha: Ficha }) {
           {
             rotulo: 'Protocolo',
             valor: origem.protocolo ? (
-              <span className="font-mono text-[0.8125rem]">{origem.protocolo}</span>
+              <span className="font-mono text-[12px]">{origem.protocolo}</span>
             ) : null,
           },
           { rotulo: 'Etapa do cadastro', valor: origem.rotuloStatus },
@@ -738,16 +813,13 @@ export function PainelCadastroDeOrigem({ ficha }: { ficha: Ficha }) {
                 {dataBR(origem.enviadoEm)}
               </span>
             ) : (
-              <span className="text-muted">nunca enviado</span>
+              <span className={VALOR_FRACO}>nunca enviado</span>
             ),
           },
         ]}
       />
-      <div className="border-t border-line px-4 py-3">
-        <Link
-          href={`/admin/interessados/${origem.id}`}
-          className="text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
-        >
+      <div className="border-t border-fx-border pt-1">
+        <Link href={`/admin/interessados/${origem.id}`} className={LINK_RODAPE}>
           Abrir a ficha do cadastro
         </Link>
       </div>
@@ -759,58 +831,59 @@ export function PainelObservacaoInterna({ ficha }: { ficha: Ficha }) {
   if (!ficha.observacaoInterna) return null;
   return (
     <Painel titulo="Observação interna">
-      <p className="whitespace-pre-line break-words px-4 py-3.5 text-[0.9375rem] leading-relaxed text-ink">
-        {ficha.observacaoInterna}
-      </p>
+      <p className={cn('whitespace-pre-line break-words', TEXTO)}>{ficha.observacaoInterna}</p>
     </Painel>
   );
 }
 
+/**
+ * Histórico de estados, no desenho do canvas (`.hist`): ponto, a passagem em
+ * negrito e autor e data embaixo.
+ */
 export function PainelHistoricoEstado({ ficha }: { ficha: Ficha }) {
   if (ficha.historicoStatus.length === 0) {
     return (
-      <Painel titulo="Histórico de estado">
-        <p className="px-4 py-4 text-[0.8125rem] leading-relaxed text-muted">
+      <PainelLateral titulo="Histórico de estado">
+        <p className={TEXTO_APOIO}>
           Esta empresa ainda não mudou de estado desde que foi cadastrada.
         </p>
-      </Painel>
+      </PainelLateral>
     );
   }
 
   return (
-    <Painel titulo="Histórico de estado">
-      <ol className="divide-y divide-line">
+    <PainelLateral titulo="Histórico de estado">
+      <ol>
         {ficha.historicoStatus.map((transicao) => (
-          <li key={transicao.id} className="space-y-1 px-4 py-3">
-            <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-[0.8125rem] text-ink">
-              <span className="text-muted">{transicao.rotuloDe}</span>
-              <span className="text-muted" aria-hidden="true">
-                →
-              </span>
-              <span className="sr-only">para</span>
-              <span className="font-medium">{transicao.rotuloPara}</span>
-            </p>
-            {transicao.motivo ? (
-              <p className="break-words text-[0.8125rem] leading-relaxed text-ink-soft">
-                {transicao.motivo}
+          <li key={transicao.id} className={TRILHA_ITEM}>
+            <span className={TRILHA_PONTO} aria-hidden="true" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-[13px] leading-[18px] text-fx-text-1">
+                <span className="text-fx-text-2">{transicao.rotuloDe}</span>
+                <span className="text-fx-text-2" aria-hidden="true">
+                  →
+                </span>
+                <span className="sr-only">para</span>
+                <span className="font-semibold">{transicao.rotuloPara}</span>
               </p>
-            ) : null}
-            {transicao.notaInterna ? (
-              <p className="break-words text-xs leading-relaxed text-muted">
-                Nota interna: {transicao.notaInterna}
+              {transicao.motivo ? (
+                <p className={cn('break-words', TEXTO)}>{transicao.motivo}</p>
+              ) : null}
+              {transicao.notaInterna ? (
+                <p className={cn('break-words', NOTA)}>Nota interna: {transicao.notaInterna}</p>
+              ) : null}
+              <p className={TRILHA_DETALHE}>
+                <span className="tabular-nums" title={dataHoraBR(transicao.ocorridoEm)}>
+                  {dataBR(transicao.ocorridoEm)}
+                </span>
+                {' · '}
+                <span className="break-words">{transicao.autor}</span>
               </p>
-            ) : null}
-            <p className="text-xs text-muted">
-              <span className="tabular-nums" title={dataHoraBR(transicao.ocorridoEm)}>
-                {dataBR(transicao.ocorridoEm)}
-              </span>
-              {' · '}
-              <span className="break-words">{transicao.autor}</span>
-            </p>
+            </div>
           </li>
         ))}
       </ol>
-    </Painel>
+    </PainelLateral>
   );
 }
 
@@ -831,23 +904,25 @@ function temValor(atividade: AtividadeDaFicha): boolean {
 /** Uma alteração registrada na trilha, do jeito que a ficha consegue contá-la. */
 function Atividade({ atividade }: { atividade: AtividadeDaFicha }) {
   return (
-    <li className="space-y-1 px-4 py-3">
-      <p className="break-words text-[0.9375rem] text-ink">{atividade.rotulo}</p>
+    <li className={cn(LINHA_LISTA, 'space-y-1')}>
+      <p className="break-words text-[13px] font-medium leading-[18px] text-fx-text-1">
+        {atividade.rotulo}
+      </p>
 
       {atividade.valoresRestritos ? (
         // Nem valor, nem vazio: a frase que diz por que não há valor. Vazio
         // aqui parece defeito da tela, e é restrição de perfil.
-        <p className="flex items-start gap-1.5 text-[0.8125rem] text-muted">
+        <p className={cn('flex items-start gap-1.5', TEXTO_APOIO)}>
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>Alteração registrada, detalhe restrito ao seu perfil.</span>
         </p>
       ) : atividade.campo && temValor(atividade) ? (
-        <p className="min-w-0 break-words text-[0.8125rem] text-ink-soft">
-          <span className="text-muted">{atividade.campo}: </span>
-          <span className="line-through decoration-muted/60">
+        <p className={cn('min-w-0 break-words', TEXTO)}>
+          <span className="text-fx-text-2">{atividade.campo}: </span>
+          <span className="text-fx-text-2 line-through decoration-fx-text-2">
             {atividade.valorAnterior ?? 'vazio'}
           </span>{' '}
-          <span className="text-muted" aria-hidden="true">
+          <span className="text-fx-text-2" aria-hidden="true">
             →
           </span>{' '}
           <span className="sr-only">passou a</span>
@@ -855,15 +930,13 @@ function Atividade({ atividade }: { atividade: AtividadeDaFicha }) {
         </p>
       ) : null}
 
-      <p className="text-xs text-muted">
+      <p className={TIPO.legenda}>
         <span className="tabular-nums" title={dataHoraBR(atividade.ocorridoEm)}>
           {dataBR(atividade.ocorridoEm)}
         </span>
         {' · '}
         <span className="break-words">{atividade.autor}</span>
-        {atividade.origemArea ? (
-          <span className="text-muted"> · {atividade.origemArea}</span>
-        ) : null}
+        {atividade.origemArea ? <span> · {atividade.origemArea}</span> : null}
       </p>
     </li>
   );
@@ -873,7 +946,7 @@ export function PainelAtividades({ ficha }: { ficha: Ficha }) {
   if (ficha.atividades.length === 0) {
     return (
       <Painel titulo="Histórico de atividades">
-        <p className="px-4 py-4 text-[0.8125rem] leading-relaxed text-muted">
+        <p className={TEXTO_APOIO}>
           Nada registrado ainda para esta empresa. Toda alteração relevante entra aqui com autor,
           data e o valor que mudou.
         </p>
@@ -918,21 +991,24 @@ export function PainelSecoesFuturas({ ficha }: { ficha: Ficha }) {
   if (ficha.secoesFuturas.length === 0) return null;
 
   return (
-    <section className="rounded-lg border border-dashed border-line-strong bg-surface-sunken/40 p-4 sm:p-5">
-      <h2 className="text-[0.8125rem] font-semibold uppercase tracking-wide text-muted">
-        Ainda não nesta ficha
-      </h2>
-      <p className="mt-1 max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+    // Tracejado, como a lista vazia do construtor de proposta: o que está aqui
+    // ainda não existe, e o desenho não pode se passar por cartão preenchido.
+    <section className="rounded-fx-lg border border-dashed border-fx-border-strong p-4 sm:p-5">
+      <h2 className={TIPO.overline}>Ainda não nesta ficha</h2>
+      <p className={cn('mt-1.5 max-w-prose', TEXTO_APOIO)}>
         A seção 6.3 prevê estes blocos na ficha do cliente. Eles ainda não têm dado nenhum no
         sistema, então aparecem nomeados e vazios em vez de aparecerem preenchidos com exemplo.
       </p>
       <dl className="mt-3 grid gap-3 sm:grid-cols-2">
         {ficha.secoesFuturas.map((secao) => (
-          <div key={secao.chave} className="rounded-md border border-line bg-surface px-3 py-2.5">
-            <dt className="text-[0.8125rem] font-medium text-ink-soft">{secao.titulo}</dt>
-            <dd className="mt-0.5 text-xs leading-relaxed text-muted">
+          <div
+            key={secao.chave}
+            className="rounded-fx-md border border-fx-border bg-fx-surface px-3 py-2.5"
+          >
+            <dt className="text-[13px] font-medium leading-[18px] text-fx-text-1">{secao.titulo}</dt>
+            <dd className={cn('mt-0.5', NOTA)}>
               {secao.conteudo}
-              <span className="mt-1 block text-muted">Previsto na {secao.tarefa}.</span>
+              <span className="mt-1 block">Previsto na {secao.tarefa}.</span>
             </dd>
           </div>
         ))}

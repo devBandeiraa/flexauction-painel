@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import { CatalogoDocumentos } from '@/components/painel/CatalogoDocumentos';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
+import { PAGINA_APOIO, PAGINA_CABECALHO, TIPO } from '@/components/painel/estilo';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { pode } from '@/lib/auth/rbac';
+import { cn } from '@/lib/utils';
 import { banco } from '@/lib/db/driver';
 import { PERMISSAO_CATALOGO } from '@/lib/documentos/catalogo';
 import { visaoDoCatalogo } from '@/lib/documentos/visao-catalogo';
@@ -68,24 +70,26 @@ export default function CatalogoDocumentosPage() {
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="mx-auto w-full max-w-4xl space-y-6">
-        <div className="space-y-1">
-          <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-            Documentos exigidos
-          </h1>
-          <p className="max-w-prose text-sm leading-relaxed text-muted">
-            Esta é a lista que o cadastro pede e que a análise documental cobra. Alterar um item
-            vale para todos os cadastros abertos, não só para os próximos.
-          </p>
-          <p className="text-xs text-muted">
-            {`${resumo.ativos} ${resumo.ativos === 1 ? 'tipo em vigor' : 'tipos em vigor'}`}
-            {`, ${resumo.obrigatorios} ${resumo.obrigatorios === 1 ? 'obrigatório' : 'obrigatórios'}`}
-            {`, ${resumo.condicionais} ${resumo.condicionais === 1 ? 'condicional' : 'condicionais'}`}
-            {`, ${resumo.restritos} ${resumo.restritos === 1 ? 'restrito' : 'restritos'}`}
-            {resumo.inativos > 0
-              ? ` · ${resumo.inativos} ${resumo.inativos === 1 ? 'desativado' : 'desativados'}`
-              : ''}
-          </p>
+      {/* Coluna de leitura de formulário, alinhada à esquerda como o resto do
+          Painel: centrada, ela descolava do título da barra e do menu. */}
+      <div className="flex w-full max-w-4xl flex-col gap-5">
+        <div className={PAGINA_CABECALHO}>
+          <div className="min-w-0">
+            <h1 className={TIPO.h1}>Documentos exigidos</h1>
+            <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
+              Esta é a lista que o cadastro pede e que a análise documental cobra. Alterar um item
+              vale para todos os cadastros abertos, não só para os próximos.
+            </p>
+            <p className={cn('mt-2 tabular-nums', TIPO.legenda)}>
+              {`${resumo.ativos} ${resumo.ativos === 1 ? 'tipo em vigor' : 'tipos em vigor'}`}
+              {`, ${resumo.obrigatorios} ${resumo.obrigatorios === 1 ? 'obrigatório' : 'obrigatórios'}`}
+              {`, ${resumo.condicionais} ${resumo.condicionais === 1 ? 'condicional' : 'condicionais'}`}
+              {`, ${resumo.restritos} ${resumo.restritos === 1 ? 'restrito' : 'restritos'}`}
+              {resumo.inativos > 0
+                ? ` · ${resumo.inativos} ${resumo.inativos === 1 ? 'desativado' : 'desativados'}`
+                : ''}
+            </p>
+          </div>
         </div>
 
         <CatalogoDocumentos

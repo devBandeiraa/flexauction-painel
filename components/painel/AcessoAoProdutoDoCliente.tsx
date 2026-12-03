@@ -15,6 +15,15 @@ import {
   type EstadoAcessoProduto,
 } from '@/lib/produto/acesso-tipos';
 import type { FichaDeAcesso } from '@/lib/produto/acesso-produto';
+import { cn } from '@/lib/utils';
+import {
+  CARTAO,
+  NOTA,
+  SECAO_APOIO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TEXTO_APOIO,
+} from './estilo';
 
 export type AcaoAcessoProduto = (
   anterior: EstadoAcessoProduto,
@@ -107,9 +116,11 @@ export function AcessoAoProdutoDoCliente({
   const liberado = ficha.liberacao === 'LIBERADO';
 
   return (
-    <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <h2 className="text-[0.9375rem] font-semibold text-ink">Acesso ao sistema de leilões</h2>
+    // Cartão próprio com a seção do canvas dentro (no canvas, "Acesso ao
+    // sistema de leilões" é uma `.sec` com os endereços em duas colunas).
+    <section className={cn(CARTAO, 'p-5 sm:p-6')}>
+      <div className={SECAO_CABECALHO}>
+        <h2 className={SECAO_TITULO}>Acesso ao sistema de leilões</h2>
         <Etiqueta
           tom={liberado ? 'sucesso' : 'neutro'}
           descricao={
@@ -121,13 +132,13 @@ export function AcessoAoProdutoDoCliente({
           {liberado ? 'Liberado' : 'Bloqueado'}
         </Etiqueta>
       </div>
-      <p className="mt-0.5 max-w-[72ch] text-xs leading-relaxed text-muted">
+      <p className={cn('mt-1.5 max-w-[72ch]', SECAO_APOIO)}>
         Os endereços que a empresa vê na Central. Cada alteração entra na trilha de auditoria, com
         autor, data, valor anterior e valor novo. Nenhuma credencial é guardada aqui.
       </p>
 
       {ficha.liberadoEm ? (
-        <p className="mt-2 text-xs text-muted">
+        <p className={cn('mt-2', NOTA)}>
           Última liberação em {ficha.liberadoEm}
           {ficha.liberadoPor ? `, por ${ficha.liberadoPor}` : ''}.
         </p>
@@ -146,16 +157,18 @@ export function AcessoAoProdutoDoCliente({
       ) : null}
 
       {!pode ? (
-        <div className="mt-3 space-y-3">
-          <p className="text-[0.8125rem] leading-relaxed text-muted">
+        <div className="mt-4 space-y-3">
+          <p className={TEXTO_APOIO}>
             Cadastrar endereço e liberar acesso exige a permissão de editar infraestrutura, que o
             seu perfil não tem.
           </p>
-          <dl className="divide-y divide-line border-y border-line">
+          {/* Duas colunas no desktop, como os endereços no canvas: cada um é
+              uma linha de rótulo sobre o valor, separada por borda em cima. */}
+          <dl className="grid gap-x-5 lg:grid-cols-2">
             {DESTINOS_DO_PRODUTO.map((destino) => (
-              <div key={destino.chave} className="py-2.5">
-                <dt className="text-xs font-medium text-muted">{destino.titulo}</dt>
-                <dd className="mt-0.5 break-all font-mono text-xs leading-relaxed text-ink">
+              <div key={destino.chave} className="min-w-0 border-t border-fx-border py-2.5">
+                <dt className="text-[12px] font-medium leading-4 text-fx-text-2">{destino.titulo}</dt>
+                <dd className="mt-0.5 break-all font-mono text-[12px] leading-[18px] text-fx-text-1">
                   {ficha.urls[destino.chave] || '—'}
                 </dd>
               </div>
@@ -163,11 +176,13 @@ export function AcessoAoProdutoDoCliente({
           </dl>
         </div>
       ) : (
-        <form ref={formulario} onSubmit={enviar} noValidate className="mt-3.5 space-y-4">
+        <form ref={formulario} onSubmit={enviar} noValidate className="mt-4 space-y-4">
           {/* Duas colunas no desktop para os cinco endereços: o rótulo é curto
               e o campo é largo, e uma coluna só deixaria 40rem de vazio à
               direita em 1440 px. */}
-          <fieldset className="grid gap-3.5 lg:grid-cols-2" disabled={enviando}>
+          {/* `items-end`: o `Campo` põe a ajuda entre o rótulo e a caixa, e
+              ajudas de tamanhos diferentes desalinhariam as caixas da linha. */}
+          <fieldset className="grid items-end gap-3.5 lg:grid-cols-2" disabled={enviando}>
             <legend className="sr-only">Endereços do ambiente</legend>
             {DESTINOS_DO_PRODUTO.map((destino) => (
               <Campo
@@ -189,7 +204,9 @@ export function AcessoAoProdutoDoCliente({
           </fieldset>
 
           <fieldset className="space-y-2.5 [&_label]:-my-1 [&_label]:py-1.5" disabled={enviando}>
-            <legend className="text-xs font-medium text-ink">Liberação do ambiente</legend>
+            <legend className="text-[12px] font-medium leading-4 text-fx-text-1">
+              Liberação do ambiente
+            </legend>
             <Radio
               id="acesso-bloqueado"
               name={CAMPO_ACESSO_PRODUTO.liberacao}
@@ -198,7 +215,7 @@ export function AcessoAoProdutoDoCliente({
               onChange={() => setLiberacao('BLOQUEADO')}
             >
               <span className="block">Bloqueado</span>
-              <span className="block text-xs text-muted">
+              <span className={cn('block', NOTA)}>
                 A Central não mostra nenhum endereço, nem para quem administra a conta.
               </span>
             </Radio>
@@ -210,7 +227,7 @@ export function AcessoAoProdutoDoCliente({
               onChange={() => setLiberacao('LIBERADO')}
             >
               <span className="block">Liberado</span>
-              <span className="block text-xs text-muted">
+              <span className={cn('block', NOTA)}>
                 Confirma que a implantação terminou. Requer o painel administrativo e o site
                 público preenchidos.
               </span>

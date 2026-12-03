@@ -5,6 +5,7 @@ import {
   ListaClientes,
   OrdenarCarteiraPor,
 } from '@/components/painel/ListaClientes';
+import { CARTAO_TABELA, PAGINA_APOIO, PAGINA_CABECALHO, TIPO } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
@@ -69,21 +70,25 @@ export default function ClientesPage({
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="space-y-5">
-        <div className="space-y-1">
-          <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-            Clientes
-          </h1>
-          <p className="text-sm text-muted">
-            Empresas que já foram promovidas a cliente, com o estado de cada conta.
-          </p>
+      <div className="flex flex-col gap-5">
+        <div className={PAGINA_CABECALHO}>
+          <div className="min-w-0">
+            <h1 className={TIPO.h1}>Clientes</h1>
+            <p className={PAGINA_APOIO}>
+              Empresas que já foram promovidas a cliente, com o estado de cada conta.
+            </p>
+          </div>
         </div>
 
-        <FiltrosCarteira pagina={pagina} filtro={filtro} caminho={CAMINHO} />
+        {/* Um cartão só, como a fila de interessados: estados, busca,
+            ordenação e a tabela são a mesma carteira vista por partes. */}
+        <div className={CARTAO_TABELA}>
+          <FiltrosCarteira pagina={pagina} filtro={filtro} caminho={CAMINHO} />
 
-        <OrdenarCarteiraPor filtro={filtro} caminho={CAMINHO} />
+          <OrdenarCarteiraPor filtro={filtro} caminho={CAMINHO} />
 
-        <ListaClientes pagina={pagina} filtro={filtro} caminho={CAMINHO} />
+          <ListaClientes pagina={pagina} filtro={filtro} caminho={CAMINHO} />
+        </div>
       </div>
     </MolduraPainel>
   );

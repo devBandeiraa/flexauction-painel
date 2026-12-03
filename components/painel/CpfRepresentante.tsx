@@ -5,6 +5,7 @@ import { Eye, Lock } from 'lucide-react';
 import { Botao } from '@/components/ui/Botao';
 import { Aviso } from '@/components/ui/Aviso';
 import { CAMPO_CPF, ESTADO_CPF_INICIAL, type EstadoCpf } from '@/lib/clientes/estados-cpf';
+import { NOTA } from './estilo';
 
 export type AcaoCpf = (anterior: EstadoCpf, dados: FormData) => Promise<EstadoCpf>;
 
@@ -101,7 +102,9 @@ export function CpfRepresentante({
 
   if (!cpfMascarado) {
     return (
-      <span className="text-[0.9375rem] text-muted">
+      // Dentro do valor da linha (500 em text-1): a frase sai no tom fraco,
+      // porque diz por que não há número, e não é o número.
+      <span className="font-normal text-fx-text-2">
         {cadastroRestrito
           ? 'Registrado no cadastro de origem, que o seu perfil não abre.'
           : temCadastro
@@ -114,7 +117,7 @@ export function CpfRepresentante({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="tabular-nums text-[0.9375rem] text-ink" aria-live="polite">
+        <span className="tabular-nums text-fx-text-1" aria-live="polite">
           {estado.cpf ?? cpfMascarado}
         </span>
 
@@ -128,14 +131,13 @@ export function CpfRepresentante({
             onClick={pedir}
             carregando={enviando}
             rotuloCarregando="Registrando a leitura"
-            className="h-9 px-3 text-[0.8125rem]"
           >
             <Eye className="h-4 w-4" aria-hidden="true" />
             {estado.cpf ? 'Revelar de novo' : 'Revelar CPF'}
           </Botao>
         ) : (
           <span
-            className="inline-flex items-center gap-1.5 text-xs text-muted"
+            className="inline-flex items-center gap-1.5 text-[12px] font-normal leading-4 text-fx-text-2"
             title="Ver o número inteiro depende da permissão de documento sensível"
           >
             <Lock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -145,13 +147,13 @@ export function CpfRepresentante({
       </div>
 
       {revelavel && !estado.cpf && !estado.erro ? (
-        <p className="text-xs text-muted">
+        <p className={`font-normal ${NOTA}`}>
           Abrir o número inteiro fica registrado na trilha de auditoria, com o seu nome e a data.
         </p>
       ) : null}
 
       {estado.cpf ? (
-        <p className="text-xs text-muted">
+        <p className={`font-normal ${NOTA}`}>
           Leitura registrada na trilha. O número desaparece quando esta página for recarregada.
         </p>
       ) : null}
