@@ -8,6 +8,24 @@ import { formatarCnpj } from '@/lib/dominio/documentos-br';
 import { classificacaoRotulo, canalOrigemRotulo } from '@/lib/dominio/crm';
 import { rotuloInterno, type StatusLead } from '@/lib/dominio/lead-status';
 import {
+  FILTRO_PILULA,
+  FILTRO_PILULA_LIVRE,
+  LINK,
+  LINK_BOTAO_SM,
+  SELO,
+  SELO_CLASSIFICACAO,
+  SELO_PONTO,
+  TABELA,
+  TD,
+  TD_SECUNDARIO,
+  TH,
+  THEAD,
+  TIPO,
+  TR,
+  VAZIO,
+  VAZIO_TITULO,
+} from './estilo';
+import {
   CHAVES_ORDENACAO,
   rotuloDaOrdenacao,
   urlDoFiltro,
@@ -39,14 +57,12 @@ function tomDoStatus(status: StatusLead): TomEtiqueta {
   return 'informacao';
 }
 
-/** Ponto de classificação: cor com o nome escrito ao lado, nunca cor sozinha. */
+/** Selo de classificação: cor com o nome escrito dentro, nunca cor sozinha. */
 function Classificacao({ valor }: { valor: LinhaInteressado['classificacao'] }) {
-  if (!valor) return <span className="text-muted">—</span>;
-  const cor =
-    valor === 'QUENTE' ? 'bg-danger' : valor === 'MORNO' ? 'bg-warning' : 'bg-info';
+  if (!valor) return <span className="text-fx-text-2">—</span>;
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[0.8125rem] text-ink-soft">
-      <span className={cn('h-2 w-2 shrink-0 rounded-full', cor)} aria-hidden="true" />
+    <span className={cn(SELO, SELO_CLASSIFICACAO[valor])}>
+      <span className={SELO_PONTO} aria-hidden="true" />
       {classificacaoRotulo(valor)}
     </span>
   );
@@ -76,13 +92,14 @@ function CabecalhoOrdenavel({
     <th
       scope="col"
       aria-sort={ativo ? (filtro.direcao === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className={cn('px-3 py-2 text-left font-medium', className)}
+      // Sem recuo vertical: a altura vem do link, que tem os 36 px de alvo.
+      className={cn(TH, 'py-0', className)}
     >
       <Link
         href={href}
         className={cn(
-          'inline-flex items-center gap-1 rounded transition-colors duration-150',
-          ativo ? 'text-ink' : 'text-muted hover:text-ink',
+          'inline-flex min-h-9 items-center gap-1 rounded-fx-sm transition-colors duration-150',
+          ativo ? 'text-fx-text-1' : 'hover:text-fx-text-1',
         )}
       >
         {rotuloDaOrdenacao(chave)}
@@ -122,12 +139,12 @@ function Empresa({
           colar em outro sistema. */}
       <Link
         href={hrefDaFicha(linha, filtro, caminho)}
-        className="block truncate rounded font-medium text-ink underline-offset-4 transition-colors duration-150 hover:text-coral-text hover:underline"
+        className="block truncate rounded-fx-sm font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 hover:text-fx-brand-magenta hover:underline"
         title={linha.razaoSocial}
       >
         {linha.razaoSocial}
       </Link>
-      <p className="truncate text-xs text-muted">
+      <p className="mt-0.5 truncate text-[12px] leading-4 text-fx-text-2">
         {/* CNPJ em numeral tabular: coluna de números que não se alinham é
             coluna que ninguém compara. */}
         <span className="tabular-nums">{formatarCnpj(linha.cnpj) || '—'}</span>
@@ -138,7 +155,7 @@ function Empresa({
 }
 
 function Pendencias({ quantas }: { quantas: number }) {
-  if (quantas === 0) return <span className="text-muted">—</span>;
+  if (quantas === 0) return <span className="text-fx-text-2">—</span>;
   return (
     <Etiqueta tom="alerta" descricao="Pedidos de complementação em aberto com a empresa">
       {quantas} {quantas === 1 ? 'pendência' : 'pendências'}
@@ -150,30 +167,28 @@ function Pendencias({ quantas }: { quantas: number }) {
 function Vazio({ filtro, caminho }: { filtro: FiltroInteressados; caminho: string }) {
   const semFiltro = filtroEstaLimpo(filtro);
   return (
-    <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-surface-sunken text-muted">
+    <div className={VAZIO}>
+      <span className="mb-1 flex h-11 w-11 items-center justify-center rounded-fx-pill bg-fx-bg text-fx-text-2">
         <Inbox className="h-5 w-5" aria-hidden="true" />
       </span>
       {semFiltro ? (
         <>
-          <p className="text-[0.9375rem] font-medium text-ink">Nenhum interessado neste recorte</p>
-          <p className="max-w-md text-sm leading-relaxed text-muted">
+          <p className={VAZIO_TITULO}>Nenhum interessado neste recorte</p>
+          <p className="max-w-md">
             Cadastros enviados pela landing page entram aqui automaticamente, sem ninguém precisar
             lançá-los.
           </p>
         </>
       ) : (
         <>
-          <p className="text-[0.9375rem] font-medium text-ink">Nenhum resultado para este filtro</p>
+          <p className={VAZIO_TITULO}>Nenhum resultado para este filtro</p>
           {/* Não afirma que o recorte tem interessados: este componente não
               sabe disso, e a frase anterior mentia quando o recorte estava
               vazio por conta própria. Diz só a saída, que é o que serve. */}
-          <p className="max-w-md text-sm leading-relaxed text-muted">
-            Tente um termo mais curto na busca ou tire um dos filtros.
-          </p>
+          <p className="max-w-md">Tente um termo mais curto na busca ou tire um dos filtros.</p>
           <Link
             href={`${caminho}?recorte=${filtro.recorte}`}
-            className="text-sm font-medium text-coral-text underline-offset-4 hover:underline"
+            className={cn(LINK, 'inline-flex min-h-9 items-center')}
           >
             Limpar filtros
           </Link>
@@ -194,17 +209,16 @@ function Paginacao({
 }) {
   const anterior = pagina.pagina > 1;
   const proxima = pagina.pagina < pagina.paginas;
-  const classe =
-    'inline-flex h-9 items-center gap-1 rounded-md border border-line-strong bg-surface px-3 text-[0.8125rem] font-medium text-ink transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken';
+  const classe = LINK_BOTAO_SM;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-3 py-3 sm:px-4">
-      <p className="text-[0.8125rem] text-muted">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-fx-border px-4 py-3">
+      <p className={TIPO.legenda}>
         {pagina.total === 0 ? (
           'Nenhum interessado'
         ) : (
           <>
-            <span className="font-medium tabular-nums text-ink-soft">
+            <span className="font-semibold tabular-nums text-fx-text-1">
               {pagina.primeiro}–{pagina.ultimo}
             </span>{' '}
             de <span className="tabular-nums">{pagina.total}</span>
@@ -214,7 +228,7 @@ function Paginacao({
 
       {pagina.paginas > 1 ? (
         <div className="flex items-center gap-2">
-          <span className="text-[0.8125rem] tabular-nums text-muted">
+          <span className={cn(TIPO.legenda, 'tabular-nums')}>
             Página {pagina.pagina} de {pagina.paginas}
           </span>
           {/* Fim da lista não ganha botão morto: o controle só existe quando
@@ -251,96 +265,101 @@ function Paginacao({
  * CNPJ, que é justamente o que a equipe copia para outro sistema.
  */
 export function ListaInteressados({ pagina, filtro, caminho }: ListaInteressadosProps) {
+  // O cartão em volta vem da página: recortes, filtros e esta lista são um
+  // cartão só no canvas.
   if (pagina.total === 0) {
     return (
-      <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+      <div className="min-w-0">
         <Vazio filtro={filtro} caminho={caminho} />
       </div>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+    <div className="min-w-0">
       {/* Desktop. `overflow-x-auto` aqui, e não no container externo, para o
           recorte arredondado continuar no lugar: oito colunas pedem ~1.300 px e
-          o `overflow-hidden` do pai cortava o excesso em silêncio, sem barra. */}
-      <div className="hidden overflow-x-auto lg:block">
-        <table className="w-full min-w-[68rem] border-collapse text-[0.8125rem]">
+          o `overflow-hidden` do pai cortava o excesso em silêncio, sem barra.
+          `relative` para o `sr-only` do cabeçalho ordenável (posição absoluta)
+          ficar preso aqui: sem ele, o texto escondido da última coluna saía da
+          rolagem e alargava a página inteira entre 1024 e 1300 px. */}
+      <div className="relative hidden overflow-x-auto lg:block">
+        <table className={cn(TABELA, 'min-w-[68rem]')}>
           <caption className="sr-only">
             Interessados, {pagina.primeiro} a {pagina.ultimo} de {pagina.total}, ordenados por{' '}
             {rotuloDaOrdenacao(filtro.ordenarPor)}
           </caption>
-          <thead className="border-b border-line bg-surface-sunken/60 text-xs uppercase tracking-wide">
+          <thead className={THEAD}>
             <tr>
               <CabecalhoOrdenavel chave="empresa" filtro={filtro} caminho={caminho} />
               <CabecalhoOrdenavel chave="etapa" filtro={filtro} caminho={caminho} />
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Classificação
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Responsável
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Pendências
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Origem
               </th>
               <CabecalhoOrdenavel chave="previsao" filtro={filtro} caminho={caminho} />
               <CabecalhoOrdenavel chave="recentes" filtro={filtro} caminho={caminho} />
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody>
             {pagina.linhas.map((linha) => (
-              <tr key={linha.id} className="align-middle transition-colors duration-150 hover:bg-surface-sunken/50">
-                <td className="max-w-[22rem] px-3 py-2.5">
+              <tr key={linha.id} className={cn(TR, 'align-middle')}>
+                <td className={cn(TD, 'max-w-[22rem] py-3')}>
                   <Empresa linha={linha} filtro={filtro} caminho={caminho} />
                   {linha.protocolo ? (
-                    <p className="mt-0.5 font-mono text-[0.6875rem] text-muted">{linha.protocolo}</p>
+                    <p className="mt-0.5 font-mono text-[11px] leading-4 text-fx-text-2">
+                      {linha.protocolo}
+                    </p>
                   ) : null}
                 </td>
-                <td className="px-3 py-2.5">
+                <td className={cn(TD, 'py-3')}>
                   <Etiqueta tom={tomDoStatus(linha.status)}>
                     {rotuloInterno(linha.status)}
                   </Etiqueta>
-                  <p className="mt-1 text-xs text-muted" title={dataHoraBR(linha.statusEm)}>
+                  <p className={cn('mt-1 whitespace-nowrap', TIPO.legenda)} title={dataHoraBR(linha.statusEm)}>
                     desde {dataBR(linha.statusEm)}
                   </p>
                 </td>
-                <td className="px-3 py-2.5">
+                <td className={cn(TD, 'py-3')}>
                   <Classificacao valor={linha.classificacao} />
                 </td>
-                <td className="max-w-[12rem] px-3 py-2.5">
+                <td className={cn(TD, 'max-w-[12rem] py-3')}>
                   {linha.responsavelNome ? (
-                    <span className="block truncate text-ink-soft" title={linha.responsavelNome}>
+                    <span className="block truncate" title={linha.responsavelNome}>
                       {linha.responsavelNome}
                     </span>
                   ) : (
-                    <span className="text-muted">Sem responsável</span>
+                    <span className="whitespace-nowrap text-fx-text-2">Sem responsável</span>
                   )}
                 </td>
-                <td className="px-3 py-2.5">
+                <td className={cn(TD, 'py-3')}>
                   <Pendencias quantas={linha.pendenciasAbertas} />
                 </td>
-                <td className="max-w-[10rem] px-3 py-2.5">
-                  <span className="block truncate text-ink-soft">
-                    {canalOrigemRotulo(linha.canalOrigem)}
-                  </span>
+                <td className={cn(TD, 'max-w-[10rem] py-3')}>
+                  <span className="block truncate">{canalOrigemRotulo(linha.canalOrigem)}</span>
                   {linha.campanha ? (
-                    <span className="block truncate text-xs text-muted" title={linha.campanha}>
+                    <span className={cn('truncate', TD_SECUNDARIO)} title={linha.campanha}>
                       {linha.campanha}
                     </span>
                   ) : null}
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-soft">
+                <td className={cn(TD, 'whitespace-nowrap py-3 tabular-nums text-fx-text-2')}>
                   {linha.previsaoFechamentoEm ? (
                     dataBR(`${linha.previsaoFechamentoEm}T12:00:00.000Z`)
                   ) : (
-                    <span className="text-muted">—</span>
+                    <span>—</span>
                   )}
                 </td>
                 <td
-                  className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-soft"
+                  className={cn(TD, 'whitespace-nowrap py-3 tabular-nums text-fx-text-2')}
                   title={dataHoraBR(linha.criadoEm)}
                 >
                   {dataBR(linha.criadoEm)}
@@ -352,16 +371,16 @@ export function ListaInteressados({ pagina, filtro, caminho }: ListaInteressados
       </div>
 
       {/* Celular e tablet */}
-      <ul className="divide-y divide-line lg:hidden">
+      <ul className="divide-y divide-fx-border lg:hidden">
         {pagina.linhas.map((linha) => (
-          <li key={linha.id} className="space-y-2 px-3 py-3 sm:px-4">
+          <li key={linha.id} className="space-y-2 px-4 py-3 text-[14px] leading-5">
             <div className="flex items-start justify-between gap-3">
               <Empresa linha={linha} filtro={filtro} caminho={caminho} />
               <Etiqueta tom={tomDoStatus(linha.status)} className="mt-0.5 shrink-0">
                 {rotuloInterno(linha.status)}
               </Etiqueta>
             </div>
-            <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+            <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] leading-4 text-fx-text-2">
               {/* `min-w-0` e `max-w-full` não são enfeite: sem eles o item flex
                   nasce com a largura do conteúdo, `truncate` nunca entra, e um
                   nome de 70 caracteres vaza pela borda do cartão em 320 px.
@@ -400,8 +419,8 @@ export function OrdenarPor({
   caminho: string;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5 lg:hidden">
-      <span className="text-xs font-medium text-muted">Ordenar por</span>
+    <div className="flex flex-wrap items-center gap-1.5 border-b border-fx-border px-4 py-2.5 lg:hidden">
+      <span className="mr-1 text-[12px] font-medium leading-4 text-fx-text-2">Ordenar por</span>
       {CHAVES_ORDENACAO.map((chave) => {
         const ativo = filtro.ordenarPor === chave;
         const proxima = ativo && filtro.direcao === 'asc' ? 'desc' : 'asc';
@@ -411,10 +430,9 @@ export function OrdenarPor({
             href={urlDoFiltro({ ...filtro, ordenarPor: chave, direcao: proxima, pagina: 1 }, caminho)}
             aria-current={ativo ? 'true' : undefined}
             className={cn(
-              'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors duration-150',
-              ativo
-                ? 'border-ink/15 bg-surface text-ink'
-                : 'border-transparent text-muted hover:bg-surface hover:text-ink',
+              FILTRO_PILULA,
+              'gap-1',
+              ativo ? 'border-transparent bg-fx-brand-magenta-soft text-fx-brand-magenta' : FILTRO_PILULA_LIVRE,
             )}
           >
             {rotuloDaOrdenacao(chave)}

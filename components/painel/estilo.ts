@@ -160,3 +160,90 @@ export const CHECKLIST_MARCA_FEITA = 'border-transparent bg-fx-brand-magenta tex
 /** Barra de progresso (`.prog`), 6 px. Preenchimento sólido pelo mesmo motivo. */
 export const PROGRESSO = 'h-1.5 overflow-hidden rounded-fx-pill bg-fx-border';
 export const PROGRESSO_BARRA = 'block h-full bg-fx-brand-magenta';
+
+// ---------------------------------------------------------------------------
+// Cabeçalho de página
+// ---------------------------------------------------------------------------
+
+/** Título 24/700 e apoio 14 em text-2, com ações à direita quando houver. */
+export const PAGINA_CABECALHO = 'flex flex-wrap items-start justify-between gap-x-4 gap-y-3';
+export const PAGINA_APOIO = `mt-1 ${TIPO.corpo}`;
+
+// ---------------------------------------------------------------------------
+// Campos crus (filtros em `GET`, que não passam pelos componentes de `ui/`)
+// ---------------------------------------------------------------------------
+
+/** Rótulo de campo do canvas (`.field label`): 12/500 em text-2. */
+export const ROTULO = 'block text-[12px] font-medium leading-4 text-fx-text-2';
+/**
+ * Controle de 38 px (`.input`), com o mesmo foco do `Campo` no Painel: borda e
+ * anel magenta, mais o contorno de foco de `painel.css`.
+ */
+export const CONTROLE =
+  'h-[38px] w-full rounded-fx-md border border-fx-border-strong bg-fx-surface px-3 text-[13px] text-fx-text-1 transition-[border-color,box-shadow] duration-150 ease-out placeholder:text-fx-text-2 focus:border-fx-brand-magenta focus:outline-none focus:ring-4 focus:ring-fx-brand-magenta-soft';
+/** Barra de filtros dentro do cartão da lista (14×16 no canvas). */
+export const FILTROS = 'border-b border-fx-border px-4 py-3.5';
+
+// ---------------------------------------------------------------------------
+// Botões e escolhas desenhados à mão
+// ---------------------------------------------------------------------------
+
+/** `LINK_BOTAO_SM` para `<button>`: o mesmo desenho, com o estado desligado. */
+export const BOTAO_SM = `${LINK_BOTAO_SM} disabled:pointer-events-none disabled:opacity-55`;
+
+/**
+ * Escolha em pílula: rótulo que embrulha um rádio escondido (`sr-only`). O
+ * contorno de foco vai no rótulo, porque o rádio escondido não aparece.
+ */
+export const ESCOLHA =
+  'inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-fx-md border px-3 text-[13px] font-semibold leading-[18px] transition-colors duration-150 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-fx-brand-magenta';
+export const ESCOLHA_MARCADA = 'border-fx-brand-magenta bg-fx-brand-magenta text-white';
+export const ESCOLHA_LIVRE = 'border-fx-border-strong bg-fx-surface text-fx-text-1 hover:bg-fx-bg';
+export const ESCOLHA_IMPEDIDA = 'cursor-not-allowed border-fx-border bg-fx-bg text-fx-text-2';
+
+/** Filtro em pílula (botão com `aria-pressed`): 32 px de desenho, 36 de alvo. */
+export const FILTRO_PILULA =
+  'relative inline-flex h-8 items-center gap-1.5 rounded-fx-pill border px-3 text-[12px] font-semibold transition-colors duration-150 after:absolute after:inset-x-0 after:-inset-y-0.5';
+export const FILTRO_PILULA_ATIVA = 'border-fx-brand-navy bg-fx-brand-navy text-white';
+export const FILTRO_PILULA_LIVRE =
+  'border-fx-border-strong bg-fx-surface text-fx-text-2 hover:bg-fx-bg hover:text-fx-text-1';
+
+/** Caixa de apoio dentro de um cartão: bloco recolhido, confirmação, motivo. */
+export const CAIXA = 'rounded-fx-md border border-fx-border bg-fx-bg';
+
+// ---------------------------------------------------------------------------
+// Rótulo e valor em linhas
+// ---------------------------------------------------------------------------
+
+/**
+ * `.kv` com cada par num `<div>` próprio (`dl > div > dt + dd`), que é como as
+ * fichas já marcam: 160 px de rótulo e o resto de valor, empilhado no celular.
+ */
+export const KV_LISTA = 'space-y-2.5 text-[13px] leading-[18px]';
+export const KV_LINHA = 'grid grid-cols-1 gap-0.5 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-4';
+
+// ---------------------------------------------------------------------------
+// Classificação comercial (quente, morno, frio)
+// ---------------------------------------------------------------------------
+
+/** Selo do canvas (`.badge` com "●"): a cor nunca vai sem o nome escrito. */
+export const SELO =
+  'inline-flex items-center gap-1.5 whitespace-nowrap rounded-fx-pill px-2 py-[3px] text-[11px] font-semibold leading-4';
+/** Ponto dentro do selo, na cor do texto. */
+export const SELO_PONTO = 'h-1.5 w-1.5 shrink-0 rounded-fx-pill bg-current';
+export const SELO_NEUTRO = 'bg-fx-bg text-fx-text-2';
+/**
+ * Tons do canvas. Morno usa `--warn-strong` sobre `--brand-orange-soft`
+ * (4,54:1): o laranja-escuro que o canvas usa aqui não está nos tokens.
+ */
+export const SELO_CLASSIFICACAO = {
+  QUENTE: 'bg-fx-brand-magenta-soft text-fx-brand-magenta-strong',
+  MORNO: 'bg-fx-brand-orange-soft text-fx-warn-strong',
+  FRIO: 'bg-fx-info-soft text-fx-info-strong',
+} as const;
+/** Ponto solto (ao lado do rádio), quando não há selo em volta. */
+export const PONTO_CLASSIFICACAO = {
+  QUENTE: 'bg-fx-brand-magenta',
+  MORNO: 'bg-fx-brand-orange',
+  FRIO: 'bg-fx-info',
+} as const;

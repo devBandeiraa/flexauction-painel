@@ -2,6 +2,12 @@ import type { Metadata } from 'next';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { FiltrosInteressados } from '@/components/painel/FiltrosInteressados';
 import { ListaInteressados, OrdenarPor } from '@/components/painel/ListaInteressados';
+import {
+  CARTAO_TABELA,
+  PAGINA_APOIO,
+  PAGINA_CABECALHO,
+  TIPO,
+} from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
@@ -57,26 +63,30 @@ export default function InteressadosPage({
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="space-y-5">
-        <div className="space-y-1">
-          <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-            Interessados
-          </h1>
-          <p className="text-sm text-muted">
-            Cadastros recebidos pela landing page e empresas em acompanhamento comercial.
-          </p>
+      <div className="flex flex-col gap-5">
+        <div className={PAGINA_CABECALHO}>
+          <div className="min-w-0">
+            <h1 className={TIPO.h1}>Interessados</h1>
+            <p className={PAGINA_APOIO}>
+              Cadastros recebidos pela landing page e empresas em acompanhamento comercial.
+            </p>
+          </div>
         </div>
 
-        <FiltrosInteressados
-          filtro={filtro}
-          contagem={contagem}
-          responsaveis={responsaveis}
-          caminho={CAMINHO}
-        />
+        {/* Um cartão só, como no canvas: recortes, filtros, ordenação e a
+            tabela são a mesma fila vista por partes. */}
+        <div className={CARTAO_TABELA}>
+          <FiltrosInteressados
+            filtro={filtro}
+            contagem={contagem}
+            responsaveis={responsaveis}
+            caminho={CAMINHO}
+          />
 
-        <OrdenarPor filtro={filtro} caminho={CAMINHO} />
+          <OrdenarPor filtro={filtro} caminho={CAMINHO} />
 
-        <ListaInteressados pagina={pagina} filtro={filtro} caminho={CAMINHO} />
+          <ListaInteressados pagina={pagina} filtro={filtro} caminho={CAMINHO} />
+        </div>
       </div>
     </MolduraPainel>
   );

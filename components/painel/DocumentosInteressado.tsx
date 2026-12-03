@@ -29,6 +29,16 @@ import type {
   VersaoNaAnalise,
   VisaoAnalise,
 } from '@/lib/documentos/visao-analise';
+import {
+  CAIXA,
+  CARTAO,
+  ESCOLHA,
+  ESCOLHA_IMPEDIDA,
+  ESCOLHA_LIVRE,
+  ESCOLHA_MARCADA,
+  LINK_BOTAO_SM,
+  TIPO,
+} from './estilo';
 
 export type AcaoAnalise = (
   anterior: EstadoControleLead,
@@ -170,15 +180,15 @@ function Meta({ itens }: { itens: Array<string | null> }) {
   const visiveis = itens.filter((i): i is string => Boolean(i));
   if (visiveis.length === 0) return null;
   return (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+    <p className={cn('flex flex-wrap items-center gap-x-2 gap-y-0.5', TIPO.legenda)}>
       {visiveis.map((item, indice) => (
         <React.Fragment key={item}>
           {indice > 0 ? (
-            <span aria-hidden="true" className="text-line-strong">
+            <span aria-hidden="true" className="text-fx-border-strong">
               ·
             </span>
           ) : null}
-          <span className="min-w-0 break-words">{item}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{item}</span>
         </React.Fragment>
       ))}
     </p>
@@ -201,8 +211,7 @@ function Abertura({
   if (versaoId) base.set('versao', versaoId);
   const abrir = `${ROTA_ARQUIVO}?${base.toString()}`;
   const baixar = `${ROTA_ARQUIVO}?${new URLSearchParams({ ...Object.fromEntries(base), acao: 'baixar' }).toString()}`;
-  const classe =
-    'inline-flex min-h-8 items-center gap-1.5 rounded border border-line-strong bg-surface px-2.5 text-xs font-medium text-ink transition-[background-color,border-color] duration-150 ease-out hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20';
+  const classe = LINK_BOTAO_SM;
 
   return (
     <div className="flex flex-wrap gap-2">
@@ -234,8 +243,8 @@ function Versoes({
   if (anteriores.length === 0) return null;
 
   return (
-    <details className="group rounded-md border border-line bg-surface-sunken/40">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs font-medium text-ink-soft transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20">
+    <details className={cn(CAIXA, 'group')}>
+      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-fx-md px-3 text-[12px] font-semibold text-fx-text-1 transition-colors duration-150 ease-out hover:text-fx-brand-magenta">
         <ChevronDown
           className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 ease-out group-open:rotate-180"
           aria-hidden="true"
@@ -244,18 +253,18 @@ function Versoes({
           ? 'Ver a versão anterior'
           : `Ver as ${anteriores.length} versões anteriores`}
       </summary>
-      <ol className="divide-y divide-line border-t border-line">
+      <ol className="divide-y divide-fx-border border-t border-fx-border">
         {anteriores.map((versao) => (
           <li key={versao.id} className="space-y-1.5 px-3 py-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium tabular-nums text-ink-soft">
+              <span className="text-[12px] font-semibold leading-4 tabular-nums text-fx-text-1">
                 {`Versão ${versao.numero}`}
               </span>
               <Etiqueta tom={TOM_STATUS[versao.status]}>
                 {versao.decisao ? versao.rotuloStatus : 'Substituída sem decisão'}
               </Etiqueta>
             </div>
-            <p className="min-w-0 break-all text-[0.8125rem] text-ink">{versao.nome}</p>
+            <p className="min-w-0 break-all text-[13px] leading-[18px] text-fx-text-1">{versao.nome}</p>
             <Meta
               itens={[
                 versao.enviadoEm,
@@ -265,8 +274,8 @@ function Versoes({
               ]}
             />
             {versao.motivo ? (
-              <p className="min-w-0 break-words rounded border border-line bg-surface px-2.5 py-1.5 text-xs leading-relaxed text-ink-soft">
-                <span className="font-medium text-ink">Motivo informado: </span>
+              <p className="min-w-0 rounded-fx-sm border border-fx-border bg-fx-surface px-2.5 py-1.5 text-[12px] leading-[18px] text-fx-text-1 [overflow-wrap:anywhere]">
+                <span className="font-semibold">Motivo informado: </span>
                 {versao.motivo}
               </p>
             ) : null}
@@ -281,7 +290,7 @@ function Versoes({
                 nome={versao.nome}
               />
             ) : (
-              <p className="text-xs text-warning">{versao.rotuloAntivirus}</p>
+              <p className="text-[12px] font-medium leading-4 text-fx-warn-strong">{versao.rotuloAntivirus}</p>
             )}
           </li>
         ))}
@@ -325,7 +334,7 @@ function FormularioDecisao({
       <input type="hidden" name={CAMPO_ANALISE.versao} value={versao.id} />
 
       <fieldset>
-        <legend className="text-[0.8125rem] font-medium text-ink">
+        <legend className="text-[13px] font-semibold leading-[18px] text-fx-text-1">
           {versao.decisao ? 'Revisar a decisão' : 'Decidir sobre este arquivo'}
         </legend>
         <div className="mt-2 flex flex-wrap gap-2">
@@ -340,14 +349,8 @@ function FormularioDecisao({
               <label
                 key={valor}
                 className={cn(
-                  'inline-flex min-h-[2.5rem] items-center gap-2 rounded-md border px-3 py-2',
-                  'text-[0.8125rem] font-medium transition-[background-color,border-color,color] duration-150 ease-out',
-                  'focus-within:ring-4 focus-within:ring-coral/20',
-                  impedido
-                    ? 'cursor-not-allowed border-line bg-surface-sunken text-muted'
-                    : marcada
-                      ? 'cursor-pointer border-coral-deep bg-coral-deep text-white'
-                      : 'cursor-pointer border-line-strong bg-surface text-ink-soft hover:border-ink/25 hover:bg-surface-sunken',
+                  ESCOLHA,
+                  impedido ? ESCOLHA_IMPEDIDA : marcada ? ESCOLHA_MARCADA : ESCOLHA_LIVRE,
                 )}
               >
                 <input
@@ -362,17 +365,17 @@ function FormularioDecisao({
                 <Icone className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {rotulo}
                 {versao.decisao === valor ? (
-                  <span className="text-xs font-normal opacity-80">(decisão atual)</span>
+                  <span className="text-[12px] font-normal">(decisão atual)</span>
                 ) : null}
               </label>
             );
           })}
         </div>
         {escolhida ? (
-          <p className="mt-2 text-xs leading-relaxed text-muted">{escolhida.ajuda}</p>
+          <p className="mt-2 text-[12px] leading-[18px] text-fx-text-2">{escolhida.ajuda}</p>
         ) : null}
         {campos[CAMPO_ANALISE.decisao] ? (
-          <p className="mt-2 text-xs font-medium text-danger">{campos[CAMPO_ANALISE.decisao]}</p>
+          <p className="mt-2 text-[12px] font-medium leading-4 text-fx-danger-strong">{campos[CAMPO_ANALISE.decisao]}</p>
         ) : null}
       </fieldset>
 
@@ -439,10 +442,10 @@ function Dossie({
 
   if (dossie.restrito) {
     return (
-      <li className="space-y-2 px-4 py-3.5">
+      <li className="space-y-2 px-5 py-3.5">
         <div className="flex flex-wrap items-center gap-2">
-          <Lock className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
-          <span className="text-[0.9375rem] text-ink">
+          <Lock className="h-4 w-4 shrink-0 text-fx-text-2" aria-hidden="true" />
+          <span className="text-[13px] font-semibold leading-[18px] text-fx-text-1">
             {dossie.titulo ?? 'Arquivo enviado'}
           </span>
           <Etiqueta tom={TOM_STATUS[dossie.status]}>{dossie.rotuloStatus}</Etiqueta>
@@ -450,7 +453,7 @@ function Dossie({
         {/* Uma linha, e não a explicação inteira: com quatro dossiês sensíveis
             o mesmo parágrafo aparecia quatro vezes na tela. O porquê fica no
             aviso do alto da seção, dito uma vez. */}
-        <p className="text-xs leading-relaxed text-muted">
+        <p className="text-[12px] leading-[18px] text-fx-text-2">
           Arquivo, remetente e histórico ficam com quem tem a permissão de abrir documento
           sensível.
         </p>
@@ -459,16 +462,16 @@ function Dossie({
   }
 
   return (
-    <li className="space-y-3 px-4 py-3.5">
+    <li className="space-y-3 px-5 py-3.5">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className="min-w-0 space-y-1">
           {dossie.titulo ? (
-            <p className="min-w-0 break-words text-[0.8125rem] font-medium text-ink-soft">
+            <p className="min-w-0 text-[12px] font-medium leading-4 text-fx-text-2 [overflow-wrap:anywhere]">
               {dossie.titulo}
             </p>
           ) : null}
-          <p className="flex min-w-0 items-start gap-2 text-[0.9375rem] text-ink">
-            <FileText className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+          <p className="flex min-w-0 items-start gap-2 text-[13px] font-semibold leading-[18px] text-fx-text-1">
+            <FileText className="mt-px h-4 w-4 shrink-0 text-fx-text-2" aria-hidden="true" />
             <span className="min-w-0 break-all">{versao ? versao.nome : 'Sem arquivo'}</span>
           </p>
           {versao ? (
@@ -496,15 +499,15 @@ function Dossie({
       ) : null}
 
       {versao?.motivo ? (
-        <p className="min-w-0 break-words rounded-md border border-line bg-surface-sunken/60 px-3 py-2 text-[0.8125rem] leading-relaxed text-ink-soft">
-          <span className="font-medium text-ink">Motivo informado ao interessado: </span>
+        <p className={cn(CAIXA, 'min-w-0 px-3 py-2 text-[13px] leading-[18px] text-fx-text-1 [overflow-wrap:anywhere]')}>
+          <span className="font-semibold">Motivo informado ao interessado: </span>
           {versao.motivo}
         </p>
       ) : null}
 
       {versao?.notaInterna ? (
-        <p className="min-w-0 break-words rounded-md border border-line bg-surface-sunken/60 px-3 py-2 text-[0.8125rem] leading-relaxed text-ink-soft">
-          <span className="font-medium text-ink">Nota interna: </span>
+        <p className={cn(CAIXA, 'min-w-0 px-3 py-2 text-[13px] leading-[18px] text-fx-text-1 [overflow-wrap:anywhere]')}>
+          <span className="font-semibold">Nota interna: </span>
           {versao.notaInterna}
         </p>
       ) : null}
@@ -514,7 +517,7 @@ function Dossie({
           {`${versao.rotuloAntivirus}. Ele não pode ser aberto nem aprovado — recuse ou peça reenvio.`}
         </Aviso>
       ) : versao?.varreduraIncerta ? (
-        <p className="flex items-start gap-1.5 text-xs text-warning">
+        <p className="flex items-start gap-1.5 text-[12px] font-medium leading-4 text-fx-warn-strong">
           <ShieldAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{`${versao.rotuloAntivirus}: o arquivo abre, mas não houve varredura confiável.`}</span>
         </p>
@@ -535,15 +538,15 @@ function Dossie({
         <div className="space-y-2">
           <Resposta estado={envio.estado} />
           {versao.decisao ? (
-            <details className="group rounded-md border border-line bg-surface-sunken/40">
-              <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs font-medium text-ink-soft transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20">
+            <details className={cn(CAIXA, 'group')}>
+              <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-fx-md px-3 text-[12px] font-semibold text-fx-text-1 transition-colors duration-150 ease-out hover:text-fx-brand-magenta">
                 <ChevronDown
                   className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 ease-out group-open:rotate-180"
                   aria-hidden="true"
                 />
                 Rever a decisão
               </summary>
-              <div className="border-t border-line px-3 py-3">
+              <div className="border-t border-fx-border bg-fx-surface px-3 py-3">
                 <FormularioDecisao
                   dossie={dossie}
                   versao={versao}
@@ -554,7 +557,7 @@ function Dossie({
               </div>
             </details>
           ) : (
-            <div className="rounded-md border border-line bg-surface-sunken/40 px-3 py-3">
+            <div className="rounded-fx-md border border-fx-border px-3 py-3">
               <FormularioDecisao
                 dossie={dossie}
                 versao={versao}
@@ -566,14 +569,14 @@ function Dossie({
           )}
         </div>
       ) : versao && !podeAnalisar ? (
-        <p className="text-xs leading-relaxed text-muted">
+        <p className="text-[12px] leading-[18px] text-fx-text-2">
           Seu perfil não inclui a permissão de analisar documentos, então esta parte é só leitura.
         </p>
       ) : null}
       {/* `grupo` entra aqui só pelo que o tipo exige do arquivo; o restante da
           exigência é desenhado no cabeçalho do grupo. */}
       {versao === null && grupo.multiplos ? (
-        <p className="text-xs text-muted">
+        <p className={TIPO.legenda}>
           Este dossiê existe, mas não tem arquivo atual: todas as versões foram substituídas.
         </p>
       ) : null}
@@ -596,15 +599,15 @@ function Grupo({
   podeAnalisar: boolean;
 }) {
   return (
-    <section className="border-b border-line last:border-b-0">
-      <div className="space-y-1.5 bg-surface-sunken/30 px-4 py-3">
+    <section className="border-b border-fx-border last:border-b-0">
+      <div className="space-y-1.5 border-b border-fx-border bg-fx-bg px-5 py-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <h3 className="min-w-0 break-words text-[0.9375rem] font-semibold text-ink">
+          <h3 className="min-w-0 text-[14px] font-semibold leading-5 text-fx-text-1 [overflow-wrap:anywhere]">
             {grupo.nome}
           </h3>
           <Etiqueta tom={TOM_STATUS[grupo.status]}>{grupo.rotuloStatus}</Etiqueta>
           {grupo.sensivel ? (
-            <span className="inline-flex items-center gap-1 text-xs text-muted">
+            <span className={cn('inline-flex items-center gap-1', TIPO.legenda)}>
               <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
               Restrito
             </span>
@@ -618,14 +621,14 @@ function Grupo({
           ]}
         />
         {grupo.descricao ? (
-          <p className="min-w-0 break-words text-xs leading-relaxed text-muted">
+          <p className="min-w-0 text-[12px] leading-[18px] text-fx-text-2 [overflow-wrap:anywhere]">
             {grupo.descricao}
           </p>
         ) : null}
       </div>
 
       {grupo.pendencias.length > 0 ? (
-        <ul className="space-y-1.5 px-4 pt-3">
+        <ul className="space-y-1.5 px-5 pt-3">
           {grupo.pendencias.map((pendencia) => (
             <li key={pendencia.id}>
               <Aviso
@@ -648,13 +651,13 @@ function Grupo({
       ) : null}
 
       {grupo.dossies.length === 0 ? (
-        <p className="px-4 py-3.5 text-[0.8125rem] text-muted">
+        <p className="px-5 py-3.5 text-[13px] leading-[18px] text-fx-text-2">
           {grupo.obrigatoriedade === 'OBRIGATORIO'
             ? 'Nenhum arquivo enviado. Este documento é obrigatório para seguir com a análise.'
             : 'Nenhum arquivo enviado.'}
         </p>
       ) : (
-        <ul className="divide-y divide-line">
+        <ul className="divide-y divide-fx-border">
           {grupo.dossies.map((dossie) => (
             <Dossie
               key={dossie.id}
@@ -706,24 +709,22 @@ export function DocumentosInteressado({
   return (
     <section
       id="documentos"
-      className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
+      className={cn(CARTAO, 'overflow-hidden')}
     >
-      <div className="border-b border-line bg-surface-sunken/60 px-4 py-2.5">
-        <h2 className="text-[0.8125rem] font-semibold uppercase tracking-wide text-muted">
-          Documentos
-        </h2>
-        <dl className="mt-1.5 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs text-muted">
+      <div className="border-b border-fx-border px-5 py-4">
+        <h2 className="text-[15px] font-semibold leading-[22px] text-fx-text-1">Documentos</h2>
+        <dl className={cn('mt-0.5 flex flex-wrap items-baseline gap-x-5 gap-y-1', TIPO.legenda)}>
           {resumo.map(([rotulo, valor]) => (
             <div key={rotulo} className="flex items-baseline gap-1.5">
               <dt>{rotulo}</dt>
-              <dd className="tabular-nums text-ink-soft">{valor}</dd>
+              <dd className="font-medium tabular-nums text-fx-text-1">{valor}</dd>
             </div>
           ))}
         </dl>
       </div>
 
       {avisoDeAbertura ? (
-        <div className="border-b border-line px-4 py-3">
+        <div className="border-b border-fx-border px-5 py-3">
           <Aviso tom="erro" urgente>
             {avisoDeAbertura}
           </Aviso>
@@ -731,7 +732,7 @@ export function DocumentosInteressado({
       ) : null}
 
       {visao.restritos > 0 ? (
-        <div className="border-b border-line px-4 py-3">
+        <div className="border-b border-fx-border px-5 py-3">
           <Aviso tom="informacao" titulo="Parte dos documentos está restrita ao seu perfil">
             {visao.restritos === 1
               ? 'Um documento é de tipo sensível: você vê o estado dele, não o arquivo.'
@@ -741,7 +742,7 @@ export function DocumentosInteressado({
       ) : null}
 
       {visao.grupos.length === 0 ? (
-        <p className="px-4 py-6 text-[0.8125rem] text-muted">
+        <p className="px-5 py-6 text-[13px] leading-[18px] text-fx-text-2">
           O catálogo de documentos exigidos está vazio. Configure os tipos no Painel para que a
           equipe tenha o que conferir.
         </p>

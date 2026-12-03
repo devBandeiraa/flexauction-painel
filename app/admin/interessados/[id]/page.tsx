@@ -13,6 +13,8 @@ import {
   PainelRepresentante,
 } from '@/components/painel/FichaInteressado';
 import { Aviso } from '@/components/ui/Aviso';
+import { CARTAO } from '@/components/painel/estilo';
+import { cn } from '@/lib/utils';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
 import { pode } from '@/lib/auth/rbac';
@@ -171,7 +173,7 @@ export default function FichaInteressadoPage({
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="space-y-6">
+      <div className="flex flex-col gap-5">
         <CabecalhoFicha ficha={ficha} voltarPara={voltarPara} hoje={hoje} />
 
         {/* `min-w-0` nas duas colunas não é enfeite: item de grid nasce com
@@ -179,18 +181,45 @@ export default function FichaInteressadoPage({
             conteúdo mínimo de uma palavra longa — só a quebra depois que o
             container já está estreito. Sem isto, um e-mail de 70 caracteres
             empurra a coluna e a página inteira rola na horizontal. Medido em
-            390 px: `scrollWidth` 759 contra `clientWidth` 378. */}
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-6">
-          <div className="order-2 min-w-0 space-y-4 lg:order-1">
-            <PainelEmpresa ficha={ficha} />
-            <PainelRepresentante ficha={ficha} />
-            <PainelContatos ficha={ficha} />
-            <PainelCadastro ficha={ficha} />
-            <PainelOrigemRegistrada ficha={ficha} />
-            <PainelQuestionario visao={questionario} />
+            390 px: `scrollWidth` 759 contra `clientWidth` 378.
+
+            Duas colunas só a partir de 1280 px, como no canvas (leitura com
+            600 px de piso e controles com 340): em 1024 a coluna de leitura
+            ficava com 328 px, e o formulário do histórico não cabe nisso. */}
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="order-2 flex min-w-0 flex-col gap-5 xl:order-1">
+            {/* As seções de leitura num cartão só, cada uma com a barra de
+                seção do canvas. */}
+            <div className={cn(CARTAO, 'flex flex-col gap-6 p-5 sm:p-6')}>
+              <PainelEmpresa ficha={ficha} />
+              <PainelRepresentante ficha={ficha} />
+              <PainelContatos ficha={ficha} />
+              <PainelCadastro ficha={ficha} />
+              <PainelOrigemRegistrada ficha={ficha} />
+              <PainelQuestionario visao={questionario} />
+            </div>
+
+            {/* O histórico vem logo abaixo da leitura, na coluna larga, como no
+                canvas: a descrição de uma reunião tem até 4000 caracteres, e
+                na coluna de 340 px dos controles isso viraria uma tira de
+                texto. No celular a ordem é a mesma de antes — controles,
+                leitura, histórico. */}
+            <HistoricoInteressado
+              leadId={ficha.id}
+              historico={historico}
+              resumo={resumo}
+              responsaveis={candidatosDeTarefa}
+              tokenCsrf={tokenCsrf}
+              acoes={{
+                registrar: registrarInteracaoDoInteressado,
+                mudarStatus: mudarStatusDaTarefa,
+                excluir: excluirInteracaoDoInteressado,
+              }}
+              podeEditar={permissoes.editar}
+            />
           </div>
 
-          <div className="order-1 min-w-0 space-y-4 lg:order-2">
+          <div className="order-1 flex min-w-0 flex-col gap-4 xl:order-2">
             <ControlesInteressado
               ficha={ficha}
               responsaveis={responsaveis}
@@ -209,26 +238,11 @@ export default function FichaInteressadoPage({
               propostas={propostas}
               permissoes={permissoes}
             />
-            <PainelHistoricoResponsaveis ficha={ficha} />
+            <div className={cn(CARTAO, 'p-[18px]')}>
+              <PainelHistoricoResponsaveis ficha={ficha} />
+            </div>
           </div>
         </div>
-
-        {/* Largura inteira e fora da grade de duas colunas: a descrição de uma
-            reunião tem até 4000 caracteres, e numa coluna de 23rem isso viraria
-            uma tira de texto. */}
-        <HistoricoInteressado
-          leadId={ficha.id}
-          historico={historico}
-          resumo={resumo}
-          responsaveis={candidatosDeTarefa}
-          tokenCsrf={tokenCsrf}
-          acoes={{
-            registrar: registrarInteracaoDoInteressado,
-            mudarStatus: mudarStatusDaTarefa,
-            excluir: excluirInteracaoDoInteressado,
-          }}
-          podeEditar={permissoes.editar}
-        />
 
         {/* Documentos depois do histórico: quem abre a ficha vem olhar etapa,
             responsável e o que foi conversado; conferir arquivo é tarefa

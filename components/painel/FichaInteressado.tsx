@@ -1,6 +1,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { ArrowLeft, UserRound } from 'lucide-react';
+import { classesBotao } from '@/components/ui/Botao';
 import { Etiqueta, type TomEtiqueta } from '@/components/ui/Etiqueta';
 import { cn } from '@/lib/utils';
 import { dataBR, dataHoraBR } from '@/lib/dominio/formato';
@@ -21,6 +22,22 @@ import {
   type FichaInteressado as Ficha,
 } from '@/lib/crm/ficha-interessado';
 import type { VisaoQuestionarioLead as VisaoQuestionario } from '@/lib/crm/questionario-lead';
+import {
+  KV_CHAVE,
+  KV_LINHA,
+  KV_LISTA,
+  KV_VALOR,
+  PAGINA_APOIO,
+  SECAO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  SELO,
+  SELO_CLASSIFICACAO,
+  SELO_NEUTRO,
+  SELO_PONTO,
+  TIPO,
+  TRILHA_TITULO,
+} from './estilo';
 
 /** Mesmo mapa de tom da fila: uma linha não pode mudar de cor ao ser aberta. */
 function tomDoStatus(status: StatusLead): TomEtiqueta {
@@ -40,12 +57,6 @@ function previsaoVencida(ficha: Ficha, hoje: string): boolean {
   );
 }
 
-const PONTO_CLASSIFICACAO: Record<string, string> = {
-  QUENTE: 'bg-danger',
-  MORNO: 'bg-warning',
-  FRIO: 'bg-info',
-};
-
 /**
  * Cabeçalho da ficha: quem é, em que pé está, e a volta para a fila.
  *
@@ -64,37 +75,36 @@ export function CabecalhoFicha({
   hoje: string;
 }) {
   return (
-    <div className="space-y-3">
+    // O "voltar" do canvas fica ao lado do título; aqui ele leva o rótulo
+    // "Interessados" escrito, porque é o texto que a tela já tinha.
+    <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
       <Link
         href={voltarPara}
-        className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+        className={cn(classesBotao({ variante: 'neutro', tamanho: 'md' }), 'shrink-0')}
       >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         Interessados
       </Link>
 
-      <div className="space-y-2">
-        <h1 className="font-display text-xl font-semibold leading-tight tracking-[-0.02em] text-navy sm:text-2xl">
-          {ficha.razaoSocial}
-        </h1>
-        <p className="text-sm text-muted">
+      <div className="min-w-0 flex-1 basis-[240px]">
+        <h1 className={cn(TIPO.h1, '[overflow-wrap:anywhere]')}>{ficha.razaoSocial}</h1>
+        <p className={PAGINA_APOIO}>
           <span className="tabular-nums">{formatarCnpj(ficha.cnpj) || ficha.cnpj}</span>
           {ficha.nomeFantasia ? <span> · {ficha.nomeFantasia}</span> : null}
         </p>
-      </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <Etiqueta tom={tomDoStatus(ficha.status)} descricao={`Etapa do funil: ${etapaCrmRotulo(ficha.status)}`}>
           {rotuloInterno(ficha.status)}
         </Etiqueta>
 
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[0.8125rem] text-ink-soft">
-          {ficha.classificacao ? (
-            <span
-              className={cn('h-2 w-2 shrink-0 rounded-full', PONTO_CLASSIFICACAO[ficha.classificacao])}
-              aria-hidden="true"
-            />
-          ) : null}
+        <span
+          className={cn(
+            SELO,
+            ficha.classificacao ? SELO_CLASSIFICACAO[ficha.classificacao] : SELO_NEUTRO,
+          )}
+        >
+          {ficha.classificacao ? <span className={SELO_PONTO} aria-hidden="true" /> : null}
           {classificacaoRotulo(ficha.classificacao)}
         </span>
 
@@ -106,28 +116,28 @@ export function CabecalhoFicha({
         ) : null}
       </div>
 
-      <dl className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted">
+      <dl className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] leading-4 text-fx-text-2">
         {ficha.protocolo ? (
           <div className="flex min-w-0 max-w-full items-baseline gap-1.5">
             <dt>Protocolo</dt>
-            <dd className="truncate font-mono text-ink-soft">{ficha.protocolo}</dd>
+            <dd className="truncate font-mono font-medium text-fx-text-1">{ficha.protocolo}</dd>
           </div>
         ) : null}
         <div className="flex items-baseline gap-1.5">
           <dt>Entrada</dt>
-          <dd className="tabular-nums text-ink-soft" title={dataHoraBR(ficha.criadoEm)}>
+          <dd className="font-medium tabular-nums text-fx-text-1" title={dataHoraBR(ficha.criadoEm)}>
             {dataBR(ficha.criadoEm)}
           </dd>
         </div>
         <div className="flex items-baseline gap-1.5">
           <dt>Última mudança de etapa</dt>
-          <dd className="tabular-nums text-ink-soft" title={dataHoraBR(ficha.statusEm)}>
+          <dd className="font-medium tabular-nums text-fx-text-1" title={dataHoraBR(ficha.statusEm)}>
             {dataBR(ficha.statusEm)}
           </dd>
         </div>
         <div className="flex min-w-0 max-w-full items-baseline gap-1.5">
           <dt>Responsável</dt>
-          <dd className="truncate text-ink-soft">
+          <dd className="truncate font-medium text-fx-text-1">
             {ficha.responsavel?.responsavelNome ?? 'Sem responsável'}
           </dd>
         </div>
@@ -142,7 +152,9 @@ export function CabecalhoFicha({
                 // Vencida só conta em etapa aberta: em ganho, perdido ou
                 // arquivado a data ficou para trás porque o negócio acabou, e
                 // marcá-la mandaria cobrar o que já foi decidido.
-                previsaoVencida(ficha, hoje) ? 'font-medium text-warning' : 'text-ink-soft',
+                previsaoVencida(ficha, hoje)
+                  ? 'font-semibold text-fx-warn-strong'
+                  : 'font-medium text-fx-text-1',
               )}
             >
               {dataBR(ficha.previsaoFechamentoEm)}
@@ -151,11 +163,17 @@ export function CabecalhoFicha({
           </div>
         ) : null}
       </dl>
+      </div>
     </div>
   );
 }
 
-/** Painel de rótulo e valor. Base de toda a leitura da ficha. */
+/**
+ * Painel de rótulo e valor. Base de toda a leitura da ficha.
+ *
+ * Seção do canvas (`.sec`), e não cartão: a página junta as seções de leitura
+ * num cartão só e põe em cartão próprio a que fica sozinha na coluna lateral.
+ */
 function Painel({
   titulo,
   children,
@@ -166,15 +184,20 @@ function Painel({
   rodape?: React.ReactNode;
 }) {
   return (
-    <section className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <h2 className="border-b border-line bg-surface-sunken/60 px-4 py-2.5 text-[0.8125rem] font-semibold uppercase tracking-wide text-muted">
-        {titulo}
-      </h2>
+    <section className={SECAO}>
+      <div className={SECAO_CABECALHO}>
+        <h2 className={SECAO_TITULO}>{titulo}</h2>
+      </div>
       {children}
-      {rodape ? <div className="border-t border-line px-4 py-3">{rodape}</div> : null}
+      {rodape ? <div className="border-t border-fx-border pt-3">{rodape}</div> : null}
     </section>
   );
 }
+
+/** Texto no lugar dos valores, quando a seção não tem o que mostrar. */
+const SEM_DADOS = 'text-[13px] leading-[18px] text-fx-text-2';
+/** Trecho de tom fraco dentro de um valor (que é 500 em text-1). */
+const VALOR_FRACO = 'font-normal text-fx-text-2';
 
 type Linha = { rotulo: string; valor: React.ReactNode };
 
@@ -189,21 +212,14 @@ type Linha = { rotulo: string; valor: React.ReactNode };
 function Linhas({ linhas }: { linhas: readonly Linha[] }) {
   const visiveis = linhas.filter((l) => l.valor !== null && l.valor !== undefined && l.valor !== '');
   if (visiveis.length === 0) {
-    return (
-      <p className="px-4 py-4 text-[0.8125rem] text-muted">
-        A empresa ainda não preencheu esta parte do cadastro.
-      </p>
-    );
+    return <p className={SEM_DADOS}>A empresa ainda não preencheu esta parte do cadastro.</p>;
   }
   return (
-    <dl className="divide-y divide-line">
+    <dl className={KV_LISTA}>
       {visiveis.map((linha) => (
-        <div
-          key={linha.rotulo}
-          className="grid gap-0.5 px-4 py-2.5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4"
-        >
-          <dt className="text-[0.8125rem] text-muted">{linha.rotulo}</dt>
-          <dd className="min-w-0 break-words text-[0.9375rem] text-ink">{linha.valor}</dd>
+        <div key={linha.rotulo} className={KV_LINHA}>
+          <dt className={KV_CHAVE}>{linha.rotulo}</dt>
+          <dd className={KV_VALOR}>{linha.valor}</dd>
         </div>
       ))}
     </dl>
@@ -228,12 +244,12 @@ export function PainelEmpresa({ ficha }: { ficha: Ficha }) {
               ficha.situacaoCadastral === 'NAO_CONSULTADA' ? (
                 // Diz a verdade do estado em vez de inventar "Ativa": a consulta
                 // externa depende de fornecedor que ainda não foi contratado.
-                <span className="text-muted">Não consultada</span>
+                <span className={VALOR_FRACO}>Não consultada</span>
               ) : (
                 <>
                   {situacaoCadastralRotulo(ficha.situacaoCadastral)}
                   {ficha.situacaoConsultadaEm ? (
-                    <span className="text-muted"> · em {dataBR(ficha.situacaoConsultadaEm)}</span>
+                    <span className={VALOR_FRACO}> · em {dataBR(ficha.situacaoConsultadaEm)}</span>
                   ) : null}
                 </>
               ),
@@ -257,7 +273,7 @@ export function PainelRepresentante({ ficha }: { ficha: Ficha }) {
       titulo="Representante legal"
       rodape={
         ficha.representanteCpfMascarado ? (
-          <p className="text-xs leading-relaxed text-muted">
+          <p className="text-[12px] leading-[18px] text-fx-text-2">
             O CPF aparece mascarado para todos os perfis. A leitura do número inteiro depende da
             permissão de dado sensível, que entra na ficha do cliente.
           </p>
@@ -291,23 +307,23 @@ export function PainelContatos({ ficha }: { ficha: Ficha }) {
   return (
     <Painel titulo="Contatos por função">
       {ficha.contatos.length === 0 ? (
-        <p className="px-4 py-4 text-[0.8125rem] text-muted">
+        <p className={SEM_DADOS}>
           Nenhum contato por função informado. O cadastro pede o financeiro e o técnico no passo da
           empresa.
         </p>
       ) : (
-        <ul className="divide-y divide-line">
+        <ul className="divide-y divide-fx-border">
           {ficha.contatos.map((contato) => (
-            <li key={contato.id} className="px-4 py-3">
-              <p className="text-xs font-medium uppercase tracking-wide text-muted">
+            <li key={contato.id} className="py-3 first:pt-0 last:pb-0">
+              <p className={TIPO.overline}>
                 {tipoContatoRotulo(contato.tipo)}
               </p>
-              <p className="mt-0.5 break-words text-[0.9375rem] text-ink">
+              <p className="mt-1 text-[13px] font-semibold leading-[18px] text-fx-text-1 [overflow-wrap:anywhere]">
                 {contato.nome}
-                {contato.cargo ? <span className="text-muted"> · {contato.cargo}</span> : null}
+                {contato.cargo ? <span className={VALOR_FRACO}> · {contato.cargo}</span> : null}
               </p>
               {contato.email || contato.telefone ? (
-                <p className="mt-0.5 break-words text-[0.8125rem] text-ink-soft">
+                <p className="mt-0.5 text-[12px] leading-4 text-fx-text-2 [overflow-wrap:anywhere]">
                   {[contato.email, formatarTelefone(contato.telefone) || null]
                     .filter(Boolean)
                     .join(' · ')}
@@ -343,7 +359,7 @@ export function PainelOrigemRegistrada({ ficha }: { ficha: Ficha }) {
             valor: origem ? (
               canalOrigemRotulo(origem.canal)
             ) : (
-              <span className="text-muted">Ainda não registrado</span>
+              <span className={VALOR_FRACO}>Ainda não registrado</span>
             ),
           },
           { rotulo: 'Campanha', valor: origem?.campanha },
@@ -360,9 +376,9 @@ export function PainelOrigemRegistrada({ ficha }: { ficha: Ficha }) {
               utms.length > 0 ? (
                 <ul className="space-y-1">
                   {utms.map(([chave, valor]) => (
-                    <li key={chave} className="min-w-0 text-[0.8125rem] leading-relaxed">
-                      <span className="text-muted">{chave} = </span>
-                      <span className="break-all font-mono text-ink-soft">{valor}</span>
+                    <li key={chave} className="min-w-0 text-[12px] leading-[18px]">
+                      <span className={VALOR_FRACO}>{chave} = </span>
+                      <span className="break-all font-mono text-fx-text-1">{valor}</span>
                     </li>
                   ))}
                 </ul>
@@ -385,7 +401,7 @@ export function PainelHistoricoResponsaveis({ ficha }: { ficha: Ficha }) {
   if (ficha.historicoResponsaveis.length === 0) {
     return (
       <Painel titulo="Histórico de responsáveis">
-        <p className="px-4 py-4 text-[0.8125rem] text-muted">
+        <p className={SEM_DADOS}>
           Este cadastro nunca teve responsável. Enquanto estiver assim, ele aparece na fila em
           &ldquo;sem responsável&rdquo;.
         </p>
@@ -395,18 +411,18 @@ export function PainelHistoricoResponsaveis({ ficha }: { ficha: Ficha }) {
 
   return (
     <Painel titulo="Histórico de responsáveis">
-      <ul className="divide-y divide-line">
+      <ul className="divide-y divide-fx-border">
         {ficha.historicoResponsaveis.map((linha) => {
           const aberta = linha.encerradaEm === null;
           return (
-            <li key={linha.id} className="px-4 py-3">
+            <li key={linha.id} className="py-3 first:pt-0 last:pb-0">
               <div className="flex items-start justify-between gap-3">
                 <p className="flex min-w-0 items-center gap-2">
-                  <UserRound className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
+                  <UserRound className="h-3.5 w-3.5 shrink-0 text-fx-text-2" aria-hidden="true" />
                   {/* `title` porque o nome é truncado: sem ele, um nome de 90
                       caracteres fica para sempre cortado em reticências e não
                       há como saber de quem é. Medido no pior caso. */}
-                  <span className="truncate text-[0.9375rem] text-ink" title={linha.responsavelNome}>
+                  <span className={cn('truncate', TRILHA_TITULO)} title={linha.responsavelNome}>
                     {linha.responsavelNome}
                   </span>
                 </p>
@@ -416,12 +432,12 @@ export function PainelHistoricoResponsaveis({ ficha }: { ficha: Ficha }) {
                   </Etiqueta>
                 ) : null}
               </div>
-              <p className="mt-0.5 text-xs tabular-nums text-muted">
+              <p className={cn('mt-0.5 tabular-nums', TIPO.legenda)}>
                 {dataBR(linha.atribuidaEm)}
                 {aberta ? ' — hoje' : ` — ${dataBR(linha.encerradaEm!)}`}
               </p>
               {linha.motivo ? (
-                <p className="mt-1 break-words text-[0.8125rem] leading-relaxed text-ink-soft">
+                <p className="mt-1 text-[13px] leading-[18px] text-fx-text-1 [overflow-wrap:anywhere]">
                   {linha.motivo}
                 </p>
               ) : null}
@@ -458,14 +474,11 @@ export function PainelCadastro({ ficha }: { ficha: Ficha }) {
 
   return (
     <Painel titulo="Cadastro">
-      <dl className="divide-y divide-line">
+      <dl className={KV_LISTA}>
         {itens.map(([rotulo, valor]) => (
-          <div
-            key={rotulo}
-            className="grid gap-0.5 px-4 py-2.5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4"
-          >
-            <dt className="text-[0.8125rem] text-muted">{rotulo}</dt>
-            <dd className="min-w-0 break-words text-[0.9375rem] tabular-nums text-ink">{valor}</dd>
+          <div key={rotulo} className={KV_LINHA}>
+            <dt className={KV_CHAVE}>{rotulo}</dt>
+            <dd className={cn(KV_VALOR, 'tabular-nums')}>{valor}</dd>
           </div>
         ))}
       </dl>
@@ -502,7 +515,7 @@ export function PainelQuestionario({ visao }: { visao: VisaoQuestionario }) {
             tem tela no Painel (só a de documento, na análise documental), e
             mandar o operador a um caminho que não existe é pior que não dizer
             nada. Achado 2 da revisão da 3.20. */}
-        <p className="px-4 py-4 text-[0.8125rem] leading-relaxed text-muted">
+        <p className={SEM_DADOS}>
           A empresa ainda não respondeu nenhuma das {visao.totalDePerguntas} perguntas de
           dimensionamento. Sem elas não há porte declarado para apoiar uma proposta.
         </p>
@@ -514,12 +527,12 @@ export function PainelQuestionario({ visao }: { visao: VisaoQuestionario }) {
     <Painel
       titulo="Questionário de dimensionamento"
       rodape={
-        <div className="space-y-1.5 text-[0.8125rem] leading-relaxed">
+        <div className="space-y-1.5 text-[13px] leading-[18px]">
           {/* `respondidasDoCatalogo`, e não `respostas.length`: a lista também
               carrega resposta de pergunta aposentada, e somá-la ao
               denominador do catálogo dava "16 de 14". Essas saem contadas à
               parte, na frase seguinte. */}
-          <p className="text-ink-soft">
+          <p className="text-fx-text-1">
             <span className="tabular-nums">
               {visao.respondidasDoCatalogo} de {visao.totalDePerguntas}
             </span>{' '}
@@ -535,32 +548,32 @@ export function PainelQuestionario({ visao }: { visao: VisaoQuestionario }) {
               : null}
           </p>
           {avulsas > 0 ? (
-            <p className="text-ink-soft">
+            <p className="text-fx-text-1">
               Mais <span className="tabular-nums">{avulsas}</span>{' '}
               {avulsas === 1 ? 'resposta' : 'respostas'} de pergunta que saiu do catálogo, acima.
             </p>
           ) : null}
           {visao.completo ? null : (
-            <p className="text-ink-soft">
-              <span className="font-medium text-warning">Em aberto:</span>{' '}
+            <p className="text-fx-text-1">
+              <span className="font-semibold text-fx-warn-strong">Em aberto:</span>{' '}
               {visao.faltandoObrigatorias.join(', ')}.
             </p>
           )}
-          <p className="text-muted">
+          <p className="text-fx-text-2">
             Os números são estimativa da própria empresa, não medição validada, e nenhum deles é
             limite técnico do sistema de leilões.
           </p>
         </div>
       }
     >
-      <dl className="divide-y divide-line">
+      <dl className={KV_LISTA}>
         {visao.respostas.map((resposta) => (
-          <div
-            key={resposta.chave}
-            className="grid gap-0.5 px-4 py-2.5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4"
-          >
-            <dt className="flex min-w-0 flex-wrap items-center gap-1.5 text-[0.8125rem] text-muted">
-              <span className="min-w-0 break-words">{resposta.rotulo}</span>
+          // Rótulo de 12rem aqui, e não os 160 px do resto da ficha: o rótulo
+          // é a pergunta inteira, e em 160 px quase toda pergunta quebrava em
+          // três linhas.
+          <div key={resposta.chave} className={cn(KV_LINHA, 'sm:grid-cols-[12rem_minmax(0,1fr)]')}>
+            <dt className={cn(KV_CHAVE, 'flex min-w-0 flex-wrap items-center gap-1.5')}>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{resposta.rotulo}</span>
               {resposta.foraDoCatalogo ? (
                 <Etiqueta tom="neutro">Pergunta fora do catálogo</Etiqueta>
               ) : null}
@@ -574,8 +587,8 @@ export function PainelQuestionario({ visao }: { visao: VisaoQuestionario }) {
                 propriedade não muda nada. */}
             <dd
               className={cn(
-                'min-w-0 whitespace-pre-line break-words text-[0.9375rem] leading-relaxed tabular-nums',
-                resposta.naoSei ? 'text-muted' : 'text-ink',
+                'min-w-0 whitespace-pre-line tabular-nums [overflow-wrap:anywhere]',
+                resposta.naoSei ? VALOR_FRACO : 'font-medium text-fx-text-1',
               )}
             >
               {resposta.resumo}
@@ -585,7 +598,7 @@ export function PainelQuestionario({ visao }: { visao: VisaoQuestionario }) {
                   para a linha não virar duas. */}
               {resposta.corrigida ? (
                 <span
-                  className="ml-2 whitespace-nowrap text-xs text-muted"
+                  className="ml-2 whitespace-nowrap text-[12px] font-normal text-fx-text-2"
                   title={`Respondida em ${dataHoraBR(resposta.respondidoEm)}, corrigida em ${dataHoraBR(resposta.atualizadoEm)}`}
                 >
                   corrigida em {dataBR(resposta.atualizadoEm)}
