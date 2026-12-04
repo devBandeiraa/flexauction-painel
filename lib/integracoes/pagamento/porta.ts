@@ -87,15 +87,36 @@ export class GatewayIndisponivelError extends Error {
 const SEQUENCIA_DE_PAN = /\d(?:[ -]?\d){12,18}/;
 
 /**
+ * Identificadores que a própria Flex gera e põe nos pedidos ao fornecedor.
+ *
+ * O id de toda entidade é `prefixo_` + 32 hex (`novoId`, `lib/dominio/id.ts`),
+ * e o número visível da fatura é `FAT-AAAAMM-XXXXXXXX` (`faturas.ts`). Os dois
+ * caem, por sorte, em treze dígitos seguidos — cerca de 2% dos ids e 4% dos
+ * números —, e a varredura recusava o pedido de cobrança, que leva o id da
+ * fatura, o da assinatura e o número na descrição: perto de 8% das faturas não
+ * podiam ser pagas com cartão, sempre as mesmas, porque o id não muda (e a
+ * nota fiscal, que leva o id da fatura, tinha o mesmo defeito). Achado pela
+ * suíte de isolamento financeiro, rodada dez vezes seguidas.
+ *
+ * A dispensa é pela forma exata, não pelo nome do campo: só o trecho com a
+ * cara de um id da Flex sai da busca, e todo o resto do texto — inclusive o
+ * que vem logo antes ou depois dele — continua varrido. O trecho vira um
+ * caractere que não é dígito nem separador, para que os dígitos dos dois lados
+ * não se juntem numa sequência que não existia.
+ */
+const IDENTIFICADOR_DA_FLEX = /\b(?:[a-z]{2,3}_[0-9a-f]{32}|FAT-\d{6}-[0-9A-F]{8})\b/g;
+
+/**
  * Procura PAN e CVV em texto livre.
  *
  * Treze a dezenove dígitos seguidos, com ou sem espaço e hífen entre eles, é a
  * forma de todo cartão em circulação. O passo de Luhn fica de fora de
  * propósito: um número que **não** passa em Luhn e tem 16 dígitos continua
- * sendo algo que ninguém deveria estar mandando para cá.
+ * sendo algo que ninguém deveria estar mandando para cá. Identificador da
+ * própria Flex não conta (ver `IDENTIFICADOR_DA_FLEX`).
  */
 export function pareceNumeroDeCartao(valor: string): boolean {
-  return SEQUENCIA_DE_PAN.test(valor);
+  return SEQUENCIA_DE_PAN.test(valor.replace(IDENTIFICADOR_DA_FLEX, '#'));
 }
 
 /** Nome de campo que denuncia dado sensível, em português e em inglês. */

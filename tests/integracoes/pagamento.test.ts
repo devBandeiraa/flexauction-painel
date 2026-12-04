@@ -116,6 +116,48 @@ describe('porta de pagamento — o cartão não passa por aqui', () => {
     );
   });
 
+  test('id e número de fatura da própria Flex não contam como cartão', () => {
+    // `prefixo_` + 32 hex com treze dígitos seguidos: a forma de `novoId` que
+    // a varredura confundia com PAN, e o número `FAT-AAAAMM-XXXXXXXX` cujo
+    // trecho hex começa com sete dígitos. A fatura com esse id nunca podia ser
+    // paga com cartão (achado da suíte de isolamento financeiro).
+    const fatura = 'fat_1234567890123abcdefabcdefabcdefa';
+    const assinatura = 'sub_9876543210987abcdefabcdefabcdefa';
+    const nota = 'nf_1234567890123abcdefabcdefabcdefa';
+    const numero = 'FAT-202612-1234567A';
+    for (const valor of [fatura, assinatura, nota, numero]) {
+      assert.ok(!pareceNumeroDeCartao(valor), valor);
+    }
+
+    // O pedido de cobrança como o pagamento da Central o monta: id da fatura e
+    // da assinatura na referência, número na descrição, id na chave.
+    validarEntradaDeCartao(
+      pedido({
+        referencia: { organizacaoId: 'org_a', faturaId: fatura, assinaturaId: assinatura },
+        descricao: `Flex Auction · fatura ${numero}`,
+        chaveIdempotencia: `fatura:${fatura}:saldo:250000:rodada:1`,
+      }),
+      'cobranca',
+    );
+  });
+
+  test('cartão ao lado de um id da Flex continua recusado', () => {
+    const fatura = 'fat_1234567890123abcdefabcdefabcdefa';
+    // Na mesma frase do número da fatura.
+    assert.throws(
+      () =>
+        validarEntradaDeCartao({
+          descricao: 'fatura FAT-202612-ABCDEF12, cartão 4111 1111 1111 1111',
+        }),
+      DadoSensivelDeCartaoError,
+    );
+    // Colado ao id: a forma deixa de ser a de um id, e o texto inteiro é varrido.
+    assert.ok(pareceNumeroDeCartao(`${fatura}4111111111111111`));
+    // Parecido com id, mas fora da forma exata: não é dispensado.
+    assert.ok(pareceNumeroDeCartao('fat_4111111111111111'));
+    assert.ok(pareceNumeroDeCartao('FAT-202612-4111111111111111'));
+  });
+
   test('a cobrança recusa descrição com cartão dentro', async () => {
     const p = porta();
     await assert.rejects(
