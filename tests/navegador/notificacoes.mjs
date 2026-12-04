@@ -57,9 +57,12 @@ const TITULO_LONGO = `fatura-${'abcdefghij'.repeat(15)}`.slice(0, 160);
 /** 2.000 caracteres, o limite da coluna de corpo. */
 const CORPO_LONGO = `detalhe-${'0123456789'.repeat(199)}`.slice(0, 2000);
 
+// CNPJs próprios: `construtor-proposta.mjs` usa 41111111000191 e
+// 42222222000192 e deixa a massa dele no banco, e o CNPJ é único — com os
+// mesmos números, este script parava no INSERT da empresa.
 const EMPRESAS = [
-  { id: `org_${MARCA}_a`, razao: RAZAO_LONGA, cnpj: '41111111000191' },
-  { id: `org_${MARCA}_b`, razao: 'Beta Leilões Ltda', cnpj: '42222222000192' },
+  { id: `org_${MARCA}_a`, razao: RAZAO_LONGA, cnpj: '48111111000191' },
+  { id: `org_${MARCA}_b`, razao: 'Beta Leilões Ltda', cnpj: '49222222000192' },
 ];
 
 const CONTAS = [
