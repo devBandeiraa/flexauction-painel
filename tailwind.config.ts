@@ -1,5 +1,17 @@
 import type { Config } from 'tailwindcss';
 import tailwindcssAnimate from 'tailwindcss-animate';
+import plugin from 'tailwindcss/plugin';
+
+/**
+ * Variante `painel:` — a classe só vale dentro de `[data-area="painel"]`
+ * (`app/admin/layout.tsx`). É como os componentes compartilhados com a Central
+ * (`components/ui`, o sino) ganham a aparência do Painel: as classes de hoje
+ * ficam como estão, e as do Painel vêm ao lado com um seletor a mais, que vence
+ * pela especificidade só onde o atributo existe. Fora do Painel nada muda.
+ */
+const variantePainel = plugin(({ addVariant }) => {
+  addVariant('painel', '[data-area="painel"] &');
+});
 
 /**
  * Tokens herdados da landing (`landing-page/tailwind.config.ts`) para manter a
@@ -37,8 +49,8 @@ const config: Config = {
         },
         success: { DEFAULT: 'var(--success)', bg: 'var(--success-bg)' },
         warning: { DEFAULT: 'var(--warning)', bg: 'var(--warning-bg)' },
-        danger: { DEFAULT: 'var(--danger)', bg: 'var(--danger-bg)' },
-        info: { DEFAULT: 'var(--info)', bg: 'var(--info-bg)' },
+        danger: { DEFAULT: 'var(--danger-fg)', bg: 'var(--danger-bg)' },
+        info: { DEFAULT: 'var(--info-fg)', bg: 'var(--info-bg)' },
         ink: {
           DEFAULT: 'hsl(var(--ink) / <alpha-value>)',
           soft: 'hsl(var(--ink-soft) / <alpha-value>)',
@@ -49,15 +61,64 @@ const config: Config = {
           strong: 'hsl(var(--line-strong) / <alpha-value>)',
         },
         surface: {
-          DEFAULT: 'hsl(var(--surface) / <alpha-value>)',
+          DEFAULT: 'hsl(var(--surface-hsl) / <alpha-value>)',
           sunken: 'hsl(var(--surface-sunken) / <alpha-value>)',
         },
-        bg: 'hsl(var(--bg) / <alpha-value>)',
+        bg: 'hsl(var(--bg-hsl) / <alpha-value>)',
+        /**
+         * Tokens do Painel (`app/admin/tokens.css`), um para um: a classe
+         * `bg-fx-surface` é `var(--surface)`. Só existem dentro de
+         * `[data-area='painel']`; fora dele a variável não está definida.
+         * Sem `<alpha-value>`: os tokens são hex, e opacidade nova vira token.
+         */
+        fx: {
+          'brand-navy': 'var(--brand-navy)',
+          'brand-blue': 'var(--brand-blue)',
+          'brand-magenta': 'var(--brand-magenta)',
+          'brand-magenta-strong': 'var(--brand-magenta-strong)',
+          'brand-orange': 'var(--brand-orange)',
+          'brand-coral': 'var(--brand-coral)',
+          'brand-magenta-soft': 'var(--brand-magenta-soft)',
+          'brand-blue-soft': 'var(--brand-blue-soft)',
+          'brand-orange-soft': 'var(--brand-orange-soft)',
+          bg: 'var(--bg)',
+          surface: 'var(--surface)',
+          'surface-hover': 'var(--surface-hover)',
+          border: 'var(--border)',
+          'border-strong': 'var(--border-strong)',
+          'text-1': 'var(--text-1)',
+          'text-2': 'var(--text-2)',
+          'text-3': 'var(--text-3)',
+          'sidebar-bg': 'var(--sidebar-bg)',
+          'sidebar-active': 'var(--sidebar-active)',
+          'sidebar-divider': 'var(--sidebar-divider)',
+          'sidebar-text': 'var(--sidebar-text)',
+          ok: 'var(--ok)',
+          'ok-soft': 'var(--ok-soft)',
+          'ok-strong': 'var(--ok-strong)',
+          warn: 'var(--warn)',
+          'warn-soft': 'var(--warn-soft)',
+          'warn-strong': 'var(--warn-strong)',
+          danger: 'var(--danger)',
+          'danger-soft': 'var(--danger-soft)',
+          'danger-strong': 'var(--danger-strong)',
+          info: 'var(--info)',
+          'info-soft': 'var(--info-soft)',
+          'info-strong': 'var(--info-strong)',
+        },
+      },
+      backgroundImage: {
+        'fx-gradient': 'var(--brand-gradient)',
+        'fx-gradient-v': 'var(--brand-gradient-v)',
       },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 4px)',
         sm: 'calc(var(--radius) - 6px)',
+        'fx-sm': 'var(--radius-sm)',
+        'fx-md': 'var(--radius-md)',
+        'fx-lg': 'var(--radius-lg)',
+        'fx-pill': 'var(--radius-pill)',
       },
       fontFamily: {
         sans: ['var(--font-sans)', 'system-ui', 'sans-serif'],
@@ -67,6 +128,8 @@ const config: Config = {
       boxShadow: {
         card: '0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px rgba(16, 24, 40, 0.06)',
         float: '0 24px 64px rgba(16, 24, 40, 0.12)',
+        'fx-card': 'var(--shadow-card)',
+        'fx-elevated': 'var(--shadow-elevated)',
       },
       keyframes: {
         'fade-up': {
@@ -88,7 +151,7 @@ const config: Config = {
       },
     },
   },
-  plugins: [tailwindcssAnimate],
+  plugins: [tailwindcssAnimate, variantePainel],
 };
 
 export default config;

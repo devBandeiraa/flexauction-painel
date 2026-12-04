@@ -19,6 +19,24 @@ import { formatarReais } from '@/lib/dominio/dinheiro';
 import { dataHoraBR, localDeBrasilia } from '@/lib/dominio/formato';
 import { cn } from '@/lib/utils';
 import {
+  ABA,
+  ABA_ATIVA,
+  ABA_CONTAGEM,
+  ABAS as FAIXA_DE_ABAS,
+  CAIXA,
+  CARTAO,
+  CARTAO_TABELA,
+  CARTAO_VAZIO,
+  CONTROLE,
+  NOTA,
+  ROTULO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TEXTO,
+  TEXTO_APOIO,
+  TIPO,
+} from './estilo';
+import {
   CAMPO_HISTORICO,
   DESCRICAO_ORIGEM,
   ESTADO_MUTACAO_HISTORICO_INICIAL,
@@ -97,10 +115,13 @@ function chaveDoDia(iso: string): string {
  * coluna com o olho, sem ler palavra por palavra.
  */
 const MARCADOR: Record<OrigemHistorico, string> = {
-  ALTERACAO: 'border-info/40 bg-info-bg',
-  MANUTENCAO: 'border-warning/40 bg-warning-bg',
-  INCIDENTE: 'border-danger/40 bg-danger-bg',
+  ALTERACAO: 'border-fx-info bg-fx-info-soft',
+  MANUTENCAO: 'border-fx-warn bg-fx-warn-soft',
+  INCIDENTE: 'border-fx-danger bg-fx-danger-soft',
 };
+
+/** Caixa de marcar nativa do Painel: 16 px no tom da marca, rótulo de 36 px. */
+const MARCAR = 'h-4 w-4 shrink-0 cursor-pointer accent-fx-brand-magenta';
 
 const PERIODOS_VISIVEIS: Array<{ valor: string; rotulo: string }> = [
   { valor: '7', rotulo: 'Últimos 7 dias' },
@@ -158,7 +179,7 @@ export function InfraHistorico({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-5">
       <Filtros
         filtro={filtro}
         caminho={caminho}
@@ -175,7 +196,7 @@ export function InfraHistorico({
           acoes={acoes}
         />
       ) : (
-        <p className="text-xs leading-relaxed text-muted">
+        <p className={NOTA}>
           O seu perfil não inclui a permissão de editar infraestrutura, então este histórico é só
           leitura para você.
         </p>
@@ -189,18 +210,20 @@ export function InfraHistorico({
       ) : null}
 
       {eventos.length === 0 ? (
-        <p className="rounded-lg border border-line bg-surface p-4 text-[0.8125rem] leading-relaxed text-muted sm:p-5">
+        <p className={cn(CARTAO, CARTAO_VAZIO)}>
           Nenhum registro neste recorte. Alterações pedidas pelos clientes entram aqui sozinhas;
           manutenções e incidentes são registrados pela equipe, nos formulários acima.
         </p>
       ) : (
-        <div className="space-y-7">
+        // A linha do tempo inteira num cartão só: os dias são capítulos dela, e
+        // não cartões soltos que o olho teria de juntar.
+        <div className={cn(CARTAO, 'flex flex-col gap-6 p-5 sm:p-6')}>
           {dias.map(({ dia, itens }) => (
             <section key={dia}>
-              <h2 className="text-xs font-medium uppercase tracking-[0.06em] text-muted">{dia}</h2>
+              <h2 className={TIPO.overline}>{dia}</h2>
               {/* A régua vive na calha, e não como barra na borda de um cartão:
                   é a linha do tempo mesmo, e os marcadores se apoiam nela. */}
-              <ol className="mt-2.5 space-y-px border-l border-line pl-4 sm:pl-5">
+              <ol className="mt-2.5 space-y-px border-l border-fx-border pl-4 sm:pl-5">
                 {itens.map((evento) => (
                   <Evento
                     key={`${evento.origem}-${evento.id}`}
@@ -244,10 +267,14 @@ function Filtros({
     filtro.dias === 90;
 
   return (
-    <div className="space-y-3">
-      <nav aria-label="Filtrar por origem">
-        <ul className="flex flex-wrap gap-1.5">
-          <li>
+    // Abas e filtros no mesmo cartão, como o topo do inventário.
+    <div className={CARTAO_TABELA}>
+      <nav
+        aria-label="Filtrar por origem"
+        className="overflow-x-auto pb-1 pt-1.5 [scrollbar-width:thin]"
+      >
+        <ul className={cn(FAIXA_DE_ABAS, 'w-max min-w-full flex-nowrap px-3')}>
+          <li className="shrink-0">
             <Aba href={urlCom(caminho, filtro, { origem: null })} ativo={filtro.origem === null}>
               Tudo <Contagem>{total}</Contagem>
             </Aba>
@@ -255,7 +282,7 @@ function Filtros({
           {ORIGENS_HISTORICO.map((origem) => {
             const contagem = porOrigem.find((item) => item.origem === origem)?.total ?? 0;
             return (
-              <li key={origem}>
+              <li key={origem} className="shrink-0">
                 <Aba
                   href={urlCom(caminho, filtro, { origem })}
                   ativo={filtro.origem === origem}
@@ -269,16 +296,17 @@ function Filtros({
         </ul>
       </nav>
 
-      <form method="get" action={caminho} className="flex flex-wrap items-end gap-2">
+      <form method="get" action={caminho} className="flex flex-wrap items-end gap-2 px-4 py-3.5">
         {filtro.origem ? <input type="hidden" name="origem" value={filtro.origem} /> : null}
 
-        <div className="min-w-0 flex-1 space-y-1 sm:max-w-xs">
-          <label htmlFor="busca-historico" className="block text-xs font-medium text-muted">
+        {/* Linha inteira no celular, como no inventário. */}
+        <div className="min-w-0 flex-1 basis-full space-y-1.5 sm:max-w-xs sm:basis-0">
+          <label htmlFor="busca-historico" className={ROTULO}>
             Buscar
           </label>
           <div className="relative">
             <Search
-              className="pointer-events-none absolute inset-y-0 left-3 my-auto h-4 w-4 text-muted"
+              className="pointer-events-none absolute inset-y-0 left-3 my-auto h-4 w-4 text-fx-text-2"
               aria-hidden="true"
             />
             <input
@@ -288,20 +316,20 @@ function Filtros({
               defaultValue={filtro.busca}
               maxLength={120}
               placeholder="Empresa, ambiente, título ou causa"
-              className="h-10 w-full rounded-md border border-line-strong bg-surface pl-9 pr-3 text-[0.9375rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out placeholder:text-muted/90 hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15"
+              className={cn(CONTROLE, 'pl-9')}
             />
           </div>
         </div>
 
-        <div className="space-y-1">
-          <label htmlFor="empresa-historico" className="block text-xs font-medium text-muted">
+        <div className="space-y-1.5">
+          <label htmlFor="empresa-historico" className={ROTULO}>
             Empresa
           </label>
           <select
             id="empresa-historico"
             name="empresa"
             defaultValue={filtro.empresa}
-            className="h-10 max-w-[12rem] rounded-md border border-line-strong bg-surface px-2 text-[0.9375rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15"
+            className={cn(CONTROLE, 'w-auto max-w-[12rem] px-2.5')}
           >
             <option value="">Toda a carteira</option>
             {empresas.map((empresa) => (
@@ -312,15 +340,15 @@ function Filtros({
           </select>
         </div>
 
-        <div className="space-y-1">
-          <label htmlFor="periodo-historico" className="block text-xs font-medium text-muted">
+        <div className="space-y-1.5">
+          <label htmlFor="periodo-historico" className={ROTULO}>
             Período
           </label>
           <select
             id="periodo-historico"
             name="dias"
             defaultValue={filtro.dias === null ? 'tudo' : String(filtro.dias)}
-            className="h-10 rounded-md border border-line-strong bg-surface px-2 text-[0.9375rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15"
+            className={cn(CONTROLE, 'w-auto px-2.5')}
           >
             {PERIODOS_VISIVEIS.map((periodo) => (
               <option key={periodo.valor} value={periodo.valor}>
@@ -330,25 +358,27 @@ function Filtros({
           </select>
         </div>
 
-        <label className="flex h-10 items-center gap-2 text-[0.8125rem] text-ink-soft">
+        <label className="flex h-[38px] cursor-pointer items-center gap-2 text-[13px] leading-[18px] text-fx-text-1">
           <input
             type="checkbox"
             name="abertos"
             value="1"
             defaultChecked={filtro.abertos}
-            className="h-4 w-4 rounded border-line-strong text-coral focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/15"
+            className={MARCAR}
           />
           Só o que não terminou
         </label>
 
-        <Botao type="submit" tamanho="md">
+        {/* Neutro, como o "Buscar" do inventário: filtrar só lê, e o primário
+            da tela fica com o registro. */}
+        <Botao type="submit" tamanho="md" variante="neutro">
           Filtrar
         </Botao>
 
         {semRecorte ? null : (
           <Link
             href={caminho}
-            className="inline-flex h-10 items-center rounded-md px-3 text-[0.8125rem] font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+            className="inline-flex h-[38px] items-center rounded-fx-md px-2.5 text-[13px] font-medium text-fx-text-2 underline-offset-2 transition-colors duration-150 hover:text-fx-text-1 hover:underline"
           >
             Limpar
           </Link>
@@ -375,10 +405,11 @@ function Aba({
       title={titulo}
       aria-current={ativo ? 'page' : undefined}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[0.8125rem] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/15',
-        ativo
-          ? 'border-ink/15 bg-surface text-ink'
-          : 'border-transparent text-muted hover:bg-surface hover:text-ink',
+        ABA,
+        'whitespace-nowrap',
+        // A contagem é filha direta e não sabe da aba: a ativa a pinta daqui.
+        ativo &&
+          cn(ABA_ATIVA, '[&>span]:bg-fx-brand-magenta-soft [&>span]:text-fx-brand-magenta'),
       )}
     >
       {children}
@@ -388,7 +419,7 @@ function Aba({
 
 function Contagem({ children }: { children: React.ReactNode }) {
   return (
-    <span className="rounded bg-surface-sunken px-1.5 py-0.5 text-xs tabular-nums text-muted">
+    <span className={ABA_CONTAGEM}>
       {children}
     </span>
   );
@@ -432,22 +463,24 @@ function Evento({
       <span
         aria-hidden="true"
         className={cn(
-          'absolute -left-[1.3125rem] top-[1.3125rem] h-2.5 w-2.5 rounded-full border sm:-left-[1.5625rem]',
+          'absolute -left-[1.3125rem] top-[1.3125rem] h-2.5 w-2.5 rounded-fx-pill border sm:-left-[1.5625rem]',
           MARCADOR[evento.origem],
         )}
       />
 
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div className="min-w-0">
-          <p className="text-xs text-muted">
+          <p className={TIPO.legenda}>
             <span className="tabular-nums">{HORA.format(new Date(evento.quando))}</span>
             {' · '}
             {ROTULO_ORIGEM[evento.origem]}
             {' · '}
             {evento.rotuloQuando.toLocaleLowerCase('pt-BR')}
           </p>
-          <h3 className="mt-0.5 text-[0.9375rem] font-medium text-navy">{evento.titulo}</h3>
-          <p className="mt-0.5 break-words text-xs text-muted">
+          <h3 className="mt-0.5 text-[14px] font-semibold leading-5 text-fx-text-1">
+            {evento.titulo}
+          </h3>
+          <p className={cn('mt-0.5 break-words', TIPO.legenda)}>
             {evento.empresaRotulo}
             {evento.ambienteNome ? ` · ${evento.ambienteNome}` : ' · conta inteira'}
             {evento.responsavelNome ? ` · ${evento.responsavelNome}` : ''}
@@ -469,7 +502,7 @@ function Evento({
       </div>
 
       {evento.detalhe ? (
-        <p className="mt-2 max-w-prose whitespace-pre-line break-words text-[0.8125rem] leading-relaxed text-ink-soft">
+        <p className={cn('mt-2 max-w-prose whitespace-pre-line break-words', TEXTO)}>
           {evento.detalhe}
         </p>
       ) : null}
@@ -509,17 +542,17 @@ function Janela({ evento }: { evento: EventoHistorico }) {
   return (
     // Prevista e real lado a lado, e perto: em duas colunas de largura igual o
     // "real" ia parar do outro lado da tela em 1440 px, longe do que compara.
-    <dl className="mt-2 flex flex-wrap gap-x-8 gap-y-1 text-[0.8125rem]">
+    <dl className="mt-2 flex flex-wrap gap-x-8 gap-y-1 text-[13px] leading-[18px]">
       <div className="flex flex-wrap gap-x-2">
-        <dt className="text-muted">Prevista</dt>
-        <dd className="text-ink-soft">
+        <dt className="text-fx-text-2">Prevista</dt>
+        <dd className="text-fx-text-1">
           {evento.inicioPrevisto ? dataHoraBR(evento.inicioPrevisto) : '—'}
           {evento.fimPrevisto ? ` até ${HORA.format(new Date(evento.fimPrevisto))}` : ''}
         </dd>
       </div>
       <div className="flex flex-wrap gap-x-2">
-        <dt className="text-muted">Real</dt>
-        <dd className="text-ink-soft">
+        <dt className="text-fx-text-2">Real</dt>
+        <dd className="text-fx-text-1">
           {evento.inicioReal === null
             ? 'ainda não começou'
             : `${dataHoraBR(evento.inicioReal)}${
@@ -536,34 +569,34 @@ function Historia({ evento }: { evento: EventoHistorico }) {
   return (
     <div className="mt-2 space-y-1.5">
       {evento.causaRaiz ? (
-        <p className="max-w-prose break-words text-[0.8125rem] leading-relaxed text-ink-soft">
-          <span className="text-muted">Causa raiz: </span>
+        <p className={cn('max-w-prose break-words', TEXTO)}>
+          <span className="text-fx-text-2">Causa raiz: </span>
           {evento.causaRaiz}
         </p>
       ) : null}
       {evento.resolucao ? (
-        <p className="max-w-prose break-words text-[0.8125rem] leading-relaxed text-ink-soft">
-          <span className="text-muted">Resolução: </span>
+        <p className={cn('max-w-prose break-words', TEXTO)}>
+          <span className="text-fx-text-2">Resolução: </span>
           {evento.resolucao}
         </p>
       ) : null}
       {evento.fimReal ? (
-        <p className="text-[0.8125rem] text-muted">Resolvido em {dataHoraBR(evento.fimReal)}</p>
+        <p className={TEXTO_APOIO}>Resolvido em {dataHoraBR(evento.fimReal)}</p>
       ) : null}
       {evento.custoCentavos !== null ? (
-        <p className="text-[0.8125rem] tabular-nums text-ink-soft">
-          <span className="text-muted">Custo associado: </span>
+        <p className={cn('tabular-nums', TEXTO)}>
+          <span className="text-fx-text-2">Custo associado: </span>
           {formatarReais(evento.custoCentavos)}
         </p>
       ) : null}
       {evento.faltamParaResolver.length > 0 ? (
         <div className="pt-0.5">
-          <p className="text-xs font-medium uppercase tracking-[0.04em] text-muted">
+          <p className={TIPO.overline}>
             Falta para resolver
           </p>
           <ul className="mt-1 space-y-0.5">
             {evento.faltamParaResolver.map((requisito) => (
-              <li key={requisito} className="text-[0.8125rem] leading-relaxed text-ink-soft">
+              <li key={requisito} className={TEXTO}>
                 {FRASE_REQUISITO_RESOLUCAO[requisito]}
               </li>
             ))}
@@ -610,7 +643,7 @@ function FormularioEstado({
       id={id}
       action={enviar}
       onSubmit={() => setEnviando(true)}
-      className="mt-2.5 space-y-3 rounded-md border border-line bg-surface-sunken p-3.5"
+      className={cn(CAIXA, 'mt-2.5 space-y-3 p-4')}
     >
       <input type="hidden" name={CAMPO_CSRF} value={tokenCsrf} />
       <input type="hidden" name={CAMPO_HISTORICO.evento} value={evento.id} />
@@ -636,7 +669,7 @@ function FormularioEstado({
 
       {resolvendo ? (
         <>
-          <p className="text-[0.8125rem] leading-relaxed text-muted">
+          <p className={TEXTO_APOIO}>
             Incidente resolvido conta a história inteira: causa raiz, impacto e resolução. O que já
             está gravado continua valendo — preencha o que falta.
           </p>
@@ -710,7 +743,7 @@ function Registrar({
 
   if (empresas.length === 0) {
     return (
-      <p className="text-[0.8125rem] leading-relaxed text-muted">
+      <p className={TEXTO_APOIO}>
         Nenhuma empresa tem infraestrutura registrada ainda, então não há onde registrar manutenção
         ou incidente. Cadastre a configuração do cliente primeiro.
       </p>
@@ -844,12 +877,12 @@ function FormularioManutencao({
       id={id}
       action={enviar}
       onSubmit={() => setEnviando(true)}
-      className="mt-3 space-y-3 rounded-lg border border-line bg-surface p-4 sm:p-5"
+      className={cn(CARTAO, 'mt-3 space-y-3 p-5 sm:p-6')}
     >
       <input type="hidden" name={CAMPO_CSRF} value={tokenCsrf} />
 
-      <h2 className="text-[0.9375rem] font-medium text-navy">Registrar manutenção</h2>
-      <p className="max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+      <h2 className={cn(SECAO_CABECALHO, SECAO_TITULO)}>Registrar manutenção</h2>
+      <p className={cn('max-w-prose', TEXTO_APOIO)}>
         A janela que a Flex faz por conta própria — atualização, troca de disco, reinício combinado.
         A janela de uma solicitação de mudança já nasce na fila de solicitações, amarrada ao pedido.
       </p>
@@ -913,12 +946,12 @@ function FormularioManutencao({
         />
       </div>
 
-      <label className="flex items-start gap-2 text-[0.8125rem] leading-relaxed text-ink-soft">
+      <label className="flex min-h-9 cursor-pointer items-center gap-2 text-[13px] leading-[18px] text-fx-text-1">
         <input
           type="checkbox"
           name={CAMPO_HISTORICO.indisponibilidade}
           value="1"
-          className="mt-0.5 h-4 w-4 rounded border-line-strong text-coral focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/15"
+          className={MARCAR}
         />
         O ambiente fica fora do ar durante a janela
       </label>
@@ -955,12 +988,12 @@ function FormularioIncidente({
       id={id}
       action={enviar}
       onSubmit={() => setEnviando(true)}
-      className="mt-3 space-y-3 rounded-lg border border-line bg-surface p-4 sm:p-5"
+      className={cn(CARTAO, 'mt-3 space-y-3 p-5 sm:p-6')}
     >
       <input type="hidden" name={CAMPO_CSRF} value={tokenCsrf} />
 
-      <h2 className="text-[0.9375rem] font-medium text-navy">Registrar incidente</h2>
-      <p className="max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+      <h2 className={cn(SECAO_CABECALHO, SECAO_TITULO)}>Registrar incidente</h2>
+      <p className={cn('max-w-prose', TEXTO_APOIO)}>
         A falha que ninguém pediu. Ele nasce aberto: causa raiz, impacto e resolução entram quando se
         souber, e são o que a seção 6.8 exige para fechá-lo.
       </p>

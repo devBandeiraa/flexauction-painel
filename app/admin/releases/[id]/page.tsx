@@ -3,6 +3,9 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { ReleaseFicha } from '@/components/painel/ReleaseFicha';
+import { TIPO } from '@/components/painel/estilo';
+import { classesBotao } from '@/components/ui/Botao';
+import { cn } from '@/lib/utils';
 import { ROTA_RELEASES, fichaDeRelease, rotaDoRelease } from '@/lib/releases/releases';
 import { abrirTelaDasReleases } from '../moldura';
 import {
@@ -38,29 +41,30 @@ export default function FichaDeReleasePage({ params }: Params) {
   if (!ficha) notFound();
 
   return moldura(
-    <div className="mx-auto w-full max-w-[64rem] space-y-6">
-      <Link
-        href={ROTA_RELEASES}
-        className="group inline-flex items-center gap-1.5 rounded-sm text-[0.8125rem] text-muted underline-offset-4 outline-none hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-coral/50"
-      >
-        <ArrowLeft
-          aria-hidden
-          className="size-3.5 transition-transform duration-150 group-hover:-translate-x-0.5"
-        />
-        Todas as versões
-      </Link>
+    // A ficha fica numa coluna de leitura (64rem), alinhada à esquerda como as
+    // outras fichas do painel, em vez de centrada no meio da área de conteúdo.
+    <div className="flex w-full max-w-[64rem] flex-col gap-5">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
+        <Link
+          href={ROTA_RELEASES}
+          className={cn(classesBotao({ variante: 'neutro', tamanho: 'md' }), 'shrink-0')}
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Todas as versões
+        </Link>
 
-      <div className="space-y-2">
-        {/* `[overflow-wrap:anywhere]` porque o número da versão é texto de quem
-            digitou e vai a 40 caracteres: um `2026.11.29-rc1+homologacao.acervo.b7f3e9`
-            não tem onde quebrar, e sem isto a página ganhava rolagem horizontal
-            em 320 px — o script mediu 338 px de largura numa janela de 320. */}
-        <h1 className="font-display text-xl font-semibold tabular-nums tracking-[-0.02em] text-navy [overflow-wrap:anywhere] sm:text-2xl">
-          Versão {ficha.versao}
-        </h1>
-        {ficha.podeEditar ? null : (
-          <p className="text-xs text-muted">Somente leitura para o seu perfil</p>
-        )}
+        <div className="min-w-0 flex-1 basis-[240px]">
+          {/* `[overflow-wrap:anywhere]` porque o número da versão é texto de quem
+              digitou e vai a 40 caracteres: um `2026.11.29-rc1+homologacao.acervo.b7f3e9`
+              não tem onde quebrar, e sem isto a página ganhava rolagem horizontal
+              em 320 px — o script mediu 338 px de largura numa janela de 320. */}
+          <h1 className={cn(TIPO.h1, 'tabular-nums [overflow-wrap:anywhere]')}>
+            Versão {ficha.versao}
+          </h1>
+          {ficha.podeEditar ? null : (
+            <p className={cn('mt-1', TIPO.legenda)}>Somente leitura para o seu perfil</p>
+          )}
+        </div>
       </div>
 
       <ReleaseFicha
@@ -75,5 +79,6 @@ export default function FichaDeReleasePage({ params }: Params) {
         }}
       />
     </div>,
+    `Versão ${ficha.versao}`,
   );
 }

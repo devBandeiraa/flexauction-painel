@@ -57,12 +57,12 @@ export function TelaMfa({
       tom={tom}
       nota="Enquanto o segundo fator não for verificado, nenhuma tela desta área abre — a sessão existe, mas não navega."
     >
-      <div className="space-y-7">
-        <div className="space-y-2">
-          <h1 className="font-display text-2xl font-semibold tracking-[-0.02em] text-navy">
+      <div className="space-y-7 painel:space-y-4">
+        <div className="space-y-2 painel:space-y-1">
+          <h1 className="font-display text-2xl font-semibold tracking-[-0.02em] text-navy painel:text-[24px] painel:font-bold painel:leading-[30px] painel:tracking-normal painel:text-fx-text-1">
             {estado.confirmado ? 'Código de verificação' : 'Ativar o segundo fator'}
           </h1>
-          <p className="text-sm leading-relaxed text-muted">
+          <p className="text-sm leading-relaxed text-muted painel:text-[14px] painel:leading-5 painel:text-fx-text-2">
             {estado.confirmado
               ? 'Abra seu aplicativo autenticador e digite o código da conta FlexAuction.'
               : pendente
@@ -88,22 +88,24 @@ export function TelaMfa({
             ajuda="Digite o código que aparece agora para confirmar a inscrição."
             textoBotao="Confirmar inscrição"
             preambulo={
-              <div className="space-y-3 rounded-lg border border-line bg-surface p-4 shadow-card">
+              // Painel: caixa de apoio dentro do cartão (fundo `--bg`, raio 10,
+              // sem sombra), e não um segundo cartão empilhado no primeiro.
+              <div className="space-y-3 rounded-lg border border-line bg-surface p-4 shadow-card painel:rounded-fx-md painel:border-fx-border painel:bg-fx-bg painel:p-3.5 painel:shadow-none">
                 <div className="space-y-1">
-                  <p className="text-[0.8125rem] font-medium text-ink-soft">
+                  <p className="text-[0.8125rem] font-medium text-ink-soft painel:text-[12px] painel:text-fx-text-2">
                     Chave de configuração
                   </p>
-                  <p className="break-all font-mono text-[0.9375rem] leading-relaxed tracking-[0.08em] text-ink">
+                  <p className="break-all font-mono text-[0.9375rem] leading-relaxed tracking-[0.08em] text-ink painel:text-fx-text-1">
                     {pendente.segredoBase32}
                   </p>
                 </div>
-                <p className="text-xs leading-relaxed text-muted">
+                <p className="text-xs leading-relaxed text-muted painel:text-[12px] painel:leading-[18px] painel:text-fx-text-2">
                   No aplicativo, escolha adicionar conta por chave manual, cole o valor acima e
-                  use a conta <span className="font-medium text-ink-soft">FlexAuction</span>. Em
+                  use a conta <span className="font-medium text-ink-soft painel:text-fx-text-1">FlexAuction</span>. Em
                   celular, este link abre o aplicativo direto:{' '}
                   <a
                     href={pendente.uri}
-                    className="break-all font-medium text-coral-text underline underline-offset-4"
+                    className="break-all font-medium text-coral-text underline underline-offset-4 painel:text-fx-brand-magenta painel:underline-offset-2 painel:hover:text-fx-brand-magenta-strong"
                   >
                     adicionar ao autenticador
                   </a>
@@ -127,7 +129,7 @@ export function TelaMfa({
           </div>
         )}
 
-        <form action={acaoSair} className="border-t border-line pt-6">
+        <form action={acaoSair} className="border-t border-line pt-6 painel:border-fx-border painel:pt-4">
           <input type="hidden" name="_csrf" value={tokenCsrf} />
           <Botao type="submit" variante="fantasma" className="-ml-2">
             <LogOut className="h-4 w-4" aria-hidden="true" />

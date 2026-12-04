@@ -333,8 +333,16 @@ try {
   // 1. Os oito relatórios, em 1440 px
   // -------------------------------------------------------------------------
   await aba.tamanho(1440, 1100, false);
+  // O relatório sem linha nesta massa só fica vazio na base inteira quando a
+  // base não tem assinatura nenhuma. A de desenvolvimento pode ter (a Alfa tem
+  // contrato ativo): aí o vazio honesto é conferido no recorte desta massa.
+  const baseTemAssinatura = db.one('SELECT COUNT(*) AS n FROM subscriptions').n > 0;
   for (const [chave, titulo, colunaPropria] of RELATORIOS) {
-    await aba.ir(`${BASE}/admin/relatorios?relatorio=${chave}`, 1800);
+    const recortar = colunaPropria === null && baseTemAssinatura;
+    await aba.ir(
+      `${BASE}/admin/relatorios?relatorio=${chave}${recortar ? `&cliente=${ORG}` : ''}`,
+      1800,
+    );
     const m = JSON.parse(await aba.avaliar(MEDIR));
     const rolagem = await aba.avaliar('document.documentElement.scrollWidth');
     const janela = await aba.avaliar('window.innerWidth');
@@ -351,7 +359,8 @@ try {
     if (colunaPropria === null) {
       // Relatório sem linha nesta massa: o que se cobra é a tela dizer que não
       // há nada, e não uma tabela vazia com cabeçalho.
-      if (!m.texto.includes('Nada a mostrar')) {
+      const vazio = recortar ? 'Nenhuma linha neste recorte' : 'Nada a mostrar';
+      if (!m.texto.includes(vazio)) {
         problemas.push(`${chave}: sem linha, a tela não diz que não há nada a mostrar`);
       }
       if (m.linhasTabela > 0) {

@@ -51,11 +51,11 @@ export function FormularioMfa({
           Guarde os códigos de recuperação abaixo em lugar seguro. Eles aparecem uma única vez e
           cada um serve para uma entrada, caso você perca o aplicativo.
         </Aviso>
-        <ul className="grid grid-cols-2 gap-2 rounded-md border border-line bg-surface-sunken p-3">
+        <ul className="grid grid-cols-2 gap-2 rounded-md border border-line bg-surface-sunken p-3 painel:rounded-fx-md painel:border-fx-border painel:bg-fx-bg">
           {estado.codigosRecuperacao.map((codigo) => (
             <li
               key={codigo}
-              className="rounded-sm bg-surface px-2 py-1.5 font-mono text-[0.8125rem] tabular-nums tracking-tight text-ink"
+              className="rounded-sm bg-surface px-2 py-1.5 font-mono text-[0.8125rem] tabular-nums tracking-tight text-ink painel:rounded-fx-sm painel:bg-fx-surface painel:text-fx-text-1"
             >
               {codigo}
             </li>
@@ -74,7 +74,7 @@ export function FormularioMfa({
   }
 
   return (
-    <form action={enviar} className="space-y-5" noValidate>
+    <form action={enviar} className="space-y-5 painel:space-y-4" noValidate>
       <input type="hidden" name="_csrf" value={tokenCsrf} />
 
       {preambulo}

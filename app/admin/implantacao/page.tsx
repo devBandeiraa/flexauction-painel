@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { ImplantacaoFila } from '@/components/painel/ImplantacaoFila';
+import { PAGINA_APOIO, PAGINA_CABECALHO, TIPO } from '@/components/painel/estilo';
+import { cn } from '@/lib/utils';
 import { ROTA_IMPLANTACAO, listaDeImplantacoes } from '@/lib/implantacao/implantacao';
 import { abrirTelaDaImplantacao } from './moldura';
 
@@ -26,27 +28,27 @@ export default function ImplantacaoPage() {
   const lista = listaDeImplantacoes(db, ctx);
 
   return moldura(
-    <div className="mx-auto w-full max-w-[90rem] space-y-6">
-      <div className="space-y-1">
-        <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-          Implantação
-        </h1>
-        <p className="max-w-prose text-sm leading-relaxed text-muted">
-          O projeto de entrada em produção de cada cliente, do que ainda não terminou para o que já
-          está pronto. É o checklist obrigatório daqui que autoriza a liberação do acesso ao
-          produto: enquanto faltar um item, a liberação é recusada no servidor.
-        </p>
-        <p className="text-xs tabular-nums text-muted">
-          {lista.abertas === 0
-            ? 'Nenhuma implantação em aberto'
-            : `${lista.abertas} em aberto`}
-          {lista.prontas > 0 ? ` · ${lista.prontas} ${lista.prontas === 1 ? 'pronta' : 'prontas'} para liberar` : ''}
-          {lista.semImplantacao > 0
-            ? ` · ${lista.semImplantacao} ${
-                lista.semImplantacao === 1 ? 'cliente sem implantação aberta' : 'clientes sem implantação aberta'
-              }`
-            : ''}
-        </p>
+    <div className="flex flex-col gap-5">
+      <div className={PAGINA_CABECALHO}>
+        <div className="min-w-0">
+          <h1 className={TIPO.h1}>Implantação</h1>
+          <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
+            O projeto de entrada em produção de cada cliente, do que ainda não terminou para o que já
+            está pronto. É o checklist obrigatório daqui que autoriza a liberação do acesso ao
+            produto: enquanto faltar um item, a liberação é recusada no servidor.
+          </p>
+          <p className={cn('mt-2 tabular-nums', TIPO.legenda)}>
+            {lista.abertas === 0
+              ? 'Nenhuma implantação em aberto'
+              : `${lista.abertas} em aberto`}
+            {lista.prontas > 0 ? ` · ${lista.prontas} ${lista.prontas === 1 ? 'pronta' : 'prontas'} para liberar` : ''}
+            {lista.semImplantacao > 0
+              ? ` · ${lista.semImplantacao} ${
+                  lista.semImplantacao === 1 ? 'cliente sem implantação aberta' : 'clientes sem implantação aberta'
+                }`
+              : ''}
+          </p>
+        </div>
       </div>
 
       <ImplantacaoFila lista={lista} />

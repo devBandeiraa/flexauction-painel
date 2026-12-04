@@ -1,6 +1,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, LifeBuoy } from 'lucide-react';
+import { Botao } from '@/components/ui/Botao';
 import { Etiqueta } from '@/components/ui/Etiqueta';
 import { cn } from '@/lib/utils';
 import {
@@ -19,6 +20,26 @@ import { PRIORIDADES_TICKET, ROTULO_PRIORIDADE } from '@/lib/suporte/estados';
 import { SEM_RESPONSAVEL } from '@/lib/suporte/fila-tipos';
 import { ROTULO_SITUACAO_SLA } from '@/lib/suporte/sla';
 import { tomDaPrioridade, tomDoSla, tomDoStatusTicket } from './SuporteTom';
+import {
+  CARTAO_TABELA,
+  CONTROLE,
+  FILTROS,
+  LINK,
+  LINK_BOTAO_SM,
+  NOTA,
+  ROTULO,
+  TABELA,
+  TD,
+  TH,
+  THEAD,
+  TIPO,
+  TR,
+  VAZIO,
+  VAZIO_TITULO,
+} from './estilo';
+
+/** Texto secundário de 12 px numa célula ou no cartão do celular. */
+const SECUNDARIO = 'text-[12px] leading-4 text-fx-text-2';
 
 export type FilaChamadosProps = {
   pagina: PaginaDaFila;
@@ -29,7 +50,7 @@ export type FilaChamadosProps = {
 /** Valor que pode faltar. Travessão e não vazio: célula vazia parece defeito. */
 function Dado({ children }: { children: React.ReactNode }) {
   if (children === null || children === undefined || children === '') {
-    return <span className="text-muted">—</span>;
+    return <span className="text-fx-text-2">—</span>;
   }
   return <>{children}</>;
 }
@@ -57,16 +78,11 @@ function CampoFiltro({
   rotuloVazio: string;
 }) {
   return (
-    <div className="min-w-0 space-y-1">
-      <label htmlFor={id} className="block text-xs font-medium text-muted">
+    <div className="min-w-0 space-y-1.5">
+      <label htmlFor={id} className={ROTULO}>
         {rotulo}
       </label>
-      <select
-        id={id}
-        name={name}
-        defaultValue={valor}
-        className="h-9 w-full rounded-md border border-line-strong bg-surface px-2.5 text-[0.8125rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15"
-      >
+      <select id={id} name={name} defaultValue={valor} className={cn(CONTROLE, 'px-2.5')}>
         <option value="">{rotuloVazio}</option>
         {opcoes.map((o) => (
           <option key={o.valor} value={o.valor}>
@@ -88,11 +104,7 @@ function CampoFiltro({
  */
 function FiltrosDaFila({ pagina, filtro, caminho }: FilaChamadosProps) {
   return (
-    <form
-      method="get"
-      action={caminho}
-      className="rounded-lg border border-line bg-surface p-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-4"
-    >
+    <form method="get" action={caminho} className={FILTROS}>
       {/* A ordenação viaja escondida: trocar o filtro não deve devolver a
           pessoa à ordem padrão. A página, ao contrário, volta para a primeira:
           a página 4 do recorte anterior não significa nada no recorte novo. */}
@@ -149,17 +161,16 @@ function FiltrosDaFila({ pagina, filtro, caminho }: FilaChamadosProps) {
         />
       </div>
 
+      {/* Neutro, como o "Buscar" da carteira e o "Aplicar" do financeiro: o
+          filtro não é a ação principal da tela. */}
       <div className="mt-3 flex items-center justify-between gap-3">
-        <button
-          type="submit"
-          className="inline-flex h-9 items-center rounded-md bg-coral-deep px-4 text-[0.8125rem] font-medium text-white transition-colors duration-150 hover:bg-[hsl(var(--coral-text))]"
-        >
+        <Botao type="submit" tamanho="md" variante="neutro">
           Aplicar
-        </button>
+        </Botao>
         {filaSemRecorte(filtro) ? null : (
           <Link
             href={caminho}
-            className="text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
+            className="inline-flex h-[38px] items-center rounded-fx-md px-2.5 text-[13px] font-medium text-fx-text-2 underline-offset-2 transition-colors duration-150 hover:text-fx-text-1 hover:underline"
           >
             Limpar o recorte
           </Link>
@@ -193,13 +204,14 @@ function CabecalhoOrdenavel({
     <th
       scope="col"
       aria-sort={ativo ? (filtro.direcao === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className={cn('px-3 py-2 text-left font-medium text-muted', className)}
+      // Sem recuo vertical: a altura vem do link, que tem os 36 px de alvo.
+      className={cn(TH, 'py-0', className)}
     >
       <Link
         href={href}
         className={cn(
-          'inline-flex items-center gap-1 rounded transition-colors duration-150',
-          ativo ? 'text-ink' : 'text-muted hover:text-ink',
+          'inline-flex min-h-9 items-center gap-1 rounded-fx-sm transition-colors duration-150',
+          ativo ? 'text-fx-text-1' : 'hover:text-fx-text-1',
         )}
       >
         {rotuloDaOrdenacaoFila(chave)}
@@ -230,7 +242,7 @@ function PrazoDaLinha({ linha }: { linha: LinhaDaFila }) {
       <Etiqueta tom={tomDoSla(situacao)} descricao={ROTULO_SITUACAO_SLA[situacao]}>
         {ROTULO_SITUACAO_SLA[situacao]}
       </Etiqueta>
-      <p className="text-xs leading-relaxed text-muted">
+      <p className={NOTA}>
         1ª resposta: {primeiraResposta.frase}
         <br />
         Resolução: {resolucao.frase}
@@ -245,7 +257,7 @@ function Prioridade({ linha }: { linha: LinhaDaFila }) {
       <div className="min-w-0">
         <Etiqueta tom="informacao">A classificar</Etiqueta>
         {linha.prioridadeSugeridaRotulo ? (
-          <p className="mt-1 text-xs text-muted">
+          <p className={cn('mt-1', SECUNDARIO)}>
             Cliente pediu {linha.prioridadeSugeridaRotulo.toLowerCase()}
           </p>
         ) : null}
@@ -257,7 +269,7 @@ function Prioridade({ linha }: { linha: LinhaDaFila }) {
     <div className="min-w-0">
       <Etiqueta tom={tomDaPrioridade(linha.prioridade)}>{linha.prioridadeRotulo}</Etiqueta>
       {linha.prioridadeDivergente ? (
-        <p className="mt-1 text-xs text-muted">
+        <p className={cn('mt-1', SECUNDARIO)}>
           Cliente pediu {linha.prioridadeSugeridaRotulo?.toLowerCase()}
         </p>
       ) : null}
@@ -267,14 +279,15 @@ function Prioridade({ linha }: { linha: LinhaDaFila }) {
 
 function Protocolo({ linha, caminho }: { linha: LinhaDaFila; caminho: string }) {
   return (
-    <div className="min-w-0">
+    // Alvo de 36 px: o `after` sobe pelo respiro de cima e para antes do assunto.
+    <div className="relative min-w-0">
       <Link
         href={`${caminho}/${linha.id}`}
-        className="block rounded font-medium text-ink underline-offset-4 transition-colors duration-150 hover:text-coral-text hover:underline"
+        className="block rounded-fx-sm font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 after:absolute after:inset-x-0 after:-top-4 after:h-9 hover:text-fx-brand-magenta hover:underline"
       >
-        <span className="tabular-nums">{linha.codigo}</span>
+        <span className="whitespace-nowrap tabular-nums">{linha.codigo}</span>
       </Link>
-      <p className="truncate text-xs text-muted" title={linha.assunto}>
+      <p className={cn('mt-0.5 truncate', SECUNDARIO)} title={linha.assunto}>
         {linha.assunto}
       </p>
     </div>
@@ -284,10 +297,10 @@ function Protocolo({ linha, caminho }: { linha: LinhaDaFila; caminho: string }) 
 function Empresa({ linha }: { linha: LinhaDaFila }) {
   return (
     <div className="min-w-0">
-      <p className="truncate font-medium text-ink" title={linha.razaoSocial}>
+      <p className="truncate font-medium text-fx-text-1" title={linha.razaoSocial}>
         {linha.razaoSocial}
       </p>
-      <p className="truncate text-xs text-muted">
+      <p className={cn('mt-0.5 truncate', SECUNDARIO)}>
         {linha.cnpjFormatado ? (
           <span className="tabular-nums">{linha.cnpjFormatado}</span>
         ) : (
@@ -304,21 +317,20 @@ function FilaVazia({ filtro, caminho }: { filtro: FiltroFila; caminho: string })
   const semRecorte = filaSemRecorte(filtro);
 
   return (
-    <div className="rounded-lg border border-dashed border-line-strong bg-surface-sunken/40 px-5 py-10 text-center">
-      <LifeBuoy className="mx-auto h-6 w-6 text-muted" aria-hidden="true" />
-      <p className="mt-3 text-sm font-medium text-ink">
+    <div className={VAZIO}>
+      <span className="mb-1 flex h-11 w-11 items-center justify-center rounded-fx-pill bg-fx-bg text-fx-text-2">
+        <LifeBuoy className="h-5 w-5" aria-hidden="true" />
+      </span>
+      <p className={VAZIO_TITULO}>
         {semRecorte ? 'Nenhum chamado em aberto' : 'Nenhum chamado neste recorte'}
       </p>
-      <p className="mx-auto mt-1 max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+      <p className="max-w-prose">
         {semRecorte
           ? 'Quando uma empresa abrir um chamado na Central, ele aparece aqui para a equipe classificar e atender.'
           : 'O recorte atual não tem chamado. Os chamados encerrados ficam fora de “Em aberto”.'}
       </p>
       {semRecorte ? null : (
-        <Link
-          href={caminho}
-          className="mt-4 inline-flex text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
-        >
+        <Link href={caminho} className={cn(LINK, 'inline-flex min-h-9 items-center')}>
           Ver a fila em aberto
         </Link>
       )}
@@ -334,24 +346,29 @@ function Paginacao({ pagina, filtro, caminho }: FilaChamadosProps) {
   const temAnterior = pagina.pagina > 1;
   const temProxima = pagina.pagina < pagina.paginas;
 
-  const classe =
-    'inline-flex h-9 items-center gap-1 rounded-md border border-line-strong bg-surface px-3 text-[0.8125rem] font-medium text-ink transition-colors duration-150 hover:bg-surface-sunken';
+  const classe = LINK_BOTAO_SM;
+  // O fim da lista fica no lugar, apagado: o botão que não leva a lugar nenhum
+  // segura a posição do outro, que é onde a pessoa já está com o cursor.
+  const desligado = cn(classe, 'cursor-not-allowed opacity-55 hover:bg-fx-surface');
 
   return (
-    <nav aria-label="Páginas da fila" className="flex items-center justify-between gap-3">
+    <nav
+      aria-label="Páginas da fila"
+      className="flex items-center justify-between gap-3 border-t border-fx-border px-4 py-3"
+    >
       {temAnterior ? (
         <Link href={anterior} className={classe} rel="prev">
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           Anterior
         </Link>
       ) : (
-        <span className={cn(classe, 'cursor-not-allowed opacity-50')} aria-disabled="true">
+        <span className={desligado} aria-disabled="true">
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           Anterior
         </span>
       )}
 
-      <p className="text-xs tabular-nums text-muted">
+      <p className={cn(TIPO.legenda, 'tabular-nums')}>
         Página {pagina.pagina} de {pagina.paginas}
       </p>
 
@@ -361,7 +378,7 @@ function Paginacao({ pagina, filtro, caminho }: FilaChamadosProps) {
           <ChevronRight className="h-4 w-4" aria-hidden="true" />
         </Link>
       ) : (
-        <span className={cn(classe, 'cursor-not-allowed opacity-50')} aria-disabled="true">
+        <span className={desligado} aria-disabled="true">
           Próxima
           <ChevronRight className="h-4 w-4" aria-hidden="true" />
         </span>
@@ -385,7 +402,9 @@ function Paginacao({ pagina, filtro, caminho }: FilaChamadosProps) {
  */
 export function FilaChamados({ pagina, filtro, caminho }: FilaChamadosProps) {
   return (
-    <div className="space-y-4">
+    // Um cartão só, como a carteira de clientes: filtro, tabela e paginação
+    // são o mesmo recorte visto por partes.
+    <div className={CARTAO_TABELA}>
       <FiltrosDaFila pagina={pagina} filtro={filtro} caminho={caminho} />
 
       {pagina.itens.length === 0 ? (
@@ -393,23 +412,23 @@ export function FilaChamados({ pagina, filtro, caminho }: FilaChamadosProps) {
       ) : (
         <>
           {/* Desktop. */}
-          <div className="hidden overflow-x-auto xl:block">
-            <table className="w-full min-w-[64rem] border-separate border-spacing-0 text-sm">
+          <div className="relative hidden overflow-x-auto xl:block">
+            <table className={cn(TABELA, 'min-w-[60rem]')}>
               <caption className="sr-only">
                 Chamados de todos os clientes, com prazo de SLA, prioridade, responsável e estado
               </caption>
-              <thead>
-                <tr className="border-b border-line">
-                  <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <thead className={THEAD}>
+                <tr>
+                  <th scope="col" className={TH}>
                     Protocolo
                   </th>
                   <CabecalhoOrdenavel chave="empresa" filtro={filtro} caminho={caminho} />
                   <CabecalhoOrdenavel chave="prioridade" filtro={filtro} caminho={caminho} />
-                  <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+                  <th scope="col" className={TH}>
                     Prazo
                   </th>
                   <CabecalhoOrdenavel chave="estado" filtro={filtro} caminho={caminho} />
-                  <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+                  <th scope="col" className={TH}>
                     Responsável
                   </th>
                   <CabecalhoOrdenavel chave="abertura" filtro={filtro} caminho={caminho} />
@@ -417,40 +436,37 @@ export function FilaChamados({ pagina, filtro, caminho }: FilaChamadosProps) {
               </thead>
               <tbody>
                 {pagina.itens.map((linha) => (
-                  <tr
-                    key={linha.id}
-                    className="border-b border-line/70 align-top transition-colors duration-150 hover:bg-surface-sunken/50"
-                  >
-                    <td className="max-w-[16rem] px-3 py-3">
+                  <tr key={linha.id} className={cn(TR, 'align-top')}>
+                    <td className={cn(TD, 'w-[15%] max-w-0 pb-3 pt-4')}>
                       <Protocolo linha={linha} caminho={caminho} />
                     </td>
-                    <td className="max-w-[16rem] px-3 py-3">
+                    <td className={cn(TD, 'w-[15%] max-w-0 py-3')}>
                       <Empresa linha={linha} />
                     </td>
-                    <td className="px-3 py-3">
+                    <td className={cn(TD, 'py-3')}>
                       <Prioridade linha={linha} />
                     </td>
-                    <td className="max-w-[14rem] px-3 py-3">
+                    <td className={cn(TD, 'w-[15%] max-w-0 py-3')}>
                       <PrazoDaLinha linha={linha} />
                     </td>
-                    <td className="px-3 py-3">
+                    <td className={cn(TD, 'py-3')}>
                       <Etiqueta tom={tomDoStatusTicket(linha.status)}>{linha.statusRotulo}</Etiqueta>
                       {linha.comentariosInternos > 0 ? (
-                        <p className="mt-1 text-xs text-muted">
+                        <p className={cn('mt-1', SECUNDARIO)}>
                           {linha.comentariosInternos}{' '}
                           {linha.comentariosInternos === 1 ? 'nota interna' : 'notas internas'}
                         </p>
                       ) : null}
                     </td>
-                    <td className="max-w-[12rem] px-3 py-3">
-                      <p className="truncate text-ink">
+                    <td className={cn(TD, 'w-[10%] max-w-0 py-3')}>
+                      <p className="truncate">
                         <Dado>{linha.responsavel}</Dado>
                       </p>
                       {linha.responsavel === null ? (
-                        <p className="mt-0.5 text-xs text-muted">Ninguém pegou</p>
+                        <p className={cn('mt-0.5', SECUNDARIO)}>Ninguém pegou</p>
                       ) : null}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3 text-xs tabular-nums text-muted">
+                    <td className={cn(TD, 'whitespace-nowrap py-3 text-[12px] tabular-nums text-fx-text-2')}>
                       {linha.abertoEm}
                     </td>
                   </tr>
@@ -460,24 +476,21 @@ export function FilaChamados({ pagina, filtro, caminho }: FilaChamadosProps) {
           </div>
 
           {/* Celular e telas médias. */}
-          <ul className="space-y-3 xl:hidden">
+          <ul className="divide-y divide-fx-border xl:hidden">
             {pagina.itens.map((linha) => (
-              <li
-                key={linha.id}
-                className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
-              >
+              <li key={linha.id} className="px-4 py-3.5 text-[13px] leading-[18px]">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <Protocolo linha={linha} caminho={caminho} />
                   <Etiqueta tom={tomDoStatusTicket(linha.status)}>{linha.statusRotulo}</Etiqueta>
                 </div>
 
-                <div className="mt-3 space-y-3 border-t border-line pt-3">
+                <div className="mt-2.5 space-y-2.5">
                   <Empresa linha={linha} />
                   <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
                     <Prioridade linha={linha} />
                     <PrazoDaLinha linha={linha} />
                   </div>
-                  <p className="text-xs leading-relaxed text-muted">
+                  <p className={NOTA}>
                     {linha.responsavel === null
                       ? 'Ninguém pegou'
                       : `Responsável: ${linha.responsavel}`}

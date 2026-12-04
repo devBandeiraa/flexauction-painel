@@ -3,8 +3,10 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { FormularioLogin } from '@/components/autenticacao/FormularioLogin';
 import { MolduraAutenticacao } from '@/components/autenticacao/MolduraAutenticacao';
+import { LINK_PEQUENO, TIPO } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
 import { destinoSeguro, sessaoDaArea, tokenCsrfDaPagina } from '@/lib/auth/servidor';
+import { cn } from '@/lib/utils';
 import { entrarNoPainel } from '../acoes';
 
 export const metadata: Metadata = {
@@ -41,12 +43,10 @@ export default function LoginPainelPage({
       tom="painel"
       nota="Acesso restrito à equipe FlexAuction. Perfis administrativos exigem segundo fator e toda ação fica registrada em auditoria."
     >
-      <div className="space-y-7">
-        <div className="space-y-2">
-          <h1 className="font-display text-2xl font-semibold tracking-[-0.02em] text-navy">
-            Entrar no Painel
-          </h1>
-          <p className="text-sm leading-relaxed text-muted">
+      <div className="space-y-4">
+        <div className="space-y-1">
+          <h1 className={TIPO.h1}>Entrar no Painel</h1>
+          <p className={TIPO.corpo}>
             Acesso da equipe FlexAuction. Clientes entram pela Central.
           </p>
         </div>
@@ -69,12 +69,9 @@ export default function LoginPainelPage({
           exemploEmail="nome@flexauction.com.br"
         />
 
-        <p className="border-t border-line pt-6 text-xs text-muted">
+        <p className={cn('text-center', TIPO.legenda)}>
           É cliente da FlexAuction?{' '}
-          <Link
-            href="/central/login"
-            className="font-medium underline-offset-4 transition-colors hover:text-ink hover:underline"
-          >
+          <Link href="/central/login" className={LINK_PEQUENO}>
             Entre pela Central do Cliente
           </Link>
           .

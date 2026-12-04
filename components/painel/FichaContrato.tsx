@@ -1,7 +1,9 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { ArrowLeft, CircleCheck, CircleDot, Lock } from 'lucide-react';
+import { classesBotao } from '@/components/ui/Botao';
 import { Etiqueta, type TomEtiqueta } from '@/components/ui/Etiqueta';
+import { cn } from '@/lib/utils';
 import { dataBR, dataHoraBR } from '@/lib/dominio/formato';
 import { formatarReais } from '@/lib/dominio/dinheiro';
 import {
@@ -21,6 +23,28 @@ import {
   type PeriodicidadePagamento,
 } from '@/lib/dominio/proposta';
 import type { PendenciaDoContrato, VisaoContrato } from '@/lib/contratos/visao-contrato';
+import {
+  CAIXA,
+  CALLOUT,
+  CALLOUT_ALERTA,
+  CALLOUT_INFO,
+  CARTAO_LATERAL,
+  CARTAO_LATERAL_TITULO,
+  KV_CHAVE,
+  KV_LINHA,
+  KV_LISTA,
+  KV_VALOR,
+  LINHA_LISTA,
+  LINHA_VALOR,
+  LINK_PEQUENO,
+  NOTA,
+  SECAO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TEXTO,
+  TEXTO_APOIO,
+  TIPO,
+} from './estilo';
 
 /**
  * Os painéis de leitura da tela do contrato (tarefa 3.14c).
@@ -50,7 +74,10 @@ function tomDoStatus(status: StatusContrato): TomEtiqueta {
   return 'neutro';
 }
 
-/** Painel de rótulo e valor. Mesma moldura das fichas e da tela da proposta. */
+/**
+ * Cartão da coluna lateral (vigência, evidência, conferência): o `.card` de
+ * 18 px do canvas, com título 14/600. Mesma moldura da tela da proposta.
+ */
 function Painel({
   titulo,
   children,
@@ -61,12 +88,35 @@ function Painel({
   rodape?: React.ReactNode;
 }) {
   return (
-    <section className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <h2 className="border-b border-line bg-surface-sunken/60 px-4 py-2.5 text-[0.8125rem] font-semibold uppercase tracking-wide text-muted">
-        {titulo}
-      </h2>
+    <section className={CARTAO_LATERAL}>
+      <h2 className={CARTAO_LATERAL_TITULO}>{titulo}</h2>
       {children}
-      {rodape ? <div className="border-t border-line px-4 py-3">{rodape}</div> : null}
+      {rodape ? <div className="border-t border-fx-border pt-3">{rodape}</div> : null}
+    </section>
+  );
+}
+
+/**
+ * Seção da coluna de leitura (condições, itens, versões): o `.sec` do canvas,
+ * com a barra de seção. O cartão que as reúne é da página — as três seções
+ * moram num cartão só, como no canvas.
+ */
+function Secao({
+  titulo,
+  children,
+  rodape,
+}: {
+  titulo: string;
+  children: React.ReactNode;
+  rodape?: React.ReactNode;
+}) {
+  return (
+    <section className={SECAO}>
+      <div className={SECAO_CABECALHO}>
+        <h2 className={SECAO_TITULO}>{titulo}</h2>
+      </div>
+      {children}
+      {rodape ? <div className="border-t border-fx-border pt-3">{rodape}</div> : null}
     </section>
   );
 }
@@ -83,8 +133,8 @@ function Linhas({
   /**
    * Rótulo **acima** do valor, em vez de ao lado.
    *
-   * Os painéis da coluna de ações têm 23 rem de largura, e a grade de duas
-   * colunas reserva 12 rem para o rótulo: o valor ficava com menos da metade,
+   * Os cartões da coluna lateral têm 340 px de largura, e a grade de duas
+   * colunas reserva 160 px para o rótulo: o valor ficava com menos da metade,
    * e um nome com sobrenome composto ou um e-mail quebravam em quatro linhas
    * picadas. Medido na captura do contrato ativo, em 1440 px.
    */
@@ -94,21 +144,28 @@ function Linhas({
     (l) => l.valor !== null && l.valor !== undefined && l.valor !== '',
   );
   if (visiveis.length === 0) {
-    return <p className="px-4 py-4 text-[0.8125rem] text-muted">{vazio}</p>;
+    return <p className={TEXTO_APOIO}>{vazio}</p>;
+  }
+  if (empilhado) {
+    // Empilhado é a coluna lateral: linhas com borda em cima, como os totais
+    // do canvas, e o rótulo em 12 acima do valor.
+    return (
+      <dl>
+        {visiveis.map((linha) => (
+          <div key={linha.rotulo} className="grid gap-0.5 border-t border-fx-border py-2">
+            <dt className="text-[12px] leading-4 text-fx-text-2">{linha.rotulo}</dt>
+            <dd className={cn(KV_VALOR, 'text-[13px] leading-[18px]')}>{linha.valor}</dd>
+          </div>
+        ))}
+      </dl>
+    );
   }
   return (
-    <dl className="divide-y divide-line">
+    <dl className={KV_LISTA}>
       {visiveis.map((linha) => (
-        <div
-          key={linha.rotulo}
-          className={
-            empilhado
-              ? 'grid gap-0.5 px-4 py-2.5'
-              : 'grid gap-0.5 px-4 py-2.5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4'
-          }
-        >
-          <dt className="text-[0.8125rem] text-muted">{linha.rotulo}</dt>
-          <dd className="min-w-0 break-words text-[0.9375rem] text-ink">{linha.valor}</dd>
+        <div key={linha.rotulo} className={KV_LINHA}>
+          <dt className={KV_CHAVE}>{linha.rotulo}</dt>
+          <dd className={KV_VALOR}>{linha.valor}</dd>
         </div>
       ))}
     </dl>
@@ -139,81 +196,91 @@ export function CabecalhoContrato({
   const { contrato, versao, empresa, proposta, responsavel, autor } = visao;
   const tipo = versao && eTipoVersaoContrato(versao.tipo) ? versao.tipo : null;
   return (
-    <div className="space-y-3">
+    // O "voltar" do canvas fica ao lado do título; aqui ele leva o rótulo
+    // escrito, porque é o texto que a tela já tinha.
+    <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
       <Link
         href={voltarPara}
-        className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+        className={cn(classesBotao({ variante: 'neutro', tamanho: 'md' }), 'shrink-0')}
       >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         {/* O destino tem dois ramos (proposta de origem ou ficha da empresa):
             um rótulo fixo mentia o segundo. */}
         {proposta ? 'Voltar à proposta' : 'Voltar à empresa'}
       </Link>
 
-      <div className="space-y-1.5">
-        <p className="font-mono text-xs tracking-wide text-muted tabular-nums">{contrato.codigo}</p>
-        {/* `break-words` no título pela mesma medição da proposta: 160
+      <div className="min-w-0 flex-1 basis-[240px]">
+        <p className="font-mono text-[12px] leading-4 tabular-nums text-fx-text-2">
+          {contrato.codigo}
+        </p>
+        {/* Quebra em qualquer ponto pela mesma medição da proposta: 160
             caracteres colados sem espaço faziam a página inteira rolar na
             horizontal em 1440 px. */}
-        <h1 className="break-words font-display text-xl font-semibold leading-tight tracking-[-0.02em] text-navy sm:text-2xl">
-          {contrato.titulo}
-        </h1>
-      </div>
+        <h1 className={cn(TIPO.h1, 'mt-1 [overflow-wrap:anywhere]')}>{contrato.titulo}</h1>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Etiqueta tom={tomDoStatus(contrato.status)}>
-          {ROTULO_STATUS_CONTRATO[contrato.status]}
-        </Etiqueta>
-        {versao ? (
-          <Etiqueta tom={versao.congelada_em ? 'neutro' : 'informacao'}>
-            {`Versão ${versao.numero}${tipo ? `, ${ROTULO_TIPO_VERSAO_CONTRATO[tipo].toLowerCase()}` : ''}${
-              versao.congelada_em ? ', congelada' : ', aberta'
-            }`}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Etiqueta tom={tomDoStatus(contrato.status)}>
+            {ROTULO_STATUS_CONTRATO[contrato.status]}
           </Etiqueta>
-        ) : null}
-      </div>
-
-      <dl className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted">
-        <div className="flex min-w-0 items-baseline gap-1.5">
-          <dt>Empresa</dt>
-          <dd className="min-w-0 truncate">
-            {/* `title` com a truncagem, como na carteira e na ficha do
-                interessado: em 320 px a contraparte do instrumento fica
-                ilegível e não há outro lugar que mostre o nome inteiro. */}
-            <Link
-              href={`/admin/clientes/${empresa.id}`}
-              className="font-medium text-ink-soft underline-offset-4 hover:text-ink hover:underline"
-              title={empresa.nome}
-            >
-              {empresa.nome}
-            </Link>
-          </dd>
+          {versao ? (
+            <Etiqueta tom={versao.congelada_em ? 'neutro' : 'informacao'}>
+              {`Versão ${versao.numero}${tipo ? `, ${ROTULO_TIPO_VERSAO_CONTRATO[tipo].toLowerCase()}` : ''}${
+                versao.congelada_em ? ', congelada' : ', aberta'
+              }`}
+            </Etiqueta>
+          ) : null}
         </div>
-        {proposta ? (
-          <div className="flex items-baseline gap-1.5">
-            <dt>Proposta</dt>
-            <dd>
+
+        {/* Os dois links da faixa têm alvo de 36 px pelo `after`, preso ao par
+            rótulo–valor (`relative` no div, não no link): o `dd` trunca, e um
+            `after` medido pelo link seria cortado pelo `overflow` dele. O
+            espaço entre linhas é o da extensão, para um alvo não cobrir o
+            vizinho de baixo quando a faixa quebra. */}
+        <dl className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-3 text-[12px] leading-4 text-fx-text-2">
+          <div className="relative flex min-w-0 max-w-full items-baseline gap-1.5">
+            <dt>Empresa</dt>
+            <dd className="min-w-0 truncate">
+              {/* `title` com a truncagem, como na carteira e na ficha do
+                  interessado: em 320 px a contraparte do instrumento fica
+                  ilegível e não há outro lugar que mostre o nome inteiro. */}
               <Link
-                href={`/admin/propostas/${proposta.id}`}
-                className="font-medium tabular-nums text-ink-soft underline-offset-4 hover:text-ink hover:underline"
+                href={`/admin/clientes/${empresa.id}`}
+                className={cn(LINK_PEQUENO, 'after:absolute after:inset-x-0 after:-inset-y-[11px]')}
+                title={empresa.nome}
               >
-                {proposta.codigo}
+                {empresa.nome}
               </Link>
             </dd>
           </div>
-        ) : null}
-        <div className="flex items-baseline gap-1.5">
-          <dt>Responsável</dt>
-          <dd className="text-ink-soft">{responsavel?.nome ?? 'sem responsável'}</dd>
-        </div>
-        <div className="flex items-baseline gap-1.5">
-          <dt>Criado por</dt>
-          <dd className="text-ink-soft">
-            {autor?.nome ?? '—'} em{' '}
-            <span className="tabular-nums">{dataBR(contrato.criado_em)}</span>
-          </dd>
-        </div>
-      </dl>
+          {proposta ? (
+            <div className="relative flex items-baseline gap-1.5">
+              <dt>Proposta</dt>
+              <dd>
+                <Link
+                  href={`/admin/propostas/${proposta.id}`}
+                  className={cn(
+                    LINK_PEQUENO,
+                    'tabular-nums after:absolute after:inset-x-0 after:-inset-y-[11px]',
+                  )}
+                >
+                  {proposta.codigo}
+                </Link>
+              </dd>
+            </div>
+          ) : null}
+          <div className="flex items-baseline gap-1.5">
+            <dt>Responsável</dt>
+            <dd className="font-medium text-fx-text-1">{responsavel?.nome ?? 'sem responsável'}</dd>
+          </div>
+          <div className="flex items-baseline gap-1.5">
+            <dt>Criado por</dt>
+            <dd className="font-medium text-fx-text-1">
+              {autor?.nome ?? '—'} em{' '}
+              <span className="tabular-nums">{dataBR(contrato.criado_em)}</span>
+            </dd>
+          </div>
+        </dl>
+      </div>
     </div>
   );
 }
@@ -240,20 +307,18 @@ export function CondicoesHerdadas({ visao }: { visao: VisaoContrato }) {
   const v = visao.versao;
   if (!v) {
     return (
-      <Painel titulo="Condições do contrato">
-        <p className="px-4 py-4 text-[0.8125rem] text-muted">
-          Este contrato não tem versão. Recarregue a página.
-        </p>
-      </Painel>
+      <Secao titulo="Condições do contrato">
+        <p className={TEXTO_APOIO}>Este contrato não tem versão. Recarregue a página.</p>
+      </Secao>
     );
   }
   const periodicidade = v.pagamento_periodicidade as PeriodicidadePagamento;
   const indice = v.reajuste_indice as IndiceReajuste;
   return (
-    <Painel
+    <Secao
       titulo="Condições do contrato"
       rodape={
-        <p className="text-xs leading-relaxed text-muted">
+        <p className={NOTA}>
           {visao.proposta
             ? `Herdadas da versão ${visao.proposta.versaoNumero ?? '—'} da proposta ${visao.proposta.codigo}, aceita pela empresa. Nenhuma delas foi digitada aqui: para mudar condição, o caminho é um aditivo com aceite novo.`
             : 'Herdadas da versão de proposta aceita. Nenhuma delas foi digitada aqui.'}
@@ -291,7 +356,7 @@ export function CondicoesHerdadas({ visao }: { visao: VisaoContrato }) {
           { rotulo: 'Observações', valor: v.observacoes },
         ]}
       />
-    </Painel>
+    </Secao>
   );
 }
 
@@ -309,32 +374,35 @@ export function CondicoesHerdadas({ visao }: { visao: VisaoContrato }) {
  */
 export function ItensDoContrato({ visao }: { visao: VisaoContrato }) {
   return (
-    <Painel
+    <Secao
       titulo="Itens e valores"
       rodape={
-        <p className="text-xs leading-relaxed text-muted">
+        <p className={NOTA}>
           Os valores são os da versão de proposta aceita, lidos dela a cada abertura — o contrato
           não guarda preço em lugar nenhum, e é isso que impede as duas partes de divergirem.
         </p>
       }
     >
       {visao.itens.length === 0 ? (
-        <p className="px-4 py-4 text-[0.8125rem] text-muted">
+        <p className={TEXTO_APOIO}>
           A versão de proposta de origem está sem item nenhum, então não há valor a publicar.
         </p>
       ) : (
-        <>
-          <ul className="divide-y divide-line">
+        <div>
+          {/* Linhas do canvas ("Itens de preço"): borda em cima, descrição
+              13/600 e a linha de apoio em 12; os totais seguem no mesmo
+              ritmo, como a conta que fecha a lista. */}
+          <ul>
             {visao.itens.map((item) => (
               <li
                 key={item.id}
-                className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-4 py-2.5"
+                className={cn(LINHA_LISTA, 'flex flex-wrap items-start justify-between gap-x-4 gap-y-1')}
               >
                 <div className="min-w-0 flex-1">
-                  <p className="break-words text-[0.9375rem] font-medium leading-snug text-ink">
+                  <p className="break-words text-[13px] font-semibold leading-[18px] text-fx-text-1">
                     {item.descricao}
                   </p>
-                  <p className="mt-0.5 text-xs text-muted">
+                  <p className="mt-0.5 text-[12px] leading-4 text-fx-text-2">
                     {ROTULO_CATEGORIA_ITEM[item.categoria]} ·{' '}
                     {ROTULO_RECORRENCIA_ITEM[item.recorrencia]} ·{' '}
                     <span className="tabular-nums">
@@ -342,41 +410,40 @@ export function ItensDoContrato({ visao }: { visao: VisaoContrato }) {
                     </span>
                   </p>
                   {item.detalhe ? (
-                    <p className="mt-1 break-words text-xs leading-relaxed text-ink-soft">
-                      {item.detalhe}
-                    </p>
+                    <p className={cn('mt-1 break-words', NOTA)}>{item.detalhe}</p>
                   ) : null}
                 </div>
                 {/* Desconto em verde e com o sinal, nunca convertido: é o que o
                     contrato diz, e esconder o sinal faria a linha somar na
                     direção errada aos olhos de quem confere. */}
                 <p
-                  className={`shrink-0 text-[0.9375rem] font-semibold tabular-nums ${
-                    item.totalCentavos < 0 ? 'text-success' : 'text-ink'
-                  }`}
+                  className={cn(
+                    'shrink-0 text-[13px] font-bold leading-[18px] tabular-nums',
+                    item.totalCentavos < 0 ? 'text-fx-ok-strong' : 'text-fx-text-1',
+                  )}
                 >
                   {formatarReais(item.totalCentavos)}
                 </p>
               </li>
             ))}
           </ul>
-          <dl className="divide-y divide-line border-t border-line bg-surface-sunken/40">
-            <div className="flex items-baseline justify-between gap-3 px-4 py-2.5">
-              <dt className="text-[0.8125rem] text-muted">Pagamento único</dt>
-              <dd className="text-base font-semibold tabular-nums text-navy">
+          <dl>
+            <div className={LINHA_VALOR}>
+              <dt className={TEXTO_APOIO}>Pagamento único</dt>
+              <dd className="text-[15px] font-bold leading-[22px] tabular-nums text-fx-text-1">
                 {formatarReais(visao.totais.unicaCentavos)}
               </dd>
             </div>
-            <div className="flex items-baseline justify-between gap-3 px-4 py-2.5">
-              <dt className="text-[0.8125rem] text-muted">Mensalidade</dt>
-              <dd className="text-base font-semibold tabular-nums text-navy">
+            <div className={LINHA_VALOR}>
+              <dt className={TEXTO_APOIO}>Mensalidade</dt>
+              <dd className="text-[15px] font-bold leading-[22px] tabular-nums text-fx-text-1">
                 {formatarReais(visao.totais.mensalCentavos)}
               </dd>
             </div>
           </dl>
-        </>
+        </div>
       )}
-    </Painel>
+    </Secao>
   );
 }
 
@@ -417,7 +484,7 @@ export function VigenciaDoContrato({ visao }: { visao: VisaoContrato }) {
                 <>
                   <span className="tabular-nums">{dataHoraBR(contrato.rescindido_em)}</span>
                   {contrato.rescisao_motivo ? (
-                    <span className="mt-1 block break-words text-muted">
+                    <span className="mt-1 block font-normal text-fx-text-2">
                       “{contrato.rescisao_motivo}”
                     </span>
                   ) : null}
@@ -427,7 +494,7 @@ export function VigenciaDoContrato({ visao }: { visao: VisaoContrato }) {
           ]}
         />
       ) : (
-        <p className="px-4 py-3.5 text-[0.8125rem] leading-relaxed text-muted">
+        <p className={TEXTO_APOIO}>
           A vigência começa com o aceite: o início é a data do aceite — ou a data informada, quando
           ele foi recebido em papel — e o fim é calculado do prazo herdado da proposta.
         </p>
@@ -467,7 +534,7 @@ export function EvidenciaDoAceite({ visao }: { visao: VisaoContrato }) {
             valor: (
               <>
                 {aceite.usuarioNome}
-                <span className="mt-0.5 block break-all text-xs text-muted">
+                <span className="mt-0.5 block break-all text-[12px] font-normal leading-4 text-fx-text-2">
                   {aceite.usuarioEmail}
                 </span>
               </>
@@ -482,14 +549,14 @@ export function EvidenciaDoAceite({ visao }: { visao: VisaoContrato }) {
           {
             rotulo: 'Documento aceito',
             valor: (
-              <span className="font-mono text-xs" title={aceite.documentoSha256}>
+              <span className="font-mono text-[12px]" title={aceite.documentoSha256}>
                 {aceite.documentoSha256.slice(0, 16)}…
               </span>
             ),
           },
           {
             rotulo: 'O que foi confirmado',
-            valor: <span className="text-[0.8125rem] text-ink-soft">{aceite.declaracao}</span>,
+            valor: <span className="font-normal text-fx-text-2">{aceite.declaracao}</span>,
           },
         ]}
       />
@@ -520,40 +587,46 @@ const FRASE_DA_PENDENCIA: Record<PendenciaDoContrato, string> = {
 export function PendenciasDoContrato({ visao }: { visao: VisaoContrato }) {
   const { pendencias } = visao;
   const apresentado = Boolean(visao.versao?.enviada_em);
-  return (
-    <Painel titulo={apresentado ? 'Conferência do instrumento' : 'Antes de apresentar'}>
-      {pendencias.length === 0 ? (
-        <p className="flex items-start gap-2 px-4 py-3.5 text-[0.8125rem] leading-relaxed text-ink-soft">
-          <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-          <span>
+  const titulo = apresentado ? 'Conferência do instrumento' : 'Antes de apresentar';
+  // O callout do canvas ("Antes de apresentar"): azul com o visto quando está
+  // pronto, laranja com a lista quando falta algo. O título continua `h2`,
+  // como nos cartões vizinhos — muda o desenho, não a estrutura.
+  if (pendencias.length === 0) {
+    return (
+      <section className={cn(CALLOUT, CALLOUT_INFO)}>
+        <CircleCheck className="mt-px h-4 w-4 shrink-0" aria-hidden="true" />
+        <div className="min-w-0">
+          <h2 className="font-semibold">{titulo}</h2>
+          <p className="mt-0.5">
             {apresentado
               ? 'As condições herdadas e os valores estavam completos quando este instrumento foi apresentado.'
               : 'As condições herdadas e os valores estão completos. Este contrato pode ser apresentado.'}
-          </span>
-        </p>
-      ) : (
-        <ul className="divide-y divide-line">
-          {pendencias.map((pendencia) => (
-            <li
-              key={pendencia}
-              className="flex items-start gap-2 px-4 py-2.5 text-[0.8125rem] leading-relaxed text-ink-soft"
-            >
-              <CircleDot className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-              <span>{FRASE_DA_PENDENCIA[pendencia]}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Painel>
+          </p>
+        </div>
+      </section>
+    );
+  }
+  return (
+    <section className={cn(CALLOUT, CALLOUT_ALERTA, 'flex-col gap-2')}>
+      <h2 className="font-semibold">{titulo}</h2>
+      <ul className="space-y-1.5">
+        {pendencias.map((pendencia) => (
+          <li key={pendencia} className="flex items-start gap-2">
+            <CircleDot className="mt-px h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0">{FRASE_DA_PENDENCIA[pendencia]}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
 /** O aviso de quem abre a tela sem `contrato.editar`: o que falta, e por quê. */
 export function SomenteLeituraContrato({ papel }: { papel: string }) {
   return (
-    <section className="flex items-start gap-2 rounded-lg border border-line bg-surface-sunken/60 px-4 py-3">
-      <Lock className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
-      <p className="text-[0.8125rem] leading-relaxed text-muted">
+    <section className={cn(CAIXA, 'flex items-start gap-2.5 px-4 py-3')}>
+      <Lock className="mt-px h-4 w-4 shrink-0 text-fx-text-2" aria-hidden="true" />
+      <p className={TEXTO_APOIO}>
         O seu perfil ({papel}) vê este contrato e não o movimenta. Para apresentá-lo ou registrar o
         aceite da empresa, peça a um administrador master a permissão de editar contratos.
       </p>
@@ -575,12 +648,14 @@ export function HistoricoDeVersoes({ visao }: { visao: VisaoContrato }) {
   if (visao.versoes.length < 2) return null;
 
   return (
-    <Painel titulo="Versões do contrato">
-      <ol className="divide-y divide-line">
+    <Secao titulo="Versões do contrato">
+      <ol>
         {visao.versoes.map((versao) => (
-          <li key={versao.id} className="min-w-0 px-4 py-3">
+          <li key={versao.id} className={cn(LINHA_LISTA, 'min-w-0')}>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold text-ink">Versão {versao.numero}</span>
+              <span className="text-[13px] font-semibold leading-[18px] text-fx-text-1">
+                Versão {versao.numero}
+              </span>
               <Etiqueta tom={versao.tipo === 'ORIGINAL' ? 'neutro' : 'informacao'}>
                 {eTipoVersaoContrato(versao.tipo)
                   ? ROTULO_TIPO_VERSAO_CONTRATO[versao.tipo]
@@ -589,11 +664,9 @@ export function HistoricoDeVersoes({ visao }: { visao: VisaoContrato }) {
               {versao.atual ? <Etiqueta tom="sucesso">Atual</Etiqueta> : null}
             </div>
             {versao.alteracaoResumo ? (
-              <p className="mt-1 break-words text-[0.8125rem] leading-relaxed text-ink-soft">
-                {versao.alteracaoResumo}
-              </p>
+              <p className={cn('mt-1 break-words', TEXTO)}>{versao.alteracaoResumo}</p>
             ) : null}
-            <p className="mt-1 text-xs leading-relaxed text-muted">
+            <p className={cn('mt-1', NOTA)}>
               {versao.enviadaEm
                 ? `Apresentada em ${dataHoraBR(versao.enviadaEm)}${
                     versao.enviadaPorNome ? ` por ${versao.enviadaPorNome}` : ''
@@ -612,6 +685,6 @@ export function HistoricoDeVersoes({ visao }: { visao: VisaoContrato }) {
           </li>
         ))}
       </ol>
-    </Painel>
+    </Secao>
   );
 }

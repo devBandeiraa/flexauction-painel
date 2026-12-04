@@ -35,17 +35,26 @@ export function Radio({ id, children, className, ...resto }: RadioProps) {
             'checked:border-coral-deep checked:bg-coral-deep',
             'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20',
             'disabled:cursor-not-allowed disabled:opacity-55',
+            // Painel: marcado em magenta sólido (o gradiente fica para os quatro
+            // usos do spec). Círculo também no foco — a regra global de foco
+            // põe raio de 6 px e perde para o seletor do Painel.
+            'painel:rounded-fx-pill painel:border-fx-border-strong painel:bg-fx-surface',
+            'painel:checked:border-fx-brand-magenta painel:checked:bg-fx-brand-magenta',
+            'painel:focus-visible:ring-fx-brand-magenta-soft',
             className,
           )}
           {...resto}
         />
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute h-2 w-2 scale-50 rounded-full bg-surface opacity-0 transition-[opacity,transform] duration-150 ease-out peer-checked:scale-100 peer-checked:opacity-100"
+          className="pointer-events-none absolute h-2 w-2 scale-50 rounded-full bg-surface opacity-0 transition-[opacity,transform] duration-150 ease-out peer-checked:scale-100 peer-checked:opacity-100 painel:bg-fx-surface"
         />
       </span>
 
-      <label htmlFor={id} className="cursor-pointer text-[0.8125rem] leading-relaxed text-ink-soft">
+      <label
+        htmlFor={id}
+        className="cursor-pointer text-[0.8125rem] leading-relaxed text-ink-soft painel:text-fx-text-1"
+      >
         {children}
       </label>
     </div>

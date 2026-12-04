@@ -1,6 +1,9 @@
 import Link from 'next/link';
 import { ArrowLeft, SearchX } from 'lucide-react';
 import { Marca } from '@/components/marca/Marca';
+import { classesBotao } from '@/components/ui/Botao';
+import { CARTAO, TIPO } from '@/components/painel/estilo';
+import { cn } from '@/lib/utils';
 
 /**
  * Proposta que não abre.
@@ -17,30 +20,28 @@ import { Marca } from '@/components/marca/Marca';
  */
 export default function PropostaNaoEncontrada() {
   return (
-    <div className="flex min-h-dvh flex-col bg-surface-sunken">
-      <header className="border-b border-line bg-surface">
+    <div className="flex min-h-dvh flex-col bg-fx-bg">
+      <header className="border-b border-fx-border bg-fx-surface">
         <div className="mx-auto w-full max-w-[90rem] px-4 py-3 sm:px-6">
           <Link
             href="/admin"
-            className="inline-block rounded-md transition-opacity hover:opacity-80"
+            className="inline-flex min-h-9 items-center rounded-fx-md transition-opacity hover:opacity-80"
             aria-label="Painel Administrativo da FlexAuction"
           >
-            <Marca area="Painel" />
+            <Marca area="Painel" simbolo="painel" />
           </Link>
         </div>
       </header>
 
       <main className="mx-auto flex w-full max-w-xl flex-1 items-center px-4 py-10 sm:px-6">
-        <div className="w-full space-y-4 rounded-lg border border-line bg-surface p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-8">
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-surface-sunken text-muted">
+        <div className={cn(CARTAO, 'w-full space-y-4 p-6 sm:p-8')}>
+          <span className="flex h-11 w-11 items-center justify-center rounded-fx-pill bg-fx-bg text-fx-text-2">
             <SearchX className="h-5 w-5" aria-hidden="true" />
           </span>
 
           <div className="space-y-2">
-            <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy">
-              Esta proposta não abre
-            </h1>
-            <p className="text-sm leading-relaxed text-muted">
+            <h1 className={TIPO.h2}>Esta proposta não abre</h1>
+            <p className={TIPO.corpo}>
               O endereço aponta para uma proposta que não existe ou que não está no seu alcance.
               Acontece com link antigo e com id digitado à mão.
             </p>
@@ -48,7 +49,7 @@ export default function PropostaNaoEncontrada() {
 
           <Link
             href="/admin/interessados"
-            className="inline-flex h-10 items-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken"
+            className={classesBotao({ variante: 'neutro', tamanho: 'md' })}
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Voltar para a fila de cadastros

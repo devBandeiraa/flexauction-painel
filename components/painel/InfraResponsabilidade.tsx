@@ -1,13 +1,40 @@
 import * as React from 'react';
 import { Building2, CloudCog, Receipt } from 'lucide-react';
 import { Aviso } from '@/components/ui/Aviso';
+import { Botao } from '@/components/ui/Botao';
 import { Etiqueta } from '@/components/ui/Etiqueta';
 import { formatarReais } from '@/lib/dominio/dinheiro';
 import { dataBR } from '@/lib/dominio/formato';
 import type { ConfiguracaoFinanceira, EmpresaComInfraestrutura } from '@/lib/infraestrutura/responsabilidade';
+import { cn } from '@/lib/utils';
+import {
+  CAIXA,
+  CALLOUT,
+  CALLOUT_NEUTRO,
+  CARTAO,
+  CONTROLE,
+  ROTULO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TABELA,
+  TD,
+  TD_NUM,
+  TD_NUM_FORTE,
+  TEXTO,
+  TEXTO_APOIO,
+  TFOOT,
+  TH,
+  TH_NUM,
+  THEAD,
+  TIPO,
+  TR,
+  TR_PE,
+} from './estilo';
 
-const classeCampo =
-  'h-10 w-full appearance-none rounded-md border border-line-strong bg-surface px-3 text-[0.9375rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15';
+const classeCampo = cn(CONTROLE, 'px-2.5');
+
+/** Seção da tela em cartão, com a barra de seção do canvas no cabeçalho. */
+const SECAO_EM_CARTAO = cn(CARTAO, 'flex flex-col gap-3.5 p-5 sm:p-6');
 
 /**
  * Seletor de empresa.
@@ -25,9 +52,13 @@ function SeletorDeEmpresa({
   caminho: string;
 }) {
   return (
-    <form method="get" action={caminho} className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto]">
-      <div className="space-y-1">
-        <label htmlFor="resp-empresa" className="block text-xs font-medium text-muted">
+    <form
+      method="get"
+      action={caminho}
+      className={cn(CARTAO, 'grid grid-cols-1 gap-3 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_auto]')}
+    >
+      <div className="min-w-0 space-y-1.5">
+        <label htmlFor="resp-empresa" className={ROTULO}>
           Infraestrutura de
         </label>
         <select id="resp-empresa" name="empresa" defaultValue={empresa} className={classeCampo}>
@@ -39,12 +70,9 @@ function SeletorDeEmpresa({
         </select>
       </div>
       <div className="flex items-end">
-        <button
-          type="submit"
-          className="h-10 w-full shrink-0 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25 sm:w-auto"
-        >
+        <Botao type="submit" tamanho="md" variante="neutro" className="w-full shrink-0 sm:w-auto">
           Abrir
-        </button>
+        </Botao>
       </div>
     </form>
   );
@@ -53,9 +81,11 @@ function SeletorDeEmpresa({
 /** Uma informação da configuração: provedor, vigência, responsável. */
 function Dado({ termo, valor }: { termo: string; valor: string }) {
   return (
-    <div className="px-4 py-3">
-      <dt className="text-xs text-muted">{termo}</dt>
-      <dd className="mt-0.5 text-[0.9375rem] text-ink">{valor}</dd>
+    <div className="px-3.5 py-3">
+      <dt className={TIPO.overline}>{termo}</dt>
+      <dd className="mt-1 text-[14px] font-semibold leading-5 text-fx-text-1 [overflow-wrap:anywhere]">
+        {valor}
+      </dd>
     </div>
   );
 }
@@ -74,7 +104,7 @@ function Itens({ configuracao }: { configuracao: ConfiguracaoFinanceira }) {
 
   if (apresentacao.itens.length === 0) {
     return (
-      <p className="rounded-lg border border-dashed border-line-strong bg-surface-sunken px-4 py-6 text-center text-[0.8125rem] text-muted">
+      <p className={cn(CAIXA, 'border-dashed border-fx-border-strong px-4 py-6 text-center', TEXTO_APOIO)}>
         Nenhum recurso contratado registrado nesta configuração. Os itens aparecem aqui quando a
         equipe técnica registra CPU, memória, armazenamento e tráfego de cada ambiente.
       </p>
@@ -82,42 +112,42 @@ function Itens({ configuracao }: { configuracao: ConfiguracaoFinanceira }) {
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-line-strong bg-surface">
+    <div className={cn(CAIXA, 'overflow-hidden bg-fx-surface')}>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[34rem] border-collapse text-left text-sm">
+        <table className={cn(TABELA, 'min-w-[34rem]')}>
           <caption className="sr-only">
             Recursos contratados{comValor ? ', com o valor mensal cobrado pela Flex' : ''}
           </caption>
-          <thead>
-            <tr className="border-b border-line text-xs text-muted">
-              <th scope="col" className="px-4 py-2.5 font-medium">
+          <thead className={THEAD}>
+            <tr>
+              <th scope="col" className={TH}>
                 Item
               </th>
-              <th scope="col" className="px-4 py-2.5 font-medium">
+              <th scope="col" className={TH}>
                 Ambiente
               </th>
-              <th scope="col" className="px-4 py-2.5 font-medium">
+              <th scope="col" className={TH}>
                 Contratado
               </th>
               {comValor ? (
-                <th scope="col" className="px-4 py-2.5 text-right font-medium">
+                <th scope="col" className={TH_NUM}>
                   Valor mensal
                 </th>
               ) : null}
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody>
             {apresentacao.itens.map((item) => (
-              <tr key={item.id}>
-                <td className="px-4 py-2.5 text-ink">{item.rotulo}</td>
-                <td className="px-4 py-2.5 text-ink-soft">{item.ambiente}</td>
-                <td className="px-4 py-2.5 text-ink-soft tabular-nums">
+              <tr key={item.id} className={cn(TR, 'h-12')}>
+                <td className={cn(TD, 'font-medium')}>{item.rotulo}</td>
+                <td className={cn(TD, 'text-fx-text-2')}>{item.ambiente}</td>
+                <td className={cn(TD, 'tabular-nums text-fx-text-2')}>
                   {item.quantidadeContratada} {item.unidade}
                 </td>
                 {comValor ? (
-                  <td className="px-4 py-2.5 text-right tabular-nums text-ink">
+                  <td className={cn(TD_NUM, 'text-fx-text-1')}>
                     {item.custoMensalCentavos === null ? (
-                      <span className="text-muted">sem valor informado</span>
+                      <span className="text-fx-text-2">sem valor informado</span>
                     ) : (
                       formatarReais(item.custoMensalCentavos)
                     )}
@@ -127,19 +157,19 @@ function Itens({ configuracao }: { configuracao: ConfiguracaoFinanceira }) {
             ))}
           </tbody>
           {comValor ? (
-            <tfoot>
-              <tr className="border-t border-line-strong bg-surface-sunken">
-                <td className="px-4 py-2.5 text-[0.8125rem] font-medium text-navy" colSpan={3}>
+            <tfoot className={TFOOT}>
+              <tr className={cn(TR_PE, 'h-12')}>
+                <td className={cn(TD, 'font-semibold')} colSpan={3}>
                   {apresentacao.totalParcial
                     ? `Soma dos itens com valor informado (faltam ${
                         apresentacao.itensSemValor + apresentacao.itensOmitidos
                       })`
                     : 'Total mensal cobrado pela Flex'}
                 </td>
-                <td className="px-4 py-2.5 text-right font-medium tabular-nums text-navy">
+                <td className={TD_NUM_FORTE}>
                   {/* Total nulo é ausência de valor informado, não zero. */}
                   {apresentacao.totalMensalCentavos === null ? (
-                    <span className="font-normal text-muted">sem valor informado</span>
+                    <span className="font-normal text-fx-text-2">sem valor informado</span>
                   ) : (
                     formatarReais(apresentacao.totalMensalCentavos)
                   )}
@@ -189,7 +219,7 @@ export function InfraResponsabilidade({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-5">
       <SeletorDeEmpresa empresa={empresa} empresas={empresas} caminho={caminho} />
 
       {configuracao === null ? (
@@ -201,25 +231,32 @@ export function InfraResponsabilidade({
           {/* A empresa vem antes do modelo: a primeira pergunta de quem abre a
               tela é "de quem estou falando", e só então "quem paga". */}
           <section aria-labelledby="resp-empresa-titulo" className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Building2 className="h-4 w-4 shrink-0 text-ink-soft" aria-hidden="true" />
+            <div className="flex items-start gap-2">
+              <Building2 className="mt-1 h-4 w-4 shrink-0 text-fx-text-2" aria-hidden="true" />
               <h2
                 id="resp-empresa-titulo"
-                className="text-sm font-medium text-navy [overflow-wrap:anywhere]"
+                className="text-[16px] font-semibold leading-6 text-fx-text-1 [overflow-wrap:anywhere]"
               >
                 {configuracao.razaoSocial}
               </h2>
             </div>
-            <p className="text-xs text-muted">
+            <p className={cn('tabular-nums', TIPO.legenda)}>
               {configuracao.cnpjFormatado ? `${configuracao.cnpjFormatado} · ` : ''}
               {configuracao.ambientes}{' '}
               {configuracao.ambientes === 1 ? 'ambiente' : 'ambientes'} nesta configuração
             </p>
           </section>
 
-          <section aria-labelledby="resp-modelo-titulo" className="space-y-3">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <h2 id="resp-modelo-titulo" className="text-sm font-medium text-navy">
+          <section aria-labelledby="resp-modelo-titulo" className={SECAO_EM_CARTAO}>
+            <div className={SECAO_CABECALHO}>
+              {/* No celular o título fica ao lado da barra (base de 12rem) e a
+                  etiqueta desce: sem isso o título longo descia sozinho e a
+                  barra ficava solta em cima; espremido ao lado da etiqueta, em
+                  320 px a palavra mais longa não cabia. */}
+              <h2
+                id="resp-modelo-titulo"
+                className={cn(SECAO_TITULO, 'min-w-0 flex-1 basis-48 sm:flex-initial sm:basis-auto')}
+              >
                 {configuracao.apresentacao.titulo}
               </h2>
               <Etiqueta tom={configuracao.apresentacao.exibeCobrancaDaFlex ? 'informacao' : 'neutro'}>
@@ -227,18 +264,18 @@ export function InfraResponsabilidade({
               </Etiqueta>
             </div>
 
-            <p className="max-w-prose text-sm leading-relaxed text-ink-soft">
+            <p className={cn('max-w-prose', TEXTO)}>
               {configuracao.apresentacao.explicacao}
             </p>
 
-            <div className="flex items-start gap-2.5 rounded-lg border border-line bg-surface-sunken px-4 py-3">
-              <CloudCog className="mt-0.5 h-4 w-4 shrink-0 text-ink-soft" aria-hidden="true" />
-              <p className="max-w-prose text-[0.8125rem] leading-relaxed text-ink-soft">
+            <div className={cn(CALLOUT, CALLOUT_NEUTRO)}>
+              <CloudCog className="mt-px h-4 w-4 shrink-0 text-fx-text-2" aria-hidden="true" />
+              <p className="max-w-prose">
                 {configuracao.apresentacao.explicacaoUpgrade}
               </p>
             </div>
 
-            <dl className="grid grid-cols-1 divide-y divide-line overflow-hidden rounded-lg border border-line-strong bg-surface sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            <dl className={cn(CAIXA, 'grid grid-cols-1 divide-y divide-fx-border overflow-hidden sm:grid-cols-3 sm:divide-x sm:divide-y-0')}>
               <Dado termo="Provedor" valor={configuracao.provedor} />
               <Dado termo="Vigente desde" valor={dataBR(configuracao.vigenciaInicio)} />
               <Dado
@@ -248,15 +285,15 @@ export function InfraResponsabilidade({
             </dl>
           </section>
 
-          <section aria-labelledby="resp-itens-titulo" className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Receipt className="h-4 w-4 text-ink-soft" aria-hidden="true" />
-              <h2 id="resp-itens-titulo" className="text-sm font-medium text-navy">
+          <section aria-labelledby="resp-itens-titulo" className={SECAO_EM_CARTAO}>
+            <div className={SECAO_CABECALHO}>
+              <Receipt className="h-4 w-4 shrink-0 text-fx-text-2" aria-hidden="true" />
+              <h2 id="resp-itens-titulo" className={SECAO_TITULO}>
                 Recursos contratados
               </h2>
             </div>
             {configuracao.apresentacao.exibeCobrancaDaFlex ? null : (
-              <p className="max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+              <p className={cn('max-w-prose', TEXTO_APOIO)}>
                 Os itens aparecem sem valor de propósito: quem fatura esta infraestrutura é o
                 provedor, e a Flex não tem esse número.
               </p>

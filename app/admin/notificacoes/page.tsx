@@ -2,6 +2,12 @@ import type { Metadata } from 'next';
 import type * as React from 'react';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
+import {
+  PAGINA_APOIO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TIPO,
+} from '@/components/painel/estilo';
 import { CaixaDeNotificacoes } from '@/components/notificacoes/CaixaDeNotificacoes';
 import { PreferenciasDeNotificacao } from '@/components/notificacoes/PreferenciasDeNotificacao';
 import { Aviso } from '@/components/ui/Aviso';
@@ -15,6 +21,7 @@ import {
   SemCaixaDeEntradaError,
 } from '@/lib/notificacoes/notificacoes';
 import { preferenciasDaSessao } from '@/lib/notificacoes/preferencias';
+import { cn } from '@/lib/utils';
 import { sairDoPainel } from '../acoes';
 import {
   marcarNotificacaoDoPainel,
@@ -82,16 +89,13 @@ export default function NotificacoesDoPainelPage({ searchParams }: Params) {
   }
 
   return moldura(
-    <div className="mx-auto w-full max-w-[64rem] space-y-8">
-      <section className="space-y-4" aria-labelledby="notificacoes-titulo">
-        <div className="space-y-1">
-          <h1
-            id="notificacoes-titulo"
-            className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl"
-          >
+    <div className="flex w-full max-w-[64rem] flex-col gap-8">
+      <section className="space-y-5" aria-labelledby="notificacoes-titulo">
+        <div>
+          <h1 id="notificacoes-titulo" className={TIPO.h1}>
             Notificações
           </h1>
-          <p className="max-w-prose text-sm leading-relaxed text-muted">
+          <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
             Os avisos internos endereçados a você, do mais recente ao mais antigo: aceite de
             contrato parado e chamado sem primeira resposta. Cada linha mostra também se o aviso
             saiu por e-mail e o que aconteceu no envio.
@@ -109,10 +113,7 @@ export default function NotificacoesDoPainelPage({ searchParams }: Params) {
       </section>
 
       <section className="space-y-4" aria-labelledby="preferencias-titulo">
-        <h2
-          id="preferencias-titulo"
-          className="font-display text-lg font-semibold tracking-[-0.02em] text-navy"
-        >
+        <h2 id="preferencias-titulo" className={cn(SECAO_CABECALHO, SECAO_TITULO)}>
           O que você recebe
         </h2>
         <PreferenciasDeNotificacao

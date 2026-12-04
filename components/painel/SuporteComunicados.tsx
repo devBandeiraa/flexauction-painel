@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { useFormState, useFormStatus } from 'react-dom';
-import { Megaphone } from 'lucide-react';
+import { ChevronRight, Megaphone, Plus } from 'lucide-react';
 import { AreaTexto } from '@/components/ui/AreaTexto';
 import { Aviso } from '@/components/ui/Aviso';
 import { Botao } from '@/components/ui/Botao';
@@ -22,6 +22,18 @@ import {
   type SituacaoComunicado,
 } from '@/lib/suporte/conteudo-tipos';
 import type { ComunicadoDoPainel, EmpresaParaPublico, PainelDeComunicados } from '@/lib/suporte/conteudo';
+import { cn } from '@/lib/utils';
+import { CAIXA, CARTAO, TEXTO, TIPO, VAZIO, VAZIO_TITULO } from './estilo';
+
+/**
+ * O `summary` que abre o formulário de criação é a linha de título do cartão,
+ * no desenho de "Acrescentar um tipo de documento": o "+" gira ao abrir.
+ */
+const RESUMO_NOVO =
+  'flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-fx-lg px-5 py-3.5 text-[13px] font-semibold leading-[18px] text-fx-text-1 transition-colors duration-150 ease-out hover:bg-fx-surface-hover group-open:rounded-b-none sm:px-6';
+/** O `summary` de "Editar…" de cada item: botão fantasma de 36 px. */
+const RESUMO_EDITAR =
+  'inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-fx-md px-2.5 text-[13px] font-medium text-fx-text-2 transition-colors duration-150 ease-out hover:bg-fx-bg hover:text-fx-text-1';
 
 export type SuporteComunicadosProps = {
   dados: PainelDeComunicados;
@@ -49,10 +61,18 @@ function opcoesDePublico(empresas: readonly EmpresaParaPublico[]) {
   ];
 }
 
-function BotaoDeEnvio({ children }: { children: React.ReactNode }) {
+// `navy` nos formulários de edição: abertos junto com o de criação, a tela
+// teria dois primários. O primário fica com o envio do formulário novo.
+function BotaoDeEnvio({
+  children,
+  variante = 'primario',
+}: {
+  children: React.ReactNode;
+  variante?: 'primario' | 'navy';
+}) {
   const { pending } = useFormStatus();
   return (
-    <Botao type="submit" tamanho="md" carregando={pending}>
+    <Botao type="submit" variante={variante} tamanho="md" carregando={pending}>
       {children}
     </Botao>
   );
@@ -189,8 +209,8 @@ function FormularioComunicado({
         ajuda="Uma empresa só, quando o aviso é do ambiente dela. “Todas” é o caso normal."
       />
 
-      <div className="flex items-center gap-3 border-t border-line pt-5">
-        <BotaoDeEnvio>{rotuloEnvio}</BotaoDeEnvio>
+      <div className="flex items-center gap-3 border-t border-fx-border pt-5">
+        <BotaoDeEnvio variante={item ? 'navy' : 'primario'}>{rotuloEnvio}</BotaoDeEnvio>
       </div>
     </form>
   );
@@ -250,14 +270,14 @@ function ItemComunicado({
   tokenCsrf: string;
 }) {
   return (
-    <li className="py-5 first:pt-0 last:pb-0">
+    <li className="px-5 py-5 sm:px-6">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0 space-y-1.5">
+        <div className="min-w-0 flex-1 basis-[20rem] space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <Etiqueta tom={TOM_SITUACAO[item.situacao]}>{item.situacaoRotulo}</Etiqueta>
             <Etiqueta tom="neutro">{item.tipoRotulo}</Etiqueta>
           </div>
-          <h2 className="text-[0.9375rem] font-medium text-ink [overflow-wrap:anywhere]">
+          <h2 className="text-[15px] font-semibold leading-[22px] text-fx-text-1 [overflow-wrap:anywhere]">
             {item.titulo}
           </h2>
           {/*
@@ -266,10 +286,8 @@ function ItemComunicado({
             os outros cinco para fora da tela. O texto completo está a um
             clique, no formulário de edição logo abaixo.
           */}
-          <p className="max-w-[72ch] text-sm leading-relaxed text-ink-soft [overflow-wrap:anywhere]">
-            {item.resumo}
-          </p>
-          <p className="text-xs text-muted [overflow-wrap:anywhere]">
+          <p className={cn('max-w-[72ch] [overflow-wrap:anywhere]', TEXTO)}>{item.resumo}</p>
+          <p className={cn('tabular-nums [overflow-wrap:anywhere]', TIPO.legenda)}>
             {item.periodo} · {item.publicoRotulo}
             {item.publicadoEm ? ` · publicado em ${item.publicadoEm}` : ''}
           </p>
@@ -287,11 +305,15 @@ function ItemComunicado({
       </div>
 
       {dados.podeEditar ? (
-        <details className="group mt-4">
-          <summary className="inline-flex cursor-pointer items-center rounded-md px-2 py-1 text-[0.8125rem] font-medium text-muted transition-colors duration-150 hover:bg-surface-sunken hover:text-ink focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20">
+        <details className="group mt-3">
+          <summary className={cn(RESUMO_EDITAR, '-ml-2.5')}>
+            <ChevronRight
+              className="h-4 w-4 shrink-0 transition-transform duration-150 ease-out group-open:rotate-90"
+              aria-hidden="true"
+            />
             Editar este comunicado
           </summary>
-          <div className="mt-4 rounded-lg border border-line bg-surface-sunken/40 px-4 py-5">
+          <div className={cn('mt-3 px-4 py-5 sm:px-5', CAIXA)}>
             <FormularioComunicado
               item={item}
               empresas={dados.empresas}
@@ -327,13 +349,17 @@ export function SuporteComunicados({
   tokenCsrf,
 }: SuporteComunicadosProps) {
   return (
-    <div className="space-y-7">
+    <div className="flex flex-col gap-5">
       {dados.podeEditar ? (
-        <details className="rounded-lg border border-line bg-surface">
-          <summary className="cursor-pointer px-4 py-3.5 text-[0.9375rem] font-medium text-ink transition-colors duration-150 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20">
+        <details className={cn(CARTAO, 'group')}>
+          <summary className={RESUMO_NOVO}>
+            <Plus
+              className="h-4 w-4 shrink-0 text-fx-brand-magenta transition-transform duration-150 ease-out group-open:rotate-45"
+              aria-hidden="true"
+            />
             Novo comunicado
           </summary>
-          <div className="border-t border-line px-4 py-5">
+          <div className="border-t border-fx-border px-5 py-5 sm:px-6">
             <FormularioComunicado
               empresas={dados.empresas}
               acaoGravar={acaoGravar}
@@ -351,17 +377,19 @@ export function SuporteComunicados({
       )}
 
       {dados.itens.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-line-strong bg-surface-sunken/60 px-6 py-10 text-center">
-          <Megaphone className="mx-auto h-6 w-6 text-muted" aria-hidden="true" strokeWidth={1.5} />
-          <p className="mt-3 text-[0.9375rem] font-medium text-ink">Nenhum comunicado ainda</p>
-          <p className="mx-auto mt-1.5 max-w-[52ch] text-sm leading-relaxed text-muted">
+        <div className={cn(CARTAO, VAZIO)}>
+          <span className="mb-1 flex h-11 w-11 items-center justify-center rounded-fx-pill bg-fx-bg text-fx-text-2">
+            <Megaphone className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <p className={VAZIO_TITULO}>Nenhum comunicado ainda</p>
+          <p className="max-w-[52ch]">
             Comunicado é o que a Central mostra à empresa antes de uma janela de manutenção, durante
             uma indisponibilidade e quando sai uma versão. Grave como rascunho, revise o texto, e
             publique quando a data estiver fechada.
           </p>
         </div>
       ) : (
-        <ol className="divide-y divide-line">
+        <ol className={cn(CARTAO, 'divide-y divide-fx-border')}>
           {dados.itens.map((item) => (
             <ItemComunicado
               key={item.id}

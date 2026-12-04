@@ -36,6 +36,19 @@ import {
   type EstadoControleLead,
 } from '@/lib/crm/estados';
 import type { LinhaInteracao, ResumoInteracoes } from '@/lib/crm/interacoes';
+import {
+  BOTAO_SM,
+  CAIXA,
+  CARTAO,
+  ESCOLHA,
+  ESCOLHA_LIVRE,
+  ESCOLHA_MARCADA,
+  FILTRO_PILULA,
+  FILTRO_PILULA_ATIVA,
+  FILTRO_PILULA_LIVRE,
+  TIPO,
+  TRILHA_TITULO,
+} from './estilo';
 
 export type AcaoInteracao = (
   anterior: EstadoControleLead,
@@ -238,12 +251,12 @@ function FormularioRegistro({
   }
 
   return (
-    <form ref={formulario} onSubmit={aoEnviar} noValidate className="space-y-4 px-4 py-4">
+    <form ref={formulario} onSubmit={aoEnviar} noValidate className="space-y-4 px-5 py-4">
       <input type="hidden" name="_csrf" value={tokenCsrf} />
       <input type="hidden" name={CAMPO_INTERACAO.lead} value={leadId} />
 
       <fieldset>
-        <legend className="text-[0.8125rem] font-medium text-ink">O que você está registrando</legend>
+        <legend className="text-[13px] font-semibold leading-[18px] text-fx-text-1">O que você está registrando</legend>
         {/* Quatro opções lado a lado em vez de `<select>`: a escolha muda os
             campos abaixo, e esconder as alternativas atrás de um toque faria a
             pessoa abrir a lista só para descobrir o que existe. */}
@@ -254,14 +267,7 @@ function FormularioRegistro({
             return (
               <label
                 key={valor}
-                className={cn(
-                  'inline-flex min-h-[2.5rem] cursor-pointer items-center gap-2 rounded-md border px-3 py-2',
-                  'text-[0.8125rem] font-medium transition-[background-color,border-color,color] duration-150 ease-out',
-                  'focus-within:ring-4 focus-within:ring-coral/20',
-                  escolhido
-                    ? 'border-coral-deep bg-coral-deep text-white'
-                    : 'border-line-strong bg-surface text-ink-soft hover:border-ink/25 hover:bg-surface-sunken',
-                )}
+                className={cn(ESCOLHA, escolhido ? ESCOLHA_MARCADA : ESCOLHA_LIVRE)}
               >
                 <input
                   type="radio"
@@ -277,7 +283,7 @@ function FormularioRegistro({
             );
           })}
         </div>
-        <p className="mt-2 text-xs leading-relaxed text-muted">{AJUDA_DO_TIPO[tipo]}</p>
+        <p className="mt-2 text-[12px] leading-[18px] text-fx-text-2">{AJUDA_DO_TIPO[tipo]}</p>
       </fieldset>
 
       <Campo
@@ -296,6 +302,9 @@ function FormularioRegistro({
             id="interacao-canal"
             name={CAMPO_INTERACAO.canal}
             rotulo={pede.canal === 'exigido' ? 'Como foi feito' : 'Como vai ser'}
+            // `defaultValue` vazio: a opção de `vazio` é desabilitada, e sem isto o
+            // navegador escolhe sozinho o primeiro canal da lista.
+            defaultValue=""
             vazio={pede.canal === 'exigido' ? 'Escolha o canal' : 'Não informado'}
             opcoes={CANAIS_INTERACAO.map((c) => ({ valor: c, rotulo: canalRotulo(c) }))}
             erro={campos[CAMPO_INTERACAO.canal]}
@@ -332,6 +341,8 @@ function FormularioRegistro({
             id="interacao-responsavel"
             name={CAMPO_INTERACAO.tarefaResponsavel}
             rotulo="Responsável pela tarefa"
+            // Idem: sem isto a tarefa nasceria com a primeira pessoa da lista.
+            defaultValue=""
             vazio="Ninguém ainda"
             opcoes={responsaveis.map((r) => ({ valor: r.id, rotulo: r.nome }))}
             erro={campos[CAMPO_INTERACAO.tarefaResponsavel]}
@@ -356,7 +367,8 @@ function FormularioRegistro({
 
       <Resposta estado={estado} textoSalvo="Registrado no histórico." />
 
-      <Botao type="submit" carregando={enviando} rotuloCarregando="Registrando">
+      {/* `navy`: ação forte, mas o primário da ficha é "Mover de etapa". */}
+      <Botao type="submit" variante="navy" carregando={enviando} rotuloCarregando="Registrando">
         Registrar no histórico
       </Botao>
     </form>
@@ -423,10 +435,10 @@ function LinhaDoHistorico({
   const idDescricao = `descricao-${linha.id}`;
 
   return (
-    <li className="px-4 py-3.5">
+    <li className="px-5 py-3.5">
       <div className="flex items-start gap-3">
         <span
-          className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-surface-sunken text-muted"
+          className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-fx-sm border border-fx-border bg-fx-bg text-fx-text-2"
           aria-hidden="true"
         >
           <Icone className="h-3.5 w-3.5" />
@@ -434,7 +446,7 @@ function LinhaDoHistorico({
 
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <p className="min-w-0 break-words text-[0.9375rem] font-medium leading-snug text-ink">
+            <p className={cn('min-w-0 [overflow-wrap:anywhere]', TRILHA_TITULO)}>
               {linha.assunto}
             </p>
             {linha.tarefaStatus ? (
@@ -447,7 +459,7 @@ function LinhaDoHistorico({
           {/* Uma linha de metadado, separada por ponto: tipo, canal, quando,
               quem registrou, responsável. Tudo que a pessoa precisa para
               localizar o registro, sem virar tabela. */}
-          <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted">
+          <p className={cn('flex flex-wrap items-baseline gap-x-1.5', TIPO.legenda)}>
             <span>{tipoInteracaoRotulo(linha.tipo)}</span>
             {linha.canal ? <span>· {canalRotulo(linha.canal)}</span> : null}
             {datasDaLinha(linha).map(({ rotulo, quando }) => (
@@ -469,7 +481,7 @@ function LinhaDoHistorico({
               <p
                 id={idDescricao}
                 className={cn(
-                  'whitespace-pre-line break-words text-[0.8125rem] leading-relaxed text-ink-soft',
+                  'whitespace-pre-line text-[13px] leading-5 text-fx-text-1 [overflow-wrap:anywhere]',
                   longa && !aberta && 'line-clamp-3',
                 )}
               >
@@ -481,7 +493,7 @@ function LinhaDoHistorico({
                   onClick={() => setAberta((v) => !v)}
                   aria-expanded={aberta}
                   aria-controls={idDescricao}
-                  className="mt-1 inline-flex min-h-8 items-center gap-1 rounded text-xs font-medium text-ink-soft underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20"
+                  className="mt-1 inline-flex min-h-9 items-center gap-1 rounded-fx-sm text-[12px] font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 hover:text-fx-brand-magenta hover:underline"
                 >
                   <ChevronDown
                     className={cn(
@@ -534,7 +546,7 @@ function LinhaDoHistorico({
                   <button
                     type="button"
                     onClick={() => setExcluindo(true)}
-                    className="inline-flex min-h-8 items-center gap-1.5 rounded px-1 text-xs font-medium text-muted transition-colors hover:text-danger focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-fx-sm px-1 text-[12px] font-semibold text-fx-text-2 transition-colors duration-150 hover:text-fx-danger-strong"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     Excluir
@@ -551,7 +563,7 @@ function LinhaDoHistorico({
                 <form
                   onSubmit={exclusao.enviar}
                   noValidate
-                  className="space-y-2 rounded-md border border-line bg-surface-sunken/60 p-3"
+                  className={cn(CAIXA, 'space-y-2 p-3')}
                 >
                   <input type="hidden" name="_csrf" value={tokenCsrf} />
                   <input type="hidden" name={CAMPO_INTERACAO.lead} value={leadId} />
@@ -622,7 +634,7 @@ function FormularioStatus({
       <button
         type="submit"
         disabled={acao.enviando}
-        className="inline-flex min-h-8 items-center rounded border border-line-strong bg-surface px-2.5 text-xs font-medium text-ink transition-[background-color,border-color] duration-150 ease-out hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20 disabled:pointer-events-none disabled:opacity-55"
+        className={BOTAO_SM}
       >
         {rotulo}
       </button>
@@ -637,9 +649,9 @@ function FormularioStatus({
 /**
  * Histórico de interações do interessado (tarefa 3.4b, seção 6.2, item 4).
  *
- * Largura inteira e abaixo das duas colunas, não dentro de uma delas: a
- * descrição de uma reunião tem até 4000 caracteres, e numa coluna de 23rem
- * isso viraria uma tira de texto. O registro vem **antes** da lista, porque
+ * Na coluna larga da ficha, abaixo da leitura, e nunca na coluna dos
+ * controles: a descrição de uma reunião tem até 4000 caracteres, e numa coluna
+ * de 340 px isso viraria uma tira de texto. O registro vem **antes** da lista, porque
  * quem abre esta parte da ficha quase sempre vem registrar o que acabou de
  * fazer.
  */
@@ -679,32 +691,31 @@ export function HistoricoInteressado({
   }
 
   return (
-    <section className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <div className="border-b border-line bg-surface-sunken/60 px-4 py-2.5">
-        <h2 className="text-[0.8125rem] font-semibold uppercase tracking-wide text-muted">
-          Histórico
-        </h2>
-        <dl className="mt-1.5 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs text-muted">
+    <section className={cn(CARTAO, 'overflow-hidden')}>
+      {/* Cabeçalho do cartão (`.card-h`): título 15/600 e o resumo em 12. */}
+      <div className="border-b border-fx-border px-5 py-4">
+        <h2 className="text-[15px] font-semibold leading-[22px] text-fx-text-1">Histórico</h2>
+        <dl className={cn('mt-0.5 flex flex-wrap items-baseline gap-x-5 gap-y-1', TIPO.legenda)}>
           <div className="flex items-baseline gap-1.5">
             <dt>Registros</dt>
-            <dd className="tabular-nums text-ink-soft">{resumo.total}</dd>
+            <dd className="font-medium tabular-nums text-fx-text-1">{resumo.total}</dd>
           </div>
           {resumo.tarefasAbertas > 0 ? (
             <div className="flex items-baseline gap-1.5">
               <dt>Tarefas abertas</dt>
-              <dd className="tabular-nums text-ink-soft">{resumo.tarefasAbertas}</dd>
+              <dd className="font-medium tabular-nums text-fx-text-1">{resumo.tarefasAbertas}</dd>
             </div>
           ) : null}
           {resumo.ultimoEm ? (
             <div className="flex items-baseline gap-1.5">
               <dt>Último contato</dt>
-              <dd className="tabular-nums text-ink-soft">{dataHoraBR(resumo.ultimoEm)}</dd>
+              <dd className="font-medium tabular-nums text-fx-text-1">{dataHoraBR(resumo.ultimoEm)}</dd>
             </div>
           ) : null}
           {resumo.proximoCompromissoEm ? (
             <div className="flex items-baseline gap-1.5">
               <dt>Próximo compromisso</dt>
-              <dd className="tabular-nums text-ink-soft">
+              <dd className="font-medium tabular-nums text-fx-text-1">
                 {dataHoraBR(resumo.proximoCompromissoEm)}
               </dd>
             </div>
@@ -713,7 +724,7 @@ export function HistoricoInteressado({
       </div>
 
       {podeEditar ? (
-        <div className="border-b border-line">
+        <div className="border-b border-fx-border">
           <FormularioRegistro
             leadId={leadId}
             acao={acoes.registrar}
@@ -722,13 +733,13 @@ export function HistoricoInteressado({
           />
         </div>
       ) : (
-        <p className="border-b border-line px-4 py-3 text-[0.8125rem] leading-relaxed text-muted">
+        <p className="border-b border-fx-border px-5 py-3 text-[13px] leading-[18px] text-fx-text-2">
           Seu perfil vê o histórico e não registra nele. Quem cuida disso é o Comercial.
         </p>
       )}
 
       {historico.length === 0 ? (
-        <p className="px-4 py-4 text-[0.8125rem] leading-relaxed text-muted">
+        <p className="px-5 py-4 text-[13px] leading-[18px] text-fx-text-2">
           Nenhum registro ainda. O primeiro contato com esta empresa entra aqui.
         </p>
       ) : (
@@ -736,7 +747,7 @@ export function HistoricoInteressado({
           {/* O filtro só aparece quando há mais de um tipo gravado: com três
               notas e nada mais, quatro botões de recorte não recortam nada. */}
           {new Set(historico.map((l) => l.tipo)).size > 1 ? (
-            <div className="flex flex-wrap gap-1.5 border-b border-line px-4 py-2.5">
+            <div className="flex flex-wrap gap-1.5 border-b border-fx-border px-5 py-2.5">
               {[null, ...TIPOS_INTERACAO].map((valor) => {
                 const escolhido = filtro === valor;
                 const quantos = valor ? resumo.porTipo[valor] : resumo.total;
@@ -748,16 +759,14 @@ export function HistoricoInteressado({
                     onClick={() => escolherFiltro(valor)}
                     aria-pressed={escolhido}
                     className={cn(
-                      'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium',
-                      'transition-[background-color,border-color,color] duration-150 ease-out',
-                      'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20',
-                      escolhido
-                        ? 'border-ink/20 bg-ink text-white'
-                        : 'border-line-strong bg-surface text-ink-soft hover:border-ink/25 hover:bg-surface-sunken',
+                      FILTRO_PILULA,
+                      escolhido ? FILTRO_PILULA_ATIVA : FILTRO_PILULA_LIVRE,
                     )}
                   >
                     {valor ? tipoInteracaoRotulo(valor) : 'Tudo'}
-                    <span className="tabular-nums opacity-70">{quantos}</span>
+                    {/* Sem a opacidade de antes: em 70% o número caía para
+                        2,9:1 no botão claro. Peso normal o separa do rótulo. */}
+                    <span className="font-normal tabular-nums">{quantos}</span>
                   </button>
                 );
               })}
@@ -765,12 +774,12 @@ export function HistoricoInteressado({
           ) : null}
 
           {visiveis.length === 0 ? (
-            <p className="px-4 py-4 text-[0.8125rem] text-muted">
+            <p className="px-5 py-4 text-[13px] leading-[18px] text-fx-text-2">
               Nenhum registro deste tipo neste cadastro.
             </p>
           ) : (
             <>
-              <ul className="divide-y divide-line">
+              <ul className="divide-y divide-fx-border">
                 {visiveis.map((linha) => (
                   <LinhaDoHistorico
                     key={linha.id}
@@ -784,7 +793,7 @@ export function HistoricoInteressado({
               </ul>
 
               {faltam > 0 ? (
-                <div className="border-t border-line px-4 py-3">
+                <div className="border-t border-fx-border px-5 py-3">
                   <Botao
                     type="button"
                     variante="neutro"
@@ -792,7 +801,7 @@ export function HistoricoInteressado({
                   >
                     Mostrar mais {Math.min(faltam, LINHAS_POR_VEZ)}
                   </Botao>
-                  <p className="mt-1.5 text-xs text-muted">
+                  <p className={cn('mt-1.5', TIPO.legenda)}>
                     <span className="tabular-nums">{visiveis.length}</span> de{' '}
                     <span className="tabular-nums">{filtradas.length}</span> nesta lista.
                   </p>
@@ -802,7 +811,7 @@ export function HistoricoInteressado({
               {/* O servidor tem teto por cadastro. Dizer isso é o que impede a
                   tela de afirmar, em silêncio, que mostra tudo que existe. */}
               {historico.length >= LIMITE_HISTORICO ? (
-                <p className="border-t border-line px-4 py-3 text-xs leading-relaxed text-muted">
+                <p className="border-t border-fx-border px-5 py-3 text-[12px] leading-[18px] text-fx-text-2">
                   Este cadastro chegou ao teto de{' '}
                   <span className="tabular-nums">{LIMITE_HISTORICO}</span> registros carregados.
                   Se houver algo mais antigo, ele está no banco e não nesta lista.

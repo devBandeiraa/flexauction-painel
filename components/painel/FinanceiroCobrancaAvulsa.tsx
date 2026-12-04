@@ -6,7 +6,7 @@ import { useFormState, useFormStatus } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { Plus, Trash2 } from 'lucide-react';
 import { Aviso } from '@/components/ui/Aviso';
-import { Botao } from '@/components/ui/Botao';
+import { Botao, classesBotao } from '@/components/ui/Botao';
 import { Campo } from '@/components/ui/Campo';
 import { Selecao } from '@/components/ui/Selecao';
 import { formatarReais, reaisParaCentavos } from '@/lib/dominio/dinheiro';
@@ -19,6 +19,23 @@ import {
   campoDoItem,
   type EstadoAvulsa,
 } from '@/lib/financeiro/interno/contas-tipos';
+import { cn } from '@/lib/utils';
+import {
+  CAIXA,
+  CARTAO,
+  CARTAO_META,
+  NOTA,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TIPO,
+} from './estilo';
+
+/**
+ * Link dentro de um `Aviso`: na cor do aviso e sublinhado. O `after` leva o
+ * alvo a 36 px sem mudar a altura da linha do texto.
+ */
+const LINK_NO_AVISO =
+  'relative font-medium underline underline-offset-2 after:absolute after:inset-x-0 after:-inset-y-[11px]';
 
 export type AcaoAvulsa = (anterior: EstadoAvulsa, dados: FormData) => Promise<EstadoAvulsa>;
 
@@ -121,7 +138,7 @@ export function CobrancaAvulsa({
       <Aviso tom="informacao" titulo="Nenhum cliente pode receber cobrança ainda">
         A cobrança avulsa só vai para empresa já promovida a cliente: cadastro enviado não é
         contratação. Promova a empresa na carteira e volte aqui.{' '}
-        <Link href="/admin/clientes" className="font-medium underline underline-offset-4">
+        <Link href="/admin/clientes" className={LINK_NO_AVISO}>
           Ver a carteira
         </Link>
       </Aviso>
@@ -129,7 +146,7 @@ export function CobrancaAvulsa({
   }
 
   return (
-    <form action={enviar} className="space-y-6">
+    <form action={enviar} className="flex flex-col gap-5">
       <input type="hidden" name="_csrf" value={tokenCsrf} />
       <input type="hidden" name={CAMPO_AVULSA.itens} value={itens.length} />
 
@@ -139,7 +156,7 @@ export function CobrancaAvulsa({
             {formatarReais(estado.criada.totalCentavos)} em aberto, já visível nas contas a receber
             e na Central do cliente. Itens e total de fatura emitida não mudam: para corrigir,
             cancele e emita outra.{' '}
-            <Link href={caminhoDeVolta} className="font-medium underline underline-offset-4">
+            <Link href={caminhoDeVolta} className={LINK_NO_AVISO}>
               Voltar às contas a receber
             </Link>
           </Aviso>
@@ -152,7 +169,7 @@ export function CobrancaAvulsa({
         </Aviso>
       ) : null}
 
-      <section className="space-y-4 rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5">
+      <section className={cn(CARTAO, 'p-5 sm:p-6')}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <Selecao
@@ -194,30 +211,26 @@ export function CobrancaAvulsa({
         </div>
       </section>
 
-      <section className="space-y-3 rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-display text-base font-semibold tracking-[-0.02em] text-navy">
-            O que está sendo cobrado
-          </h2>
-          <p className="text-xs text-muted">
+      <section className={cn(CARTAO, 'flex flex-col gap-4 p-5 sm:p-6')}>
+        {/* Barra de seção do canvas; a contagem fica à direita da mesma linha. */}
+        <div className={SECAO_CABECALHO}>
+          <h2 className={SECAO_TITULO}>O que está sendo cobrado</h2>
+          <p className={cn(CARTAO_META, 'ml-auto')}>
             {itens.length} de {ITENS_MAXIMOS_AVULSA} itens
           </p>
         </div>
 
         {estado.campos?.itens ? (
-          <p className="text-[0.8125rem] font-medium text-danger">{estado.campos.itens}</p>
+          <p className="text-[13px] font-medium leading-[18px] text-fx-danger-strong">
+            {estado.campos.itens}
+          </p>
         ) : null}
 
-        <ul className="space-y-4">
+        <ul className="space-y-3">
           {itens.map((item, indice) => (
-            <li
-              key={item.chave}
-              className="space-y-3 rounded-md border border-line bg-surface-sunken/40 p-3"
-            >
-              <div className="flex items-baseline justify-between gap-3">
-                <h3 className="text-xs font-medium uppercase tracking-wide text-muted">
-                  Item {indice + 1}
-                </h3>
+            <li key={item.chave} className={cn(CAIXA, 'space-y-3 p-4')}>
+              <div className="flex min-h-8 items-center justify-between gap-3">
+                <h3 className={TIPO.overline}>Item {indice + 1}</h3>
                 {/* Remover só existe quando há de onde remover: com um item só,
                     o botão não levaria a lugar nenhum. */}
                 {itens.length > 1 ? (
@@ -226,7 +239,14 @@ export function CobrancaAvulsa({
                     onClick={() =>
                       setItens((atuais) => atuais.filter((linha) => linha.chave !== item.chave))
                     }
-                    className="inline-flex items-center gap-1 rounded text-xs font-medium text-muted underline-offset-4 transition-colors hover:text-danger hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral/40"
+                    // Botão fantasma pequeno (32 px, alvo de 36 pelo `after`
+                    // do tamanho `sm`); o perigo aparece só no hover.
+                    className={cn(
+                      classesBotao({ variante: 'fantasma', tamanho: 'sm' }),
+                      // `painel:` para vencer o hover da variante, que tem
+                      // o seletor do Painel na frente.
+                      '-mr-2 gap-1.5 painel:hover:text-fx-danger-strong',
+                    )}
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     Remover o item {indice + 1}
@@ -295,30 +315,32 @@ export function CobrancaAvulsa({
             Acrescentar item
           </Botao>
         ) : (
-          <p className="text-xs text-muted">
-            Limite de {ITENS_MAXIMOS_AVULSA} itens por cobrança alcançado.
-          </p>
+          <p className={NOTA}>Limite de {ITENS_MAXIMOS_AVULSA} itens por cobrança alcançado.</p>
         )}
       </section>
 
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-surface px-4 py-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:px-5">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-wide text-muted">Total a cobrar</p>
-          <p
-            className="font-display text-2xl font-semibold tabular-nums tracking-[-0.02em] text-navy"
-            aria-live="polite"
-          >
+      {/* O total no desenho do KPI (overline, 26/700, legenda), sem a barra de
+          cima: é a conferência do formulário, não um indicador da carteira. */}
+      <div
+        className={cn(
+          CARTAO,
+          'flex flex-wrap items-center justify-between gap-x-6 gap-y-4 px-5 py-4 sm:px-6',
+        )}
+      >
+        <div className="min-w-0">
+          <p className={TIPO.overline}>Total a cobrar</p>
+          <p className={cn('mt-1 tabular-nums text-fx-text-1', TIPO.kpi)} aria-live="polite">
             {formatarReais(totalCentavos)}
           </p>
-          <p className="mt-0.5 text-xs text-muted">
+          <p className={cn('mt-1', TIPO.legenda)}>
             Conferido de novo no servidor ao emitir. Itens e total de fatura emitida não mudam.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href={caminhoDeVolta}
-            className="text-[0.8125rem] font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+            className={classesBotao({ variante: 'fantasma', tamanho: 'md' })}
           >
             Cancelar
           </Link>

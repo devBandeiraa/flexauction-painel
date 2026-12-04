@@ -1,11 +1,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ChevronLeft } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { InfraResponsabilidade } from '@/components/painel/InfraResponsabilidade';
 import { InfraResponsabilidadeFormulario } from '@/components/painel/InfraResponsabilidadeFormulario';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
+import { PAGINA_APOIO, TIPO } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
+import { classesBotao } from '@/components/ui/Botao';
+import { cn } from '@/lib/utils';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { pode } from '@/lib/auth/rbac';
 import { banco } from '@/lib/db/driver';
@@ -58,6 +61,8 @@ export default function ResponsabilidadePage({
     navegacao: navegacaoDoPainel(ctx, ROTA_INVENTARIO),
     acaoSair: sairDoPainel,
     tokenCsrf: tokenCsrfDaPagina('PAINEL', sessao.id),
+    // Último passo da trilha: o mesmo texto do título da página.
+    trilha: 'Responsabilidade financeira',
   };
 
   // Mesmo tratamento das outras telas do Painel: a pessoa está autenticada, só
@@ -84,20 +89,24 @@ export default function ResponsabilidadePage({
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="mx-auto w-full max-w-5xl space-y-5">
-        <div className="space-y-2">
+      {/* Coluna de leitura alinhada à esquerda, como a política de
+          inadimplência: em largura inteira o seletor e as seções ficavam
+          soltos em 1440. */}
+      <div className="flex max-w-4xl flex-col gap-5">
+        {/* Voltar ao lado do título, como na ficha do cliente. */}
+        <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
           <Link
             href={ROTA_INVENTARIO}
-            className="inline-flex items-center gap-1 text-[0.8125rem] font-medium text-ink-soft underline-offset-4 transition-colors duration-150 hover:text-ink hover:underline"
+            className={cn(classesBotao({ variante: 'neutro', tamanho: 'md' }), 'shrink-0')}
           >
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Infraestrutura
           </Link>
-          <div className="space-y-1">
-            <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
+          <div className="min-w-0 flex-1 basis-[240px]">
+            <h1 className={TIPO.h1}>
               Responsabilidade financeira
             </h1>
-            <p className="max-w-prose text-sm leading-relaxed text-muted">
+            <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
               De quem é a conta da nuvem de cada cliente. Quando ela é do provedor, a Central
               apresenta a infraestrutura como operada pela Flex e não mostra valor nenhum nosso;
               quando é da Flex, cada item contratado aparece com o seu valor.

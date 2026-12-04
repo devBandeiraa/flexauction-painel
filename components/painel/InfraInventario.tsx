@@ -31,6 +31,32 @@ import {
 } from '@/lib/infraestrutura/inventario-tipos';
 import { ROTA_RESPONSABILIDADE } from '@/lib/infraestrutura/responsabilidade';
 import { tomDoEstadoAmbiente, tomDoServico } from './InfraTom';
+import {
+  ABA,
+  ABA_ATIVA,
+  ABA_CONTAGEM,
+  ABA_CONTAGEM_ATIVA,
+  ABAS as FAIXA_DE_ABAS,
+  CARTAO_TABELA,
+  CONTROLE,
+  FILTROS,
+  FILTRO_PILULA,
+  FILTRO_PILULA_LIVRE,
+  LINK,
+  LINK_BOTAO_SM,
+  ROTULO,
+  TABELA,
+  TD,
+  TH,
+  THEAD,
+  TIPO,
+  TR,
+  VAZIO,
+  VAZIO_TITULO,
+} from './estilo';
+
+/** Linha secundária de uma célula: 12/16 em text-2, numa linha só. */
+const LINHA_DE_APOIO = `mt-0.5 truncate ${TIPO.legenda}`;
 
 export type InfraInventarioProps = {
   pagina: PaginaDoInventario;
@@ -41,7 +67,7 @@ export type InfraInventarioProps = {
 /** Valor que pode faltar. Travessão e não vazio: célula vazia parece defeito. */
 function Dado({ children, className }: { children: React.ReactNode; className?: string }) {
   if (children === null || children === undefined || children === '') {
-    return <span className="text-muted">—</span>;
+    return <span className="text-fx-text-2">—</span>;
   }
   return <span className={className}>{children}</span>;
 }
@@ -70,13 +96,14 @@ function CabecalhoOrdenavel({
     <th
       scope="col"
       aria-sort={ativo ? (filtro.direcao === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className={cn('px-3 py-2 text-left font-medium text-muted', className)}
+      // Sem recuo vertical: a altura vem do link, que tem os 36 px de alvo.
+      className={cn(TH, 'py-0', className)}
     >
       <Link
         href={href}
         className={cn(
-          'inline-flex items-center gap-1 rounded transition-colors duration-150',
-          ativo ? 'text-ink' : 'text-muted hover:text-ink',
+          'inline-flex min-h-9 items-center gap-1 rounded-fx-sm transition-colors duration-150',
+          ativo ? 'text-fx-text-1' : 'hover:text-fx-text-1',
         )}
       >
         {rotuloDaOrdenacaoInventario(chave)}
@@ -90,18 +117,27 @@ function CabecalhoOrdenavel({
   );
 }
 
-/** A empresa dona do ambiente, com link para a ficha dela. */
+/**
+ * A empresa dona do ambiente, com link para a ficha dela.
+ *
+ * Dois links empilhados, cada um com alvo de 36 px sem invadir o outro: o do
+ * nome sobe 16 px pelo respiro de cima; o da responsabilidade desce 20 px pelo
+ * respiro de baixo. Por isso a célula da tabela tem `pt-4 pb-5`, e a lista
+ * deixa 16 px acima e 20 px abaixo deste bloco. A linha do CNPJ não corta
+ * (`truncate`) porque o corte também cortaria o alvo do segundo link; ela
+ * quebra, e o link desce inteiro.
+ */
 function Empresa({ linha }: { linha: LinhaInventario }) {
   return (
-    <div className="min-w-0">
+    <div className="relative min-w-0">
       <Link
         href={`/admin/clientes/${linha.organizationId}`}
-        className="block truncate rounded font-medium text-ink underline-offset-4 transition-colors duration-150 hover:text-coral-text hover:underline"
+        className="block truncate rounded-fx-sm font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 after:absolute after:inset-x-0 after:-top-4 after:h-9 hover:text-fx-brand-magenta hover:underline"
         title={linha.razaoSocial}
       >
         {linha.razaoSocial}
       </Link>
-      <p className="truncate text-xs text-muted">
+      <p className={`mt-0.5 ${TIPO.legenda}`}>
         {linha.cnpjFormatado ? (
           <span className="tabular-nums">{linha.cnpjFormatado}</span>
         ) : (
@@ -113,7 +149,7 @@ function Empresa({ linha }: { linha: LinhaInventario }) {
             é o próprio dado. */}
         <Link
           href={`${ROTA_RESPONSABILIDADE}?empresa=${encodeURIComponent(linha.organizationId)}`}
-          className="rounded underline-offset-4 transition-colors duration-150 hover:text-ink hover:underline"
+          className="relative whitespace-nowrap rounded-fx-sm underline decoration-fx-border-strong underline-offset-2 transition-colors duration-150 after:absolute after:inset-x-0 after:-bottom-5 after:-top-0.5 hover:text-fx-text-1 hover:decoration-current"
         >
           {linha.rotuloResponsabilidade}
         </Link>
@@ -125,10 +161,10 @@ function Empresa({ linha }: { linha: LinhaInventario }) {
 function Ambiente({ linha }: { linha: LinhaInventario }) {
   return (
     <div className="min-w-0">
-      <p className="truncate font-medium text-ink" title={linha.nome}>
+      <p className="truncate font-medium text-fx-text-1" title={linha.nome}>
         {linha.nome}
       </p>
-      <p className="truncate text-xs text-muted">
+      <p className={LINHA_DE_APOIO}>
         {linha.rotuloTipo}
         {linha.recursos > 0
           ? ` · ${linha.recursos} ${linha.recursos === 1 ? 'recurso' : 'recursos'}`
@@ -143,13 +179,13 @@ function Local({ linha }: { linha: LinhaInventario }) {
     <div className="min-w-0">
       <p className="truncate" title={linha.provedor ?? undefined}>
         <Dado>{linha.provedor}</Dado>
-        {linha.regiao ? <span className="text-muted"> · {linha.regiao}</span> : null}
+        {linha.regiao ? <span className="text-fx-text-2"> · {linha.regiao}</span> : null}
       </p>
       {/* O identificador da instância é o que a equipe copia para colar no
           console do provedor, então ele é selecionável e vem em dígitos
           tabulares. */}
       <p
-        className="truncate font-mono text-xs text-muted"
+        className={cn(LINHA_DE_APOIO, 'font-mono')}
         title={linha.instanciaIdentificador ?? undefined}
       >
         {linha.instanciaIdentificador ?? 'instância não informada'}
@@ -167,7 +203,7 @@ function Endereco({ linha }: { linha: LinhaInventario }) {
       <p className="truncate break-all" title={linha.dominio ?? undefined}>
         <Dado>{linha.dominio}</Dado>
       </p>
-      <p className="truncate font-mono text-xs tabular-nums text-muted">
+      <p className={cn(LINHA_DE_APOIO, 'font-mono tabular-nums')}>
         {linha.ip ?? 'IP não informado'}
       </p>
     </div>
@@ -181,7 +217,7 @@ function Versao({ linha }: { linha: LinhaInventario }) {
         <Dado>{linha.versaoSistema}</Dado>
       </p>
       <p
-        className="truncate text-xs tabular-nums text-muted"
+        className={cn(LINHA_DE_APOIO, 'tabular-nums')}
         title={linha.atualizadoSistemaEm ? dataHoraBR(linha.atualizadoSistemaEm) : undefined}
       >
         {linha.atualizadoSistemaEm
@@ -198,14 +234,14 @@ function Servicos({ linha }: { linha: LinhaInventario }) {
 
   if (resumo.tipo === 'sem_telemetria') {
     return (
-      <span className="text-xs text-muted">
+      <span className={TIPO.legenda}>
         Sem monitoramento integrado
       </span>
     );
   }
   if (resumo.tipo === 'normal') {
     return (
-      <span className="text-xs text-ink-soft">
+      <span className="text-[12px] leading-4 text-fx-text-1">
         Aplicação, banco, backup e monitoramento normais
       </span>
     );
@@ -213,9 +249,9 @@ function Servicos({ linha }: { linha: LinhaInventario }) {
   if (resumo.tipo === 'parcial') {
     // Os dois lados, nesta ordem: o que está normal, e o que ninguém mediu.
     return (
-      <span className="block text-xs text-ink-soft">
+      <span className="block text-[12px] leading-4 text-fx-text-1">
         {resumo.normais.join(', ')} {resumo.normais.length === 1 ? 'normal' : 'normais'}
-        <span className="block text-muted">Sem dado: {resumo.semDado.join(', ').toLowerCase()}</span>
+        <span className="mt-0.5 block text-fx-text-2">Sem dado: {resumo.semDado.join(', ').toLowerCase()}</span>
       </span>
     );
   }
@@ -244,11 +280,11 @@ function Servicos({ linha }: { linha: LinhaInventario }) {
  */
 function Janela({ linha, resumida = false }: { linha: LinhaInventario; resumida?: boolean }) {
   if (!linha.janelaManutencao) {
-    return <span className="text-xs text-muted">Sem janela combinada</span>;
+    return <span className={TIPO.legenda}>Sem janela combinada</span>;
   }
   return (
     <span
-      className={cn('block break-words text-xs text-ink-soft', resumida && 'line-clamp-2')}
+      className={cn('block break-words text-[12px] leading-4 text-fx-text-1', resumida && 'line-clamp-2')}
       title={resumida ? linha.janelaManutencao : undefined}
     >
       {linha.janelaManutencao}
@@ -264,11 +300,15 @@ function Recorte({ pagina, filtro, caminho }: InfraInventarioProps) {
   ];
 
   return (
-    <div className="space-y-3">
-      <nav aria-label="Filtrar por estado do ambiente">
+    <div>
+      {/* As abas do canvas no topo do cartão, como na carteira de clientes. */}
+      <nav
+        aria-label="Filtrar por estado do ambiente"
+        className="overflow-x-auto pb-1 pt-1.5 [scrollbar-width:thin]"
+      >
         {/* Faixa rolável no celular, e não quebra de linha: com seis atalhos a
             quebra empurrava a tabela para fora da primeira tela em 320 px. */}
-        <ul className="-mx-3 flex gap-1 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+        <ul className={cn(FAIXA_DE_ABAS, 'w-max min-w-full flex-nowrap px-3')}>
           {abas.map((aba) => {
             const ativo = filtro.estado === aba.chave;
             return (
@@ -279,20 +319,10 @@ function Recorte({ pagina, filtro, caminho }: InfraInventarioProps) {
                     caminho,
                   )}
                   aria-current={ativo ? 'page' : undefined}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[0.8125rem] font-medium transition-colors duration-150',
-                    ativo
-                      ? 'border-ink/15 bg-surface text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)]'
-                      : 'border-transparent text-muted hover:bg-surface hover:text-ink',
-                  )}
+                  className={cn(ABA, 'whitespace-nowrap', ativo && ABA_ATIVA)}
                 >
                   {aba.rotulo}
-                  <span
-                    className={cn(
-                      'tabular-nums',
-                      ativo ? 'text-ink-soft' : 'text-muted',
-                    )}
-                  >
+                  <span className={cn(ABA_CONTAGEM, ativo && ABA_CONTAGEM_ATIVA)}>
                     {aba.total}
                   </span>
                 </Link>
@@ -302,20 +332,22 @@ function Recorte({ pagina, filtro, caminho }: InfraInventarioProps) {
         </ul>
       </nav>
 
-      <form method="get" action={caminho} className="flex flex-wrap items-end gap-2">
+      <form method="get" action={caminho} className={cn(FILTROS, 'flex flex-wrap items-end gap-2')}>
         {/* O estado e a ordenação viajam escondidos: buscar dentro de um recorte
             não deve jogar a pessoa de volta para "Todos". */}
         {filtro.estado ? <input type="hidden" name="estado" value={filtro.estado} /> : null}
         <input type="hidden" name="ordenar" value={filtro.ordenarPor} />
         <input type="hidden" name="direcao" value={filtro.direcao} />
 
-        <div className="min-w-0 flex-1 space-y-1 sm:max-w-sm">
-          <label htmlFor="busca-inventario" className="block text-xs font-medium text-muted">
+        {/* Linha inteira no celular: dividindo a linha com o tipo e o botão, o
+            campo ficava com 80 px e cortava o próprio placeholder. */}
+        <div className="min-w-0 flex-1 basis-full space-y-1.5 sm:max-w-sm sm:basis-0">
+          <label htmlFor="busca-inventario" className={ROTULO}>
             Buscar
           </label>
           <div className="relative">
             <Search
-              className="pointer-events-none absolute inset-y-0 left-3 my-auto h-4 w-4 text-muted"
+              className="pointer-events-none absolute inset-y-0 left-3 my-auto h-4 w-4 text-fx-text-2"
               aria-hidden="true"
             />
             <input
@@ -325,20 +357,20 @@ function Recorte({ pagina, filtro, caminho }: InfraInventarioProps) {
               defaultValue={filtro.busca}
               maxLength={LIMITES_INVENTARIO.busca}
               placeholder="Empresa, ambiente, domínio, IP ou instância"
-              className="h-10 w-full rounded-md border border-line-strong bg-surface pl-9 pr-3 text-[0.9375rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out placeholder:text-muted/90 hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15"
+              className={cn(CONTROLE, 'pl-9')}
             />
           </div>
         </div>
 
-        <div className="space-y-1">
-          <label htmlFor="tipo-inventario" className="block text-xs font-medium text-muted">
+        <div className="space-y-1.5">
+          <label htmlFor="tipo-inventario" className={ROTULO}>
             Tipo
           </label>
           <select
             id="tipo-inventario"
             name="tipo"
             defaultValue={filtro.tipo ?? ''}
-            className="h-10 rounded-md border border-line-strong bg-surface px-2 text-[0.9375rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15"
+            className={cn(CONTROLE, 'w-auto px-2.5')}
           >
             <option value="">Todos</option>
             {TIPOS_AMBIENTE.map((tipo) => (
@@ -349,14 +381,16 @@ function Recorte({ pagina, filtro, caminho }: InfraInventarioProps) {
           </select>
         </div>
 
-        <Botao type="submit" tamanho="md">
+        {/* Neutro, como o "Buscar" da carteira: a tela só lê, e os botões de
+            busca de telas vizinhas têm o mesmo tom. */}
+        <Botao type="submit" tamanho="md" variante="neutro">
           Buscar
         </Botao>
 
         {inventarioSemRecorte(filtro) ? null : (
           <Link
             href={caminho}
-            className="inline-flex h-10 items-center rounded-md px-3 text-[0.8125rem] font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+            className="inline-flex h-[38px] items-center rounded-fx-md px-2.5 text-[13px] font-medium text-fx-text-2 underline-offset-2 transition-colors duration-150 hover:text-fx-text-1 hover:underline"
           >
             Limpar recorte
           </Link>
@@ -382,30 +416,27 @@ function Vazio({
   inventarioInteiroVazio: boolean;
 }) {
   return (
-    <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-surface-sunken text-muted">
+    <div className={VAZIO}>
+      <span className="mb-1 flex h-11 w-11 items-center justify-center rounded-fx-pill bg-fx-bg text-fx-text-2">
         <ServerCog className="h-5 w-5" aria-hidden="true" />
       </span>
 
       {inventarioInteiroVazio ? (
         <>
-          <p className="text-[0.9375rem] font-medium text-ink">Nenhum ambiente no inventário</p>
-          <p className="max-w-md text-sm leading-relaxed text-muted">
+          <p className={VAZIO_TITULO}>Nenhum ambiente no inventário</p>
+          <p className="max-w-md">
             O ambiente entra aqui depois que a configuração de infraestrutura do cliente é
             registrada: provedor, modelo de cobrança e vigência. Enquanto nada estiver registrado,
             esta tela fica vazia de verdade — ela não estima nem supõe nenhum ambiente.
           </p>
-          <Link
-            href="/admin/clientes"
-            className="text-sm font-medium text-coral-text underline-offset-4 hover:underline"
-          >
+          <Link href="/admin/clientes" className={cn(LINK, 'inline-flex min-h-9 items-center')}>
             Ver a carteira de clientes
           </Link>
         </>
       ) : (
         <>
-          <p className="text-[0.9375rem] font-medium text-ink">Nenhum ambiente neste recorte</p>
-          <p className="max-w-md text-sm leading-relaxed text-muted">
+          <p className={VAZIO_TITULO}>Nenhum ambiente neste recorte</p>
+          <p className="max-w-md">
             {filtro.busca
               ? 'Tente um termo mais curto, ou confira o domínio. Para ver o inventário inteiro, use “Limpar recorte” acima.'
               : 'Há ambientes no inventário, mas nenhum neste estado e tipo. Volte para “Todos” na faixa acima.'}
@@ -419,17 +450,16 @@ function Vazio({
 function Paginacao({ pagina, filtro, caminho }: InfraInventarioProps) {
   const anterior = pagina.pagina > 1;
   const proxima = pagina.pagina < pagina.paginas;
-  const classe =
-    'inline-flex h-9 items-center gap-1 rounded-md border border-line-strong bg-surface px-3 text-[0.8125rem] font-medium text-ink transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken';
+  const classe = LINK_BOTAO_SM;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-3 py-3 sm:px-4">
-      <p className="text-[0.8125rem] text-muted">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-fx-border px-4 py-3">
+      <p className={TIPO.legenda}>
         {pagina.total === 0 ? (
           'Nenhum ambiente'
         ) : (
           <>
-            <span className="font-medium tabular-nums text-ink-soft">
+            <span className="font-semibold tabular-nums text-fx-text-1">
               {pagina.primeiro}–{pagina.ultimo}
             </span>{' '}
             de <span className="tabular-nums">{pagina.total}</span>
@@ -439,7 +469,7 @@ function Paginacao({ pagina, filtro, caminho }: InfraInventarioProps) {
 
       {pagina.paginas > 1 ? (
         <div className="flex items-center gap-2">
-          <span className="text-[0.8125rem] tabular-nums text-muted">
+          <span className={cn(TIPO.legenda, 'tabular-nums')}>
             Página {pagina.pagina} de {pagina.paginas}
           </span>
           {anterior ? (
@@ -479,56 +509,57 @@ export function InfraInventario({ pagina, filtro, caminho }: InfraInventarioProp
     filtro.busca === '' && filtro.tipo === null && pagina.porEstado.every((e) => e.total === 0);
 
   return (
-    <div className="space-y-4">
+    // Um cartão só, como a carteira de clientes: estados, busca e a tabela são
+    // o mesmo inventário visto por partes.
+    <div className={CARTAO_TABELA}>
       <Recorte pagina={pagina} filtro={filtro} caminho={caminho} />
 
       {pagina.total === 0 ? (
-        <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <div>
           <Vazio filtro={filtro} inventarioInteiroVazio={inventarioInteiroVazio} />
         </div>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <div>
           {/* Desktop. `overflow-x-auto` aqui, e não no container externo, para o
               recorte arredondado continuar no lugar. */}
-          <div className="hidden overflow-x-auto xl:block">
-            <table className="w-full min-w-[72rem] border-collapse text-[0.8125rem]">
+          {/* Tabela só a partir de 1440: a 1280 sobram 974 px, e oito colunas
+              não cabem sem esmagar a primeira. Abaixo disso, a lista. */}
+          <div className="relative hidden overflow-x-auto min-[1440px]:block">
+            <table className={cn(TABELA, 'min-w-[68rem]')}>
               <caption className="sr-only">
                 Ambientes, {pagina.primeiro} a {pagina.ultimo} de {pagina.total}, ordenados por{' '}
                 {rotuloDaOrdenacaoInventario(filtro.ordenarPor)}
               </caption>
-              <thead className="border-b border-line bg-surface-sunken/60 text-xs uppercase tracking-wide">
+              <thead className={THEAD}>
                 <tr>
                   <CabecalhoOrdenavel chave="empresa" filtro={filtro} caminho={caminho} />
                   <CabecalhoOrdenavel chave="ambiente" filtro={filtro} caminho={caminho} />
                   <CabecalhoOrdenavel chave="estado" filtro={filtro} caminho={caminho} />
-                  <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+                  <th scope="col" className={TH}>
                     Provedor e instância
                   </th>
-                  <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+                  <th scope="col" className={TH}>
                     Domínio e IP
                   </th>
-                  <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+                  <th scope="col" className={TH}>
                     Serviços
                   </th>
                   <CabecalhoOrdenavel chave="atualizacao" filtro={filtro} caminho={caminho} />
-                  <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+                  <th scope="col" className={TH}>
                     Responsável e janela
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody>
                 {pagina.linhas.map((linha) => (
-                  <tr
-                    key={linha.id}
-                    className="align-top transition-colors duration-150 hover:bg-surface-sunken/50"
-                  >
-                    <td className="max-w-[18rem] px-3 py-2.5">
+                  <tr key={linha.id} className={cn(TR, 'align-top')}>
+                    <td className={cn(TD, 'w-[20%] max-w-0 pt-4 pb-5')}>
                       <Empresa linha={linha} />
                     </td>
-                    <td className="max-w-[12rem] px-3 py-2.5">
+                    <td className={cn(TD, 'w-[12%] max-w-0 pt-4 pb-5')}>
                       <Ambiente linha={linha} />
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className={cn(TD, 'pt-4 pb-5')}>
                       <Etiqueta
                         tom={tomDoEstadoAmbiente(linha.status)}
                         descricao={DESCRICAO_STATUS_AMBIENTE[linha.status]}
@@ -536,19 +567,19 @@ export function InfraInventario({ pagina, filtro, caminho }: InfraInventarioProp
                         {linha.rotuloStatus}
                       </Etiqueta>
                     </td>
-                    <td className="max-w-[12rem] px-3 py-2.5 text-ink-soft">
+                    <td className={cn(TD, 'w-[12%] max-w-0 pt-4 pb-5')}>
                       <Local linha={linha} />
                     </td>
-                    <td className="max-w-[14rem] px-3 py-2.5 text-ink-soft">
+                    <td className={cn(TD, 'w-[13%] max-w-0 pt-4 pb-5')}>
                       <Endereco linha={linha} />
                     </td>
-                    <td className="max-w-[14rem] px-3 py-2.5">
+                    <td className={cn(TD, 'max-w-[14rem] pt-4 pb-5')}>
                       <Servicos linha={linha} />
                     </td>
-                    <td className="max-w-[10rem] px-3 py-2.5 text-ink-soft">
+                    <td className={cn(TD, 'w-[9%] max-w-0 pt-4 pb-5')}>
                       <Versao linha={linha} />
                     </td>
-                    <td className="max-w-[13rem] px-3 py-2.5 text-ink-soft">
+                    <td className={cn(TD, 'w-[11%] max-w-0 pt-4 pb-5')}>
                       <p className="truncate" title={linha.responsavelNome ?? undefined}>
                         <Dado>{linha.responsavelNome}</Dado>
                       </p>
@@ -561,11 +592,11 @@ export function InfraInventario({ pagina, filtro, caminho }: InfraInventarioProp
           </div>
 
           {/* Celular, tablet e desktop estreito */}
-          <ul className="divide-y divide-line xl:hidden">
+          <ul className="divide-y divide-fx-border min-[1440px]:hidden">
             {pagina.linhas.map((linha) => (
-              <li key={linha.id} className="space-y-2 px-3 py-3 sm:px-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-0.5">
+              <li key={linha.id} className="space-y-2.5 px-4 py-3.5 text-[13px] leading-[18px]">
+                <div className="flex items-start justify-between gap-3 pb-2.5">
+                  <div className="min-w-0 space-y-4">
                     <Ambiente linha={linha} />
                     <Empresa linha={linha} />
                   </div>
@@ -578,40 +609,40 @@ export function InfraInventario({ pagina, filtro, caminho }: InfraInventarioProp
                   </Etiqueta>
                 </div>
 
-                <dl className="grid gap-x-4 gap-y-1 text-xs text-muted sm:grid-cols-2">
+                <dl className="grid gap-x-4 gap-y-2 text-[12px] leading-4 text-fx-text-2 sm:grid-cols-2">
                   <div className="min-w-0">
-                    <dt className="text-muted">Provedor e instância</dt>
-                    <dd className="min-w-0 text-ink-soft">
+                    <dt className="text-fx-text-2">Provedor e instância</dt>
+                    <dd className="min-w-0 text-[13px] leading-[18px] text-fx-text-1">
                       <Local linha={linha} />
                     </dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-muted">Domínio e IP</dt>
-                    <dd className="min-w-0 text-ink-soft">
+                    <dt className="text-fx-text-2">Domínio e IP</dt>
+                    <dd className="min-w-0 text-[13px] leading-[18px] text-fx-text-1">
                       <Endereco linha={linha} />
                     </dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-muted">Versão</dt>
-                    <dd className="min-w-0 text-ink-soft">
+                    <dt className="text-fx-text-2">Versão</dt>
+                    <dd className="min-w-0 text-[13px] leading-[18px] text-fx-text-1">
                       <Versao linha={linha} />
                     </dd>
                   </div>
                   <div className="min-w-0">
-                    <dt className="text-muted">Responsável</dt>
-                    <dd className="min-w-0 truncate text-ink-soft">
+                    <dt className="text-fx-text-2">Responsável</dt>
+                    <dd className="min-w-0 truncate text-[13px] leading-[18px] text-fx-text-1">
                       <Dado>{linha.responsavelNome}</Dado>
                     </dd>
                   </div>
                   <div className="min-w-0 sm:col-span-2">
-                    <dt className="text-muted">Serviços</dt>
-                    <dd className="min-w-0">
+                    <dt className="text-fx-text-2">Serviços</dt>
+                    <dd className="mt-0.5 min-w-0">
                       <Servicos linha={linha} />
                     </dd>
                   </div>
                   <div className="min-w-0 sm:col-span-2">
-                    <dt className="text-muted">Janela de manutenção</dt>
-                    <dd className="min-w-0">
+                    <dt className="text-fx-text-2">Janela de manutenção</dt>
+                    <dd className="mt-0.5 min-w-0">
                       <Janela linha={linha} />
                     </dd>
                   </div>
@@ -636,8 +667,8 @@ export function OrdenarInventarioPor({
   caminho: string;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5 xl:hidden">
-      <span className="text-xs font-medium text-muted">Ordenar por</span>
+    <div className="flex flex-wrap items-center gap-1.5 min-[1440px]:hidden">
+      <span className="mr-1 text-[12px] font-medium leading-4 text-fx-text-2">Ordenar por</span>
       {CHAVES_ORDENACAO_INVENTARIO.map((chave) => {
         const ativo = filtro.ordenarPor === chave;
         const proxima = ativo && filtro.direcao === 'asc' ? 'desc' : 'asc';
@@ -650,10 +681,11 @@ export function OrdenarInventarioPor({
             )}
             aria-current={ativo ? 'true' : undefined}
             className={cn(
-              'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors duration-150',
+              FILTRO_PILULA,
+              'gap-1',
               ativo
-                ? 'border-ink/15 bg-surface text-ink'
-                : 'border-transparent text-muted hover:bg-surface hover:text-ink',
+                ? 'border-transparent bg-fx-brand-magenta-soft text-fx-brand-magenta'
+                : FILTRO_PILULA_LIVRE,
             )}
           >
             {rotuloDaOrdenacaoInventario(chave)}

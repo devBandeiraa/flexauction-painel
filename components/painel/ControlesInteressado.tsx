@@ -23,7 +23,6 @@ import {
   LIMITE_UTM,
   canalOrigemRotulo,
   classificacaoRotulo,
-  type ClassificacaoLead,
 } from '@/lib/dominio/crm';
 import {
   eFechado,
@@ -49,6 +48,7 @@ import { formatarReais } from '@/lib/dominio/dinheiro';
 import { LIMITE_TITULO_PROPOSTA } from '@/lib/dominio/proposta';
 import type { PropostaDoLead } from '@/lib/propostas/visao-proposta';
 import type { FichaInteressado } from '@/lib/crm/ficha-interessado';
+import { CAIXA, CARTAO, LINK, PONTO_CLASSIFICACAO } from './estilo';
 
 export type AcaoControle = (
   anterior: EstadoControleLead,
@@ -117,12 +117,6 @@ export type ControlesInteressadoProps = {
   };
 };
 
-const PONTO_CLASSIFICACAO: Record<ClassificacaoLead, string> = {
-  QUENTE: 'bg-danger',
-  MORNO: 'bg-warning',
-  FRIO: 'bg-info',
-};
-
 /**
  * O envio de um controle: estado, bloqueio de clique repetido e releitura.
  *
@@ -169,7 +163,7 @@ function useControle(acao: AcaoControle, tokenCsrf: string, leadId: string) {
   return { estado, enviando, enviar };
 }
 
-/** Moldura de um controle: título, descrição curta e corpo. */
+/** Moldura de um controle: título, descrição curta e corpo (cartão de 18 px do canvas). */
 function Controle({
   titulo,
   descricao,
@@ -180,9 +174,9 @@ function Controle({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <h2 className="text-[0.9375rem] font-semibold text-ink">{titulo}</h2>
-      <p className="mt-0.5 text-xs leading-relaxed text-muted">{descricao}</p>
+    <section className={cn(CARTAO, 'p-[18px]')}>
+      <h2 className="text-[14px] font-semibold leading-5 text-fx-text-1">{titulo}</h2>
+      <p className="mt-1 text-[12px] leading-[18px] text-fx-text-2">{descricao}</p>
       <div className="mt-3.5">{children}</div>
     </section>
   );
@@ -213,7 +207,7 @@ function Resposta({
       <Aviso tom="sucesso" key={estado.tentativa}>
         {textoSalvo}
         {estado.observacao ? (
-          <span className="mt-1 block text-[0.8125rem] leading-relaxed">{estado.observacao}</span>
+          <span className="mt-1 block text-[13px] leading-[18px]">{estado.observacao}</span>
         ) : null}
       </Aviso>
     );
@@ -230,7 +224,7 @@ function Resposta({
 
 /** Controle fechado por falta de permissão: diz o que falta, sem campo morto. */
 function Fechado({ children }: { children: React.ReactNode }) {
-  return <p className="text-[0.8125rem] leading-relaxed text-muted">{children}</p>;
+  return <p className="text-[13px] leading-[18px] text-fx-text-2">{children}</p>;
 }
 
 // ---------------------------------------------------------------------------
@@ -349,7 +343,9 @@ function ControleEtapa({
     return (
       <form onSubmit={enviar} className="space-y-3.5">
         <fieldset
-          className="space-y-2.5 [&_label]:-my-1 [&_label]:py-1.5"
+          // 21 px de linha + 8 em cima e embaixo dá 37 px de alvo; a margem
+          // negativa devolve ao fluxo o mesmo que antes (+4 px por opção).
+          className="space-y-2.5 [&_label]:-my-1.5 [&_label]:py-2"
           disabled={enviando}
         >
           <legend className="sr-only">Etapa de destino</legend>
@@ -361,7 +357,7 @@ function ControleEtapa({
             checked={destino === ficha.status}
             onChange={() => setDestino(ficha.status)}
           >
-            <span className="text-muted">Manter em “{rotuloInterno(ficha.status)}”</span>
+            <span className="text-fx-text-2">Manter em “{rotuloInterno(ficha.status)}”</span>
           </Radio>
 
           {destinos.map((valor) => (
@@ -374,7 +370,7 @@ function ControleEtapa({
               onChange={() => setDestino(valor)}
             >
               <span className="block">{rotuloInterno(valor)}</span>
-              <span className="block text-xs text-muted">
+              <span className="block text-[12px] leading-4 text-fx-text-2">
                 A empresa passa a ver: {rotuloPublico(valor)}
               </span>
             </Radio>
@@ -386,7 +382,7 @@ function ControleEtapa({
             de um estado para o outro, e campo obrigatório dentro de bloco
             escondido é o jeito clássico de travar o envio sem dizer por quê. */}
         {pedeMotivo ? (
-          <div className="space-y-3.5 rounded-md border border-line bg-surface-sunken/50 p-3">
+          <div className={cn(CAIXA, 'space-y-3.5 p-3')}>
             <Selecao
               id="motivo-perda"
               name={CAMPO_FUNIL.motivoPerda}
@@ -430,14 +426,14 @@ function ControleEtapa({
             cadastro quando ele sai de Perdido, e sem este aviso o bloco
             "Perdido por…" simplesmente desaparece da ficha. */}
         {vaiApagarMotivo ? (
-          <p className="text-xs leading-relaxed text-ink-soft">
+          <p className="text-[12px] leading-[18px] text-fx-text-1">
             Reabrir apaga o motivo de perda registrado neste cadastro. Ele continua legível na
             trilha de auditoria.
           </p>
         ) : null}
 
         {estado.campos?.[CAMPO_FUNIL.destino] ? (
-          <p className="text-xs font-medium text-danger" key={estado.tentativa}>
+          <p className="text-[12px] font-medium leading-4 text-fx-danger-strong" key={estado.tentativa}>
             {estado.campos[CAMPO_FUNIL.destino]}
           </p>
         ) : null}
@@ -464,13 +460,13 @@ function ControleEtapa({
           cadastro estar onde está — e porque motivo tirado do catálogo precisa
           continuar legível mesmo sem poder ser reescolhido. */}
       {ficha.motivoPerda ? (
-        <p className="mb-3.5 text-[0.8125rem] leading-relaxed text-ink-soft">
-          <span className="text-muted">Perdido por</span> {ficha.motivoPerda.nome}
+        <p className="mb-3.5 text-[13px] leading-[18px] text-fx-text-1">
+          <span className="text-fx-text-2">Perdido por</span> {ficha.motivoPerda.nome}
           {ficha.motivoPerda.ativo ? null : (
-            <span className="text-muted"> (motivo fora do catálogo)</span>
+            <span className="text-fx-text-2"> (motivo fora do catálogo)</span>
           )}
           {ficha.motivoPerda.detalhe ? (
-            <span className="mt-1 block break-words text-muted">
+            <span className="mt-1 block text-fx-text-2 [overflow-wrap:anywhere]">
               {ficha.motivoPerda.detalhe}
             </span>
           ) : null}
@@ -540,7 +536,7 @@ function ControlePrevisao({
           {/* Previsão que já passou é dito aqui, e não só na visão do funil: é
               nesta tela que a pessoa tem como corrigir. */}
           {vencida ? (
-            <p className="text-xs leading-relaxed text-warning">
+            <p className="text-[12px] font-medium leading-[18px] text-fx-warn-strong">
               A data prevista já passou. Revise para o funil parar de cobrar este cadastro.
             </p>
           ) : null}
@@ -612,7 +608,7 @@ function ControleClassificacao({
               >
                 <span className="inline-flex items-center gap-2">
                   <span
-                    className={cn('h-2 w-2 shrink-0 rounded-full', PONTO_CLASSIFICACAO[valor])}
+                    className={cn('h-2 w-2 shrink-0 rounded-fx-pill', PONTO_CLASSIFICACAO[valor])}
                     aria-hidden="true"
                   />
                   {classificacaoRotulo(valor)}
@@ -633,7 +629,7 @@ function ControleClassificacao({
           </fieldset>
 
           {estado.campos?.[CAMPO.classificacao] ? (
-            <p className="text-xs font-medium text-danger" key={estado.tentativa}>
+            <p className="text-[12px] font-medium leading-4 text-fx-danger-strong" key={estado.tentativa}>
               {estado.campos[CAMPO.classificacao]}
             </p>
           ) : null}
@@ -813,16 +809,17 @@ function ControleOrigem({
                 mão: no cadastro público quem os preenche é o link. Abrir já
                 aberto custaria cinco campos de ruído em cima dos quatro que a
                 equipe usa — e eles aparecem abertos quando têm valor. */}
-            <div className="rounded-md border border-line bg-surface-sunken/50 p-3">
+            <div className={cn(CAIXA, 'p-3')}>
               <button
                 type="button"
                 onClick={() => setUtmAberto((v) => !v)}
                 aria-expanded={utmAberto}
                 aria-controls="campos-utm"
-                // `py-2 -my-1.5`: o botão de texto nasce com 16 px de altura, e
-                // dedo não acerta 16 px. O padding sobe o alvo para 32 px sem
-                // abrir buraco no cartão.
-                className="-my-1.5 py-2 text-xs font-medium text-ink-soft underline-offset-4 transition-colors hover:text-ink hover:underline"
+                // `min-h-9 -my-2.5`: o botão de texto nasce com 16 px de altura,
+                // e dedo não acerta 16 px. A altura mínima sobe o alvo para os
+                // 36 px do Painel, e a margem negativa devolve o crescimento ao
+                // fluxo, sem abrir buraco no cartão.
+                className="-my-2.5 inline-flex min-h-9 items-center rounded-fx-sm text-[12px] font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 hover:text-fx-brand-magenta hover:underline"
               >
                 {utmAberto ? 'Esconder parâmetros UTM' : 'Preencher parâmetros UTM'}
               </button>
@@ -928,7 +925,7 @@ function ControlePromocao({
     if (promovidaEm) {
       return (
         <div className="space-y-3">
-          <p className="text-[0.8125rem] leading-relaxed text-ink-soft">
+          <p className="text-[13px] leading-[18px] text-fx-text-1">
             Esta empresa tem ficha de cliente desde {dataBR(promovidaEm)}.
             {ficha.empresaPromovidaDeOutroCadastro
               ? ' Ela foi criada a partir de outro cadastro da mesma empresa, então os dados deste cadastro não foram copiados para lá.'
@@ -937,13 +934,13 @@ function ControlePromocao({
           {verClientes ? (
             <Link
               href={`/admin/clientes/${ficha.organizationId}`}
-              className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
+              className={cn(LINK, 'inline-flex min-h-9 items-center gap-1.5 text-[13px]')}
             >
               Abrir a ficha do cliente
               <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             </Link>
           ) : (
-            <p className="text-xs leading-relaxed text-muted">
+            <p className="text-[12px] leading-[18px] text-fx-text-2">
               Abrir a ficha de cliente exige a permissão de ver clientes, que o seu perfil não tem.
             </p>
           )}
@@ -962,9 +959,9 @@ function ControlePromocao({
 
     return (
       <form onSubmit={enviar} noValidate className="space-y-3.5">
-        <div className="space-y-2 rounded-md border border-line bg-surface-sunken/50 p-3">
-          <p className="text-[0.8125rem] font-medium text-ink">A promoção copia para a ficha</p>
-          <ul className="space-y-1 text-xs leading-relaxed text-ink-soft">
+        <div className={cn(CAIXA, 'space-y-2 p-3')}>
+          <p className="text-[13px] font-semibold leading-[18px] text-fx-text-1">A promoção copia para a ficha</p>
+          <ul className="space-y-1 text-[12px] leading-[18px] text-fx-text-1">
             <li>o cadastro, o endereço e o representante desta empresa;</li>
             <li>
               {ficha.contatos.length === 0
@@ -978,20 +975,20 @@ function ControlePromocao({
         {/* A regra inegociável da seção 2, dita onde ela é mais fácil de
             confundir. Não é rodapé jurídico: é o que separa este botão de
             "liberar o cliente no sistema". */}
-        <p className="text-xs leading-relaxed text-ink-soft">
-          <span className="font-medium text-ink">Não libera acesso nenhum.</span> A empresa continua
+        <p className="text-[12px] leading-[18px] text-fx-text-1">
+          <span className="font-semibold">Não libera acesso nenhum.</span> A empresa continua
           em “Prospect” e os usuários dela não entram no sistema de leilões: isso depende de
           contrato formalizado e de provisionamento.
         </p>
 
         {confirmando ? (
           <div className="space-y-3">
-            <p className="text-xs leading-relaxed text-warning">
+            <p className="text-[12px] font-medium leading-[18px] text-fx-warn-strong">
               A promoção não se desfaz: a partir dela, a ficha de cliente é a verdade cadastral
               desta empresa.
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <Botao type="submit" carregando={enviando} rotuloCarregando="Promovendo">
+              <Botao type="submit" variante="navy" carregando={enviando} rotuloCarregando="Promovendo">
                 Confirmar a promoção
               </Botao>
               <Botao type="button" variante="fantasma" onClick={() => setConfirmando(false)}>
@@ -1000,7 +997,8 @@ function ControlePromocao({
             </div>
           </div>
         ) : (
-          <Botao type="button" onClick={() => setConfirmando(true)}>
+          // `navy`: o primário da ficha é "Mover de etapa", como no canvas.
+          <Botao type="button" variante="navy" onClick={() => setConfirmando(true)}>
             <Building2 className="h-4 w-4 shrink-0" aria-hidden="true" />
             Promover a cliente
           </Botao>
@@ -1216,7 +1214,7 @@ function ControleProposta({
   function corpo() {
     if (!vePreco) {
       return (
-        <p className="text-[0.8125rem] leading-relaxed text-muted">
+        <p className="text-[13px] leading-[18px] text-fx-text-2">
           Proposta carrega valor em toda linha, e o seu perfil não inclui as permissões de ver
           propostas e preços. Fale com um administrador master.
         </p>
@@ -1226,18 +1224,18 @@ function ControleProposta({
     return (
       <div className="space-y-3.5">
         {propostas.length > 0 ? (
-          <ul className="divide-y divide-line rounded-md border border-line">
+          <ul className="divide-y divide-fx-border overflow-hidden rounded-fx-md border border-fx-border">
             {propostas.map((p) => (
               <li key={p.id}>
                 <Link
                   href={`/admin/propostas/${p.id}`}
-                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2.5 transition-colors hover:bg-surface-sunken"
+                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2.5 transition-colors duration-150 hover:bg-fx-surface-hover"
                 >
                   <span className="min-w-0">
-                    <span className="block break-words text-[0.8125rem] font-medium text-ink">
+                    <span className="block text-[13px] font-semibold leading-[18px] text-fx-text-1 [overflow-wrap:anywhere]">
                       {p.titulo}
                     </span>
-                    <span className="mt-0.5 block font-mono text-xs tabular-nums text-muted">
+                    <span className="mt-0.5 block font-mono text-[12px] leading-4 tabular-nums text-fx-text-2">
                       {p.codigo}
                       {p.versao === null ? '' : ` · versão ${p.versao}`}
                       {p.congelada ? ' · congelada' : ''}
@@ -1246,7 +1244,7 @@ function ControleProposta({
                   {/* Os dois valores somam ~250 px contra ~230 px úteis em
                       320 px: sem `basis-full` o par forçava a rolagem
                       horizontal do documento, porque nada acima recorta. */}
-                  <span className="basis-full text-xs tabular-nums text-ink-soft sm:basis-auto sm:shrink-0">
+                  <span className="basis-full text-[12px] leading-4 tabular-nums text-fx-text-1 sm:basis-auto sm:shrink-0">
                     {formatarReais(p.unicaCentavos)} único · {formatarReais(p.mensalCentavos)}/mês
                   </span>
                 </Link>
@@ -1256,12 +1254,12 @@ function ControleProposta({
         ) : null}
 
         {!pode ? (
-          <p className="text-[0.8125rem] leading-relaxed text-muted">
+          <p className="text-[13px] leading-[18px] text-fx-text-2">
             Montar proposta exige a permissão de editar propostas, que o seu perfil não tem.
             {propostas.length === 0 ? ' Este cadastro ainda não tem nenhuma.' : ''}
           </p>
         ) : !negociavel ? (
-          <p className="text-[0.8125rem] leading-relaxed text-muted">
+          <p className="text-[13px] leading-[18px] text-fx-text-2">
             Cadastro em “{rotuloInterno(ficha.status)}” não recebe proposta. Reabra o cadastro
             pelo controle de etapa antes de montar uma.
           </p>
@@ -1286,12 +1284,13 @@ function ControleProposta({
               </Aviso>
             ) : null}
 
-            <Botao type="submit" carregando={enviando} rotuloCarregando="Criando">
+            {/* Neutro, como no canvas: o primário da ficha é "Mover de etapa". */}
+            <Botao type="submit" variante="neutro" carregando={enviando} rotuloCarregando="Criando">
               <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
               Montar proposta
             </Botao>
 
-            <p className="text-xs leading-relaxed text-muted">
+            <p className="text-[12px] leading-[18px] text-fx-text-2">
               A proposta nasce em rascunho, com a versão 1 aberta. Nada é enviado à empresa neste
               passo.
             </p>

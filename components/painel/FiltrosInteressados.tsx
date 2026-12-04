@@ -4,6 +4,16 @@ import { Search } from 'lucide-react';
 import { Botao } from '@/components/ui/Botao';
 import { cn } from '@/lib/utils';
 import {
+  ABA,
+  ABA_ATIVA,
+  ABA_CONTAGEM,
+  ABA_CONTAGEM_ATIVA,
+  ABAS as FAIXA_DE_ABAS,
+  CONTROLE,
+  FILTROS,
+  ROTULO,
+} from './estilo';
+import {
   CANAIS_ORIGEM,
   CLASSIFICACOES_LEAD,
   canalOrigemRotulo,
@@ -55,16 +65,11 @@ function CampoFiltro({
   rotuloVazio: string;
 }) {
   return (
-    <div className="min-w-0 space-y-1">
-      <label htmlFor={id} className="block text-xs font-medium text-muted">
+    <div className="min-w-0 space-y-1.5">
+      <label htmlFor={id} className={ROTULO}>
         {rotulo}
       </label>
-      <select
-        id={id}
-        name={name}
-        defaultValue={valor}
-        className="h-9 w-full rounded-md border border-line-strong bg-surface px-2.5 text-[0.8125rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15"
-      >
+      <select id={id} name={name} defaultValue={valor} className={cn(CONTROLE, 'px-2.5')}>
         <option value="">{rotuloVazio}</option>
         {opcoes.map((o) => (
           <option key={o.valor} value={o.valor}>
@@ -94,9 +99,16 @@ export function FiltrosInteressados({
   const temFiltro = !limpo;
 
   return (
-    <div className="space-y-4">
-      <nav aria-label="Recortes da fila" className="-mx-1 overflow-x-auto px-1 pb-1">
-        <ul className="flex min-w-max items-center gap-1">
+    <div>
+      {/* Faixa rolável, e não quebra de linha: seis recortes com contagem não
+          cabem em 390 px. A linha de base fica na lista (`min-w-full`), para
+          o traço da aba ativa assentar nela sem ser recortado pela rolagem;
+          o respiro em cima e embaixo é o do contorno de foco. */}
+      <nav
+        aria-label="Recortes da fila"
+        className="overflow-x-auto pb-1 pt-1.5 [scrollbar-width:thin]"
+      >
+        <ul className={cn(FAIXA_DE_ABAS, 'w-max min-w-full flex-nowrap px-3')}>
           {RECORTES_DA_FILA.map((recorte) => {
             const atual = recorte.chave === filtro.recorte;
             const parametros = new URLSearchParams();
@@ -116,20 +128,10 @@ export function FiltrosInteressados({
                   href={`${caminho}?${parametros.toString()}`}
                   aria-current={atual ? 'page' : undefined}
                   title={recorte.descricao}
-                  className={cn(
-                    'inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-[0.8125rem] font-medium transition-colors duration-150',
-                    atual
-                      ? 'border-ink/15 bg-surface text-ink shadow-[0_1px_2px_rgba(16,24,40,0.05)]'
-                      : 'border-transparent text-muted hover:bg-surface/70 hover:text-ink',
-                  )}
+                  className={cn(ABA, 'whitespace-nowrap', atual && ABA_ATIVA)}
                 >
                   {recorte.rotulo}
-                  <span
-                    className={cn(
-                      'rounded-full px-1.5 py-px text-xs font-semibold tabular-nums',
-                      atual ? 'bg-surface-sunken text-ink-soft' : 'bg-surface text-muted',
-                    )}
-                  >
+                  <span className={cn(ABA_CONTAGEM, atual && ABA_CONTAGEM_ATIVA)}>
                     {contagem[recorte.chave]}
                   </span>
                 </Link>
@@ -139,11 +141,7 @@ export function FiltrosInteressados({
         </ul>
       </nav>
 
-      <form
-        method="get"
-        action={caminho}
-        className="rounded-lg border border-line bg-surface p-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-4"
-      >
+      <form method="get" action={caminho} className={FILTROS}>
         {/* O recorte viaja escondido: trocar o filtro não deve jogar a pessoa
             de volta para "Em aberto". */}
         <input type="hidden" name="recorte" value={filtro.recorte} />
@@ -155,31 +153,34 @@ export function FiltrosInteressados({
         ) : null}
         <input type="hidden" name="direcao" value={filtro.direcao} />
 
-        <div className="space-y-1">
-          <label htmlFor="busca" className="block text-xs font-medium text-muted">
-            Buscar
-          </label>
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute inset-y-0 left-3 my-auto h-4 w-4 text-muted"
-              aria-hidden="true"
-            />
-            <input
-              id="busca"
-              name="busca"
-              type="search"
-              defaultValue={filtro.busca}
-              placeholder="Empresa, CNPJ ou protocolo"
-              className="h-10 w-full rounded-md border border-line-strong bg-surface pl-9 pr-3 text-[0.9375rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out placeholder:text-muted/90 hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15"
-            />
+        {/* Uma linha só a partir de 1280 px, como a barra do canvas: busca
+            mais larga e os quatro seletores ao lado. Abaixo disso, a busca
+            ocupa a linha e os seletores vêm embaixo. */}
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))]">
+          <div className="min-w-0 space-y-1.5">
+            <label htmlFor="busca" className={ROTULO}>
+              Buscar
+            </label>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute inset-y-0 left-3 my-auto h-4 w-4 text-fx-text-2"
+                aria-hidden="true"
+              />
+              <input
+                id="busca"
+                name="busca"
+                type="search"
+                defaultValue={filtro.busca}
+                placeholder="Empresa, CNPJ ou protocolo"
+                className={cn(CONTROLE, 'pl-9')}
+              />
+            </div>
           </div>
-        </div>
 
-        {/* Os quatro seletores ficam sempre visíveis, em 2×2 no celular.
-            Dobrá-los atrás de "mais filtros" economizaria 120px e custaria o
-            que importa: ver de relance por que a lista está recortada. */}
-        <div className="mt-3">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {/* Os quatro seletores ficam sempre visíveis, em 2×2 no celular.
+              Dobrá-los atrás de "mais filtros" economizaria 120px e custaria o
+              que importa: ver de relance por que a lista está recortada. */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:contents">
             <CampoFiltro
               id="etapa"
               name="etapa"
@@ -227,13 +228,13 @@ export function FiltrosInteressados({
         </div>
 
         <div className="mt-3 flex items-center gap-2">
-          <Botao type="submit" tamanho="md">
+          <Botao type="submit" tamanho="md" variante="neutro">
             Aplicar filtros
           </Botao>
           {temFiltro ? (
             <Link
               href={`${caminho}?recorte=${filtro.recorte}`}
-              className="inline-flex h-10 items-center rounded-md px-3 text-[0.8125rem] font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+              className="inline-flex h-[38px] items-center rounded-fx-md px-2.5 text-[13px] font-medium text-fx-text-2 underline-offset-2 transition-colors duration-150 hover:text-fx-text-1 hover:underline"
             >
               Limpar filtros
             </Link>

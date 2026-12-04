@@ -44,9 +44,10 @@ export const dynamic = 'force-dynamic';
 /**
  * O construtor de proposta (tarefa 3.11b, seção 6.4).
  *
- * Duas colunas no desktop: a montagem à esquerda — identidade, as sete
- * condições e os itens —, e à direita o que a montagem produz: os dois totais
- * e o que ainda falta para apresentar.
+ * Duas colunas a partir de 1280 px, como no canvas (montagem com piso de
+ * 600 px e coluna lateral de 340): a montagem à esquerda — identidade, as
+ * sete condições e os itens —, e à direita o que a montagem produz: os dois
+ * totais e o que ainda falta para apresentar.
  *
  * **No celular o resumo vem antes da montagem.** Quem abre a tela vindo da
  * ficha já sabe de que proposta se trata; o que falta saber é quanto ela está
@@ -123,17 +124,17 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
     : `/admin/clientes/${visao.empresa.id}`;
 
   return (
-    <MolduraPainel {...moldura}>
-      <div className="space-y-6">
+    <MolduraPainel {...moldura} trilha={visao.proposta.titulo}>
+      <div className="flex flex-col gap-5">
         <CabecalhoProposta visao={visao} voltarPara={voltarPara} />
 
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-6">
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
           {/* `min-w-0` nas duas colunas não é enfeite: item de grid nasce com
               `min-width: auto`, e `break-words` não reduz a largura de conteúdo
               mínimo de uma palavra longa. Sem isto, uma descrição de item de 70
               caracteres sem espaço empurra a coluna e a página inteira rola na
               horizontal. Mesma medição das duas fichas. */}
-          <div className="order-2 min-w-0 space-y-4 lg:order-1">
+          <div className="order-2 flex min-w-0 flex-col gap-5 xl:order-1">
             {podeEditar ? null : <SomenteLeitura papel={moldura.usuario.papel} />}
             <ConstrutorProposta
               visao={visao}
@@ -164,7 +165,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
               enquanto lança item — saíam da tela no segundo item. No celular
               ela não gruda: ali a coluna vem antes do conteúdo, e uma barra
               fixa comeria metade da primeira dobra. */}
-          <div className="order-1 min-w-0 space-y-4 lg:sticky lg:top-6 lg:order-2">
+          <div className="order-1 flex min-w-0 flex-col gap-4 xl:sticky xl:top-6 xl:order-2">
             <TotaisDaProposta visao={visao} />
             <PendenciasDaProposta visao={visao} />
             {/* O ciclo vem **depois** das pendências, e a ordem é a leitura da

@@ -244,6 +244,23 @@ try {
   throw erro;
 }
 
+// Ambientes que já estavam na base, fora desta massa: a de desenvolvimento
+// pode ter (a Alfa tem). A tela conta tudo, então as contagens esperadas somam
+// os dois, e a ficha dessas empresas é link legítimo das linhas.
+const AMBIENTES_FORA = db.query(
+  `SELECT e.organization_id AS org FROM environments e
+     JOIN organizations o ON o.id = e.organization_id
+    WHERE e.excluido_em IS NULL AND o.excluido_em IS NULL
+      AND e.organization_id NOT LIKE 'org_verif61_%'`,
+  [],
+);
+const TOTAL_AMBIENTES = 33 + AMBIENTES_FORA.length;
+const EMPRESAS_FORA = [...new Set(AMBIENTES_FORA.map((l) => l.org))];
+const TOTAL_EMPRESAS = 2 + EMPRESAS_FORA.length;
+const CONTAGEM = `${TOTAL_AMBIENTES} ambientes em ${TOTAL_EMPRESAS} empresas`;
+const LINHAS_PAGINA_2 = Math.min(25, TOTAL_AMBIENTES - 25);
+const INTERVALO_PAGINA_2 = `26–${25 + LINHAS_PAGINA_2} de ${TOTAL_AMBIENTES}`;
+
 // ---------------------------------------------------------------------------
 // Navegador
 // ---------------------------------------------------------------------------
@@ -337,6 +354,7 @@ const ROTAS_PERMITIDAS = [
   ROTA,
   // A ficha de cada empresa com ambiente, que é o único link das linhas.
   ...EMPRESAS.map((e) => `/admin/clientes/${e.id}`),
+  ...EMPRESAS_FORA.map((org) => `/admin/clientes/${org}`),
 ];
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -409,10 +427,10 @@ try {
       if (m.linhas.length !== 25) {
         problemas.push(`${nome}: ${m.linhas.length} linhas na primeira página, esperado 25`);
       }
-      if (!/33 ambientes em 2 empresas/.test(m.corpoTexto)) {
-        problemas.push(`${nome}: o cabeçalho não conta 33 ambientes em 2 empresas`);
+      if (!m.corpoTexto.includes(CONTAGEM)) {
+        problemas.push(`${nome}: o cabeçalho não conta ${CONTAGEM}`);
       }
-      if (!/1–25 de 33/.test(m.corpoTexto)) {
+      if (!m.corpoTexto.includes(`1–25 de ${TOTAL_AMBIENTES}`)) {
         problemas.push(`${nome}: a paginação não diz o intervalo mostrado`);
       }
       // A ordenação padrão é por estado, e o que está fora do ar vem primeiro.
@@ -502,10 +520,10 @@ try {
   }
 
   const pagina2 = await medir('6-1-inventario-pagina-2', `${BASE}${ROTA}?pagina=2`);
-  if (pagina2.linhas.length !== 8) {
-    problemas.push(`página 2: ${pagina2.linhas.length} linhas, esperado 8`);
+  if (pagina2.linhas.length !== LINHAS_PAGINA_2) {
+    problemas.push(`página 2: ${pagina2.linhas.length} linhas, esperado ${LINHAS_PAGINA_2}`);
   }
-  if (!/26–33 de 33/.test(pagina2.corpoTexto)) {
+  if (!pagina2.corpoTexto.includes(INTERVALO_PAGINA_2)) {
     problemas.push('página 2: o intervalo mostrado está errado');
   }
 

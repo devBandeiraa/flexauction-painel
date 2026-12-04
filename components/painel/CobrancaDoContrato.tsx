@@ -15,6 +15,14 @@ import {
   type VisaoDaCobranca,
 } from '@/lib/financeiro/cobranca-tipos';
 import type { StatusAssinatura } from '@/lib/dominio/financeiro';
+import { cn } from '@/lib/utils';
+import {
+  CARTAO_LATERAL,
+  CARTAO_LATERAL_TITULO,
+  LINHA_VALOR,
+  NOTA,
+  TEXTO_APOIO,
+} from './estilo';
 
 export type AcaoCobranca = (anterior: EstadoCobranca, dados: FormData) => Promise<EstadoCobranca>;
 
@@ -103,37 +111,39 @@ export function CobrancaDoContrato({
   const assinatura = visao.assinatura;
 
   return (
-    <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <h2 className="text-[0.9375rem] font-semibold text-ink">Cobrança</h2>
-        {assinatura ? (
-          <Etiqueta
-            tom={TOM_DO_STATUS[assinatura.status]}
-            descricao="Estado da cobrança recorrente deste contrato"
-          >
-            {assinatura.statusRotulo}
-          </Etiqueta>
-        ) : (
-          <Etiqueta tom="neutro" descricao="Este contrato ainda não gera cobrança">
-            Sem cobrança
-          </Etiqueta>
-        )}
+    <section className={CARTAO_LATERAL}>
+      <div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <h2 className={CARTAO_LATERAL_TITULO}>Cobrança</h2>
+          {assinatura ? (
+            <Etiqueta
+              tom={TOM_DO_STATUS[assinatura.status]}
+              descricao="Estado da cobrança recorrente deste contrato"
+            >
+              {assinatura.statusRotulo}
+            </Etiqueta>
+          ) : (
+            <Etiqueta tom="neutro" descricao="Este contrato ainda não gera cobrança">
+              Sem cobrança
+            </Etiqueta>
+          )}
+        </div>
+
+        <p className={cn('mt-0.5 max-w-[46ch]', NOTA)}>
+          As condições vêm da versão aceita, sem redigitação. Cada ato entra na trilha de auditoria,
+          com autor, data, valor anterior e valor novo.
+        </p>
       </div>
 
-      <p className="mt-0.5 max-w-[46ch] text-xs leading-relaxed text-muted">
-        As condições vêm da versão aceita, sem redigitação. Cada ato entra na trilha de auditoria,
-        com autor, data, valor anterior e valor novo.
-      </p>
-
       {estado.erro ? (
-        <div className="mt-3">
+        <div>
           <Aviso tom="erro" urgente>
             {estado.erro}
           </Aviso>
         </div>
       ) : null}
       {estado.salvo ? (
-        <div className="mt-3">
+        <div>
           <Aviso tom="sucesso" urgente>
             {estado.observacao ?? 'Pronto: a cobrança foi atualizada.'}
           </Aviso>
@@ -141,7 +151,7 @@ export function CobrancaDoContrato({
       ) : null}
 
       {assinatura ? (
-        <dl className="mt-3 space-y-2 border-t border-line pt-3 text-[0.8125rem]">
+        <dl className="text-[13px] leading-[18px]">
           <Linha rotulo="Mensalidade" valor={assinatura.mensalidade} />
           <Linha
             rotulo="Ritmo"
@@ -161,8 +171,8 @@ export function CobrancaDoContrato({
           />
         </dl>
       ) : visao.condicoes ? (
-        <>
-          <dl className="mt-3 space-y-2 border-t border-line pt-3 text-[0.8125rem]">
+        <div>
+          <dl className="text-[13px] leading-[18px]">
             <Linha rotulo="Mensalidade a cobrar" valor={visao.condicoes.mensalidade} />
             <Linha
               rotulo="Ritmo"
@@ -179,26 +189,26 @@ export function CobrancaDoContrato({
               />
             ) : null}
           </dl>
-          <p className="mt-2 text-xs leading-relaxed text-muted">
-            A cobrança nasce <strong className="font-medium text-ink">pendente</strong>: nenhuma
+          <p className={cn('mt-2', NOTA)}>
+            A cobrança nasce <strong className="font-semibold text-fx-text-1">pendente</strong>: nenhuma
             fatura é emitida até alguém ativá-la aqui.
           </p>
-        </>
+        </div>
       ) : (
-        <p className="mt-3 max-w-[46ch] border-t border-line pt-3 text-[0.8125rem] leading-relaxed text-muted">
+        <p className={cn('max-w-[46ch] border-t border-fx-border pt-3', TEXTO_APOIO)}>
           {visao.impedimento ??
             'Ainda não é possível derivar as condições de cobrança deste contrato.'}
         </p>
       )}
 
       {!podeEditar ? (
-        <p className="mt-3 text-xs leading-relaxed text-muted">
+        <p className={NOTA}>
           O seu perfil vê a cobrança e não a altera. Para gerar ou mudar o estado dela, peça a um
           administrador master a permissão de editar o financeiro.
         </p>
       ) : assinatura ? (
         <form
-          className="mt-3 space-y-3 border-t border-line pt-3"
+          className="space-y-3 border-t border-fx-border pt-3"
           onSubmit={(evento) => void enviar(evento, acoes.mudarEstado)}
         >
           <input type="hidden" name={CAMPO_COBRANCA.assinatura} value={assinatura.id} />
@@ -233,13 +243,19 @@ export function CobrancaDoContrato({
             />
           ) : null}
 
-          <Botao type="submit" largura="cheia" disabled={enviando || visao.destinos.length === 0}>
+          {/* `navy`: no contrato ativo, o primário é a emissão da fatura. */}
+          <Botao
+            type="submit"
+            variante="navy"
+            largura="cheia"
+            disabled={enviando || visao.destinos.length === 0}
+          >
             {enviando ? 'Gravando…' : 'Mudar o estado'}
           </Botao>
         </form>
       ) : visao.condicoes ? (
         <form
-          className="mt-3 border-t border-line pt-3"
+          className="border-t border-fx-border pt-3"
           onSubmit={(evento) => void enviar(evento, acoes.criar)}
         >
           <Botao type="submit" largura="cheia" disabled={enviando}>
@@ -253,9 +269,11 @@ export function CobrancaDoContrato({
 
 function Linha({ rotulo, valor }: { rotulo: string; valor: string }) {
   return (
-    <div className="flex items-baseline justify-between gap-3">
-      <dt className="text-muted">{rotulo}</dt>
-      <dd className="min-w-0 break-words text-right font-medium text-ink tabular-nums">{valor}</dd>
+    <div className={LINHA_VALOR}>
+      <dt className="text-fx-text-2">{rotulo}</dt>
+      <dd className="min-w-0 break-words text-right font-bold tabular-nums text-fx-text-1">
+        {valor}
+      </dd>
     </div>
   );
 }

@@ -1,9 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ChevronLeft } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { CobrancaAvulsa } from '@/components/painel/FinanceiroCobrancaAvulsa';
+import { PAGINA_APOIO, TIPO } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
+import { classesBotao } from '@/components/ui/Botao';
+import { cn } from '@/lib/utils';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
 import { pode } from '@/lib/auth/rbac';
@@ -46,6 +49,8 @@ export default function CobrancaAvulsaPage() {
     navegacao: navegacaoDoPainel(ctx, CAMINHO),
     acaoSair: sairDoPainel,
     tokenCsrf: tokenCsrfDaPagina('PAINEL', sessao.id),
+    // Último passo da trilha: o mesmo texto do título da página.
+    trilha: 'Nova cobrança avulsa',
   };
 
   if (!pode(ctx, 'financeiro.editar')) {
@@ -54,9 +59,11 @@ export default function CobrancaAvulsaPage() {
         <Aviso tom="informacao" titulo="Você não emite cobrança">
           O seu perfil ({moldura.usuario.papel}) vê as contas a receber, mas não emite cobrança.
           Quem emite é o perfil financeiro.{' '}
+          {/* Na cor do aviso, sublinhado; o `after` leva o alvo a 36 px sem
+              mexer na linha do texto. */}
           <Link
             href={ROTA_CONTAS_A_RECEBER}
-            className="font-medium underline underline-offset-4"
+            className="relative font-medium underline underline-offset-2 after:absolute after:inset-x-0 after:-inset-y-[11px]"
           >
             Voltar às contas a receber
           </Link>
@@ -75,22 +82,25 @@ export default function CobrancaAvulsaPage() {
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="mx-auto max-w-3xl space-y-5">
-        <div className="space-y-2">
+      {/* Coluna de formulário alinhada à esquerda, como Documentos exigidos:
+          centrada, ela descolava do título da barra e do menu. */}
+      <div className="flex w-full max-w-3xl flex-col gap-5">
+        {/* Voltar ao lado do título, como na ficha do cliente. */}
+        <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
           <Link
             href={ROTA_CONTAS_A_RECEBER}
-            className="inline-flex items-center gap-1 text-[0.8125rem] font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+            className={cn(classesBotao({ variante: 'neutro', tamanho: 'md' }), 'shrink-0')}
           >
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Contas a receber
           </Link>
-          <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-            Nova cobrança avulsa
-          </h1>
-          <p className="text-sm leading-relaxed text-muted">
-            Para cobrar algo fora do ciclo da assinatura: implantação, integração, serviço
-            adicional. A fatura nasce aberta e aparece na Central do cliente.
-          </p>
+          <div className="min-w-0 flex-1 basis-[240px]">
+            <h1 className={TIPO.h1}>Nova cobrança avulsa</h1>
+            <p className={PAGINA_APOIO}>
+              Para cobrar algo fora do ciclo da assinatura: implantação, integração, serviço
+              adicional. A fatura nasce aberta e aparece na Central do cliente.
+            </p>
+          </div>
         </div>
 
         <CobrancaAvulsa

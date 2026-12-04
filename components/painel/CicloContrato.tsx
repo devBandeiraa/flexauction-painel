@@ -27,6 +27,15 @@ import {
   LIMITE_RESUMO_ALTERACAO,
 } from '@/lib/contratos/estados-contrato';
 import type { VisaoContrato } from '@/lib/contratos/visao-contrato';
+import { cn } from '@/lib/utils';
+import {
+  CARTAO_LATERAL,
+  CARTAO_LATERAL_TITULO,
+  LINK,
+  NOTA,
+  TEXTO,
+  TEXTO_APOIO,
+} from './estilo';
 
 export type AcaoContrato = (
   anterior: EstadoContrato,
@@ -109,11 +118,11 @@ export function CicloContrato({
 
   return (
     <Painel titulo="Formalização">
-      <div className="space-y-3 px-4 py-3.5">
+      <div className="flex flex-col gap-3">
         <InstrumentoApresentado visao={visao} />
 
         {!podeEditar ? (
-          <p className="text-[0.8125rem] leading-relaxed text-muted">
+          <p className={TEXTO_APOIO}>
             O seu perfil vê a formalização e não a movimenta. Para apresentar o contrato ou
             registrar o aceite da empresa, peça a um administrador master a permissão de editar
             contratos.
@@ -137,7 +146,7 @@ export function CicloContrato({
         ) : contrato.status === 'ATIVO' ? (
           <NovaVersao visao={visao} tokenCsrf={tokenCsrf} acao={acoes.abrirVersao} />
         ) : (
-          <p className="text-[0.8125rem] leading-relaxed text-muted">
+          <p className={TEXTO_APOIO}>
             {contrato.status === 'ENVIADO'
               ? 'Esta versão foi apresentada sem exigência de aceite, então não há aceite a registrar.'
               : 'Este contrato chegou ao fim do seu ciclo. O que ele diz, e a evidência do aceite, ficam como registro.'}
@@ -147,7 +156,7 @@ export function CicloContrato({
         {/* O que o aceite prova, e o que ele não prova. Fica ao pé do bloco,
             em voz baixa e sempre visível: não depende de haver ato a fazer,
             porque a frase vale também para quem só está lendo a evidência. */}
-        <p className="border-t border-line pt-3 text-xs leading-relaxed text-muted">
+        <p className={cn('border-t border-fx-border pt-3', NOTA)}>
           {avisoFormalizacao}
         </p>
       </div>
@@ -172,7 +181,7 @@ function InstrumentoApresentado({ visao }: { visao: VisaoContrato }) {
 
   if (!v.enviada_em) {
     linhas.push({
-      icone: <CircleDot className="h-4 w-4 text-muted" aria-hidden="true" />,
+      icone: <CircleDot className="h-4 w-4 text-fx-text-2" aria-hidden="true" />,
       // "O contrato não vigora" só vale para o instrumento original: a versão
       // em redação de um contrato ativo é um aditivo em negociação, e ali o
       // contrato vigora — pelas condições da versão anterior (4.11).
@@ -198,7 +207,7 @@ function InstrumentoApresentado({ visao }: { visao: VisaoContrato }) {
     // no aditivo o contrato segue `ATIVO` e quem espera é a versão (4.11).
     const aindaEspera = visao.aceitePendente !== null;
     linhas.push({
-      icone: <Send className="h-4 w-4 text-info" aria-hidden="true" />,
+      icone: <Send className="h-4 w-4 text-fx-info" aria-hidden="true" />,
       texto: (
         <>
           {v.tipo === 'ORIGINAL' ? 'Instrumento apresentado' : 'Versão apresentada'} por{' '}
@@ -217,13 +226,13 @@ function InstrumentoApresentado({ visao }: { visao: VisaoContrato }) {
 
   if (v.documento_gerado_em && v.documento_sha256) {
     linhas.push({
-      icone: <FileCheck2 className="h-4 w-4 text-muted" aria-hidden="true" />,
+      icone: <FileCheck2 className="h-4 w-4 text-fx-text-2" aria-hidden="true" />,
       texto: (
         <>
           Documento guardado em{' '}
           <span className="tabular-nums">{dataHoraBR(v.documento_gerado_em)}</span>, com impressão
           digital{' '}
-          <span className="font-mono text-xs" title={v.documento_sha256}>
+          <span className="font-mono text-[12px]" title={v.documento_sha256}>
             {v.documento_sha256.slice(0, 12)}
           </span>
           .
@@ -235,11 +244,8 @@ function InstrumentoApresentado({ visao }: { visao: VisaoContrato }) {
   return (
     <ul className="space-y-2">
       {linhas.map((linha, indice) => (
-        <li
-          key={indice}
-          className="flex items-start gap-2 text-[0.8125rem] leading-relaxed text-ink-soft"
-        >
-          <span className="mt-0.5 shrink-0">{linha.icone}</span>
+        <li key={indice} className={cn('flex items-start gap-2', TEXTO)}>
+          <span className="mt-px shrink-0">{linha.icone}</span>
           <span className="min-w-0">{linha.texto}</span>
         </li>
       ))}
@@ -257,10 +263,8 @@ function InstrumentoApresentado({ visao }: { visao: VisaoContrato }) {
  */
 function Painel({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
-    <section className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <h2 className="border-b border-line bg-surface-sunken/60 px-4 py-2.5 text-[0.8125rem] font-semibold uppercase tracking-wide text-muted">
-        {titulo}
-      </h2>
+    <section className={CARTAO_LATERAL}>
+      <h2 className={CARTAO_LATERAL_TITULO}>{titulo}</h2>
       {children}
     </section>
   );
@@ -371,10 +375,7 @@ function Resultado({
 /** O caminho até o contrato, depois de convertido — ou depois da corrida perdida. */
 function Atalho({ href, rotulo }: { href: string; rotulo: string }) {
   return (
-    <Link
-      href={href}
-      className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-navy underline underline-offset-4 transition-colors hover:text-ink"
-    >
+    <Link href={href} className={cn(LINK, 'inline-flex min-h-9 items-center gap-1.5 text-[13px]')}>
       <FileSignature className="h-3.5 w-3.5" aria-hidden="true" />
       {rotulo}
     </Link>
@@ -454,7 +455,7 @@ function Envio({
           Apresentar à empresa
         </Botao>
       </FormaDeAcao>
-      <p className="text-xs leading-relaxed text-muted">
+      <p className={NOTA}>
         {impedido
           ? 'Antes de apresentar, resolva o que o painel “Antes de apresentar” lista: congelar é definitivo.'
           : 'Congelar é definitivo: a versão passa a ser o instrumento apresentado, com autor, data e impressão digital do documento. Apresentar não faz o contrato vigorar — isso é o aceite.'}
@@ -512,7 +513,7 @@ function Aceite({
 
   if (aceitantes.length === 0) {
     return (
-      <p className="text-[0.8125rem] leading-relaxed text-muted">
+      <p className={TEXTO_APOIO}>
         Esta empresa não tem ninguém com o poder de aceitar contrato: ele é do representante legal.
         Convide essa pessoa na Central do Cliente antes de registrar o aceite — a evidência precisa
         dizer quem, da empresa, confirmou.
@@ -589,7 +590,7 @@ function Aceite({
         )}
       </FormaDeAcao>
 
-      <p className="text-xs leading-relaxed text-muted">
+      <p className={NOTA}>
         Este registro transcreve um aceite recebido fora da plataforma, e fica marcado como tal, com
         o seu nome. O aceite dado pela pessoa na própria conta é o caminho da Central do Cliente.
         Contrato ativo não libera o sistema de leilões.
@@ -677,7 +678,7 @@ function Retirada({
             ajuda="Fica no histórico do contrato. Retirar não apaga: a versão e o documento apresentado continuam lá."
             erro={estado.campos?.[CAMPO_RETIRADA.motivo] ?? null}
           />
-          <p className="text-[0.8125rem] leading-relaxed text-muted">
+          <p className={TEXTO_APOIO}>
             O contrato continua em vigor pelas condições da versão anterior, que volta a ser a
             atual. Depois disso, um aditivo novo pode ser aberto.
           </p>
@@ -731,7 +732,7 @@ function NovaVersao({
 
   if (origens.length === 0) {
     return (
-      <p className="text-[0.8125rem] leading-relaxed text-muted">
+      <p className={TEXTO_APOIO}>
         O contrato está ativo, com a evidência do aceite ao lado. Para alterar condição ou
         prorrogar, monte a proposta da alteração, apresente-a e registre a resposta da empresa: o
         aditivo nasce de proposta aceita, e é assim que o preço continua morando num lugar só.
@@ -815,7 +816,7 @@ function NovaVersao({
         )}
       </FormaDeAcao>
 
-      <p className="text-xs leading-relaxed text-muted">
+      <p className={NOTA}>
         Abrir não apresenta: a versão nasce em redação, e a empresa só a vê quando você clicar em
         “Apresentar à empresa”. Até o aceite da versão nova, o que vale é a anterior — e o contrato
         segue em vigor o tempo todo.
@@ -874,12 +875,12 @@ export function ConversaoEmContrato({
 
   return (
     <Painel titulo="Contrato">
-      <div className="space-y-2.5 px-4 py-3.5">
+      <div className="flex flex-col gap-2.5">
         {contrato ? (
           <>
-            <p className="text-[0.8125rem] leading-relaxed text-ink-soft">
+            <p className={TEXTO}>
               Esta proposta já virou o contrato{' '}
-              <span className="font-mono text-xs tabular-nums">{contrato.codigo}</span>, que está em{' '}
+              <span className="font-mono text-[12px] tabular-nums">{contrato.codigo}</span>, que está em{' '}
               <span className="font-medium">
                 {eStatusContrato(contrato.status)
                   ? ROTULO_STATUS_CONTRATO[contrato.status].toLowerCase()
@@ -896,12 +897,12 @@ export function ConversaoEmContrato({
             ) : null}
           </>
         ) : !propostaAceita ? (
-          <p className="text-[0.8125rem] leading-relaxed text-muted">
+          <p className={TEXTO_APOIO}>
             O contrato nasce do aceite: ele herda as condições da versão que a empresa aceitar, sem
             nada digitado de novo. Registre a resposta da empresa primeiro.
           </p>
         ) : !podeConverter ? (
-          <p className="text-[0.8125rem] leading-relaxed text-muted">
+          <p className={TEXTO_APOIO}>
             Esta proposta está aceita e pode virar contrato. O seu perfil não inclui a permissão de
             editar contratos — peça a um administrador master.
           </p>
@@ -943,7 +944,7 @@ export function ConversaoEmContrato({
                 </Botao>
               </fieldset>
             </FormaDeAcao>
-            <p className="text-xs leading-relaxed text-muted">
+            <p className={NOTA}>
               O contrato nasce em rascunho com as condições desta proposta — prazo, pagamento,
               reajuste e escopo vêm copiados, sem redigitação. Converter não apresenta nada à
               empresa, não cria cobrança e não libera acesso ao sistema de leilões.

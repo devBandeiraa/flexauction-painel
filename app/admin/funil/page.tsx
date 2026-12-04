@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import { ResumoDoFunil, VisaoFunil } from '@/components/painel/VisaoFunil';
+import { PAGINA_APOIO, PAGINA_CABECALHO, TIPO } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
@@ -59,16 +60,16 @@ export default function FunilPage() {
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="mx-auto w-full max-w-4xl space-y-6">
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-              Funil comercial
-            </h1>
-            <p className="text-sm text-muted">
-              Onde está cada cadastro enviado, na ordem do funil. Clique em uma etapa para abrir a
-              fila dela.
-            </p>
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-3">
+          <div className={PAGINA_CABECALHO}>
+            <div className="min-w-0 flex-1 basis-[240px]">
+              <h1 className={TIPO.h1}>Funil comercial</h1>
+              <p className={PAGINA_APOIO}>
+                Onde está cada cadastro enviado, na ordem do funil. Clique em uma etapa para abrir a
+                fila dela.
+              </p>
+            </div>
           </div>
           <ResumoDoFunil funil={funil} />
         </div>

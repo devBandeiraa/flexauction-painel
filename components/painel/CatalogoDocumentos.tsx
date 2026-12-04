@@ -30,6 +30,20 @@ import {
   ESTADO_CATALOGO_INICIAL,
   type EstadoCatalogo,
 } from '@/lib/documentos/estados-catalogo';
+import {
+  CAIXA,
+  CALLOUT_ALERTA,
+  CARTAO,
+  ESCOLHA,
+  ESCOLHA_LIVRE,
+  ESCOLHA_MARCADA,
+  NOTA,
+  ROTULO,
+  SECAO_APOIO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TEXTO_APOIO,
+} from './estilo';
 // Só tipo: `visao-catalogo` alcança o banco por dois níveis de import, e import
 // por valor arrastaria `node:path` para o pacote do navegador (D-111).
 import type { TipoNoCatalogo, VisaoCatalogo } from '@/lib/documentos/visao-catalogo';
@@ -149,11 +163,11 @@ function Meta({ itens }: { itens: Array<string | null> }) {
   const visiveis = itens.filter((i): i is string => Boolean(i));
   if (visiveis.length === 0) return null;
   return (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-4 text-fx-text-2">
       {visiveis.map((item, indice) => (
         <React.Fragment key={item}>
           {indice > 0 ? (
-            <span aria-hidden="true" className="text-line-strong">
+            <span aria-hidden="true" className="text-fx-text-2">
               ·
             </span>
           ) : null}
@@ -300,16 +314,13 @@ function FormularioTipo({
       <div className="grid gap-4 sm:grid-cols-2">
         {tipo ? (
           <div className="space-y-1.5">
-            <label
-              htmlFor={`${idBase}-chave`}
-              className="block text-[0.8125rem] font-medium text-ink-soft"
-            >
+            <label htmlFor={`${idBase}-chave`} className={ROTULO}>
               Identificador
             </label>
             {/* A ajuda dos dois campos lado a lado tem comprimento parecido de
                 propósito: com uma de duas linhas e outra de uma, as caixas
                 deixam de se alinhar e a linha inteira parece montada. */}
-            <p id={`${idBase}-chave-ajuda`} className="text-xs text-muted">
+            <p id={`${idBase}-chave-ajuda`} className="text-[11px] text-fx-text-2">
               Não muda: é a referência dos pedidos já enviados.
             </p>
             <div className="relative">
@@ -319,11 +330,11 @@ function FormularioTipo({
                 defaultValue={tipo.chave}
                 readOnly
                 aria-describedby={`${idBase}-chave-ajuda`}
-                className="h-11 w-full rounded-md border border-line bg-surface-sunken pl-9 pr-3 font-mono text-[0.8125rem] text-ink-soft"
+                className="h-[38px] w-full rounded-fx-md border border-fx-border bg-fx-bg pl-9 pr-3 font-mono text-[13px] text-fx-text-2"
               />
               <Lock
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-3 my-auto h-4 w-4 text-muted"
+                className="pointer-events-none absolute inset-y-0 left-3 my-auto h-4 w-4 text-fx-text-2"
               />
             </div>
           </div>
@@ -336,7 +347,7 @@ function FormularioTipo({
             maxLength={limites.chave.maximo}
             minLength={limites.chave.minimo}
             erro={campos[CAMPO_CATALOGO.chave]}
-            className="font-mono text-[0.8125rem]"
+            className="font-mono text-[13px]"
             placeholder="BALANCO_PATRIMONIAL"
             autoCapitalize="characters"
             spellCheck={false}
@@ -370,21 +381,14 @@ function FormularioTipo({
       />
 
       <fieldset>
-        <legend className="text-[0.8125rem] font-medium text-ink">Exigência</legend>
+        <legend className={ROTULO}>Exigência</legend>
         <div className="mt-2 flex flex-wrap gap-2">
           {visao.obrigatoriedades.map((valor) => {
             const marcada = obrigatoriedade === valor;
             return (
               <label
                 key={valor}
-                className={cn(
-                  'inline-flex min-h-[2.5rem] cursor-pointer items-center gap-2 rounded-md border px-3 py-2',
-                  'text-[0.8125rem] font-medium transition-[background-color,border-color,color] duration-150 ease-out',
-                  'focus-within:ring-4 focus-within:ring-coral/20',
-                  marcada
-                    ? 'border-coral-deep bg-coral-deep text-white'
-                    : 'border-line-strong bg-surface text-ink-soft hover:border-ink/25 hover:bg-surface-sunken',
-                )}
+                className={cn(ESCOLHA, marcada ? ESCOLHA_MARCADA : ESCOLHA_LIVRE)}
               >
                 <input
                   type="radio"
@@ -409,11 +413,11 @@ function FormularioTipo({
             );
           })}
         </div>
-        <p className="mt-2 text-xs leading-relaxed text-muted">
+        <p className={cn('mt-2', NOTA)}>
           {AJUDA_OBRIGATORIEDADE[obrigatoriedade]}
         </p>
         {campos[CAMPO_CATALOGO.obrigatoriedade] ? (
-          <p id={`${idBase}-obrigatoriedade-erro`} className="mt-2 text-xs font-medium text-danger">
+          <p id={`${idBase}-obrigatoriedade-erro`} className="mt-2 text-[12px] font-medium leading-4 text-fx-danger-strong">
             {campos[CAMPO_CATALOGO.obrigatoriedade]}
           </p>
         ) : null}
@@ -468,8 +472,8 @@ function FormularioTipo({
       </div>
 
       <fieldset>
-        <legend className="text-[0.8125rem] font-medium text-ink">Formatos aceitos</legend>
-        <p className="mt-1 text-xs text-muted">
+        <legend className={ROTULO}>Formatos aceitos</legend>
+        <p className={cn('mt-1', NOTA)}>
           Só entra formato cujo conteúdo a plataforma sabe conferir por assinatura de arquivo.
         </p>
         <div className="mt-2.5 flex flex-wrap gap-x-6 gap-y-2.5">
@@ -494,7 +498,7 @@ function FormularioTipo({
           ))}
         </div>
         {campos[CAMPO_CATALOGO.formatos] ? (
-          <p id={`${idBase}-formatos-erro`} className="mt-2 text-xs font-medium text-danger">
+          <p id={`${idBase}-formatos-erro`} className="mt-2 text-[12px] font-medium leading-4 text-fx-danger-strong">
             {campos[CAMPO_CATALOGO.formatos]}
           </p>
         ) : null}
@@ -537,7 +541,7 @@ function FormularioTipo({
         className="sm:max-w-[16rem]"
       />
 
-      <div className="space-y-3 border-t border-line pt-4">
+      <div className="space-y-3 border-t border-fx-border pt-4">
         <Caixa
           id={`${idBase}-sensivel`}
           name={CAMPO_CATALOGO.sensivel}
@@ -546,16 +550,16 @@ function FormularioTipo({
           onChange={(evento) => setSensivel(evento.currentTarget.checked)}
           erro={campos[CAMPO_CATALOGO.sensivel]}
         >
-          <span className="font-medium text-ink">Documento restrito</span>
-          <span className="block text-muted">
+          <span className="font-medium text-fx-text-1">Documento restrito</span>
+          <span className="block text-fx-text-2">
             Abrir o arquivo exige a permissão de ler documento sensível. Vale para contrato social,
             procuração, documento pessoal e balanço.
           </span>
         </Caixa>
 
         {pedeConfirmacao ? (
-          <div className="space-y-2.5 rounded-md bg-warning-bg px-3.5 py-3">
-            <p className="flex items-start gap-2.5 text-[0.8125rem] text-warning">
+          <div className={cn('space-y-2.5 rounded-fx-md px-3.5 py-3', CALLOUT_ALERTA)}>
+            <p className="flex items-start gap-2.5 text-[13px] leading-[18px]">
               <ShieldAlert className="mt-px h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 {tipo && tipo.uso.dossies > 0
@@ -581,11 +585,11 @@ function FormularioTipo({
                 "desligar vários arquivos" — exatamente o que esta trava
                 impede. */}
             <input type="hidden" name={CAMPO_CATALOGO.multiplos} value={CAIXA_MARCADA} />
-            <div className="flex items-start gap-3 rounded-md bg-surface-sunken px-3.5 py-3">
-              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+            <div className={cn(CAIXA, 'flex items-start gap-3 px-3.5 py-3')}>
+              <Lock className="mt-px h-4 w-4 shrink-0 text-fx-text-2" aria-hidden="true" />
               <div className="space-y-1.5">
-                <p className="text-[0.8125rem] leading-relaxed text-ink-soft">
-                  <span className="font-medium text-ink">
+                <p className={TEXTO_APOIO}>
+                  <span className="font-medium text-fx-text-1">
                     Aceita mais de um arquivo por empresa.
                   </span>{' '}
                   {travaMultiplos}
@@ -594,7 +598,7 @@ function FormularioTipo({
                     sem isto, a caixa virava cadeado e a recusa da gravação
                     sumia junto com ela. Achado na revisão independente. */}
                 {campos[CAMPO_CATALOGO.multiplos] ? (
-                  <p className="text-xs font-medium text-danger">
+                  <p className="text-[12px] font-medium leading-4 text-fx-danger-strong">
                     {campos[CAMPO_CATALOGO.multiplos]}
                   </p>
                 ) : null}
@@ -609,8 +613,8 @@ function FormularioTipo({
             defaultChecked={tipo?.multiplos ?? false}
             erro={campos[CAMPO_CATALOGO.multiplos]}
           >
-            <span className="font-medium text-ink">Aceita mais de um arquivo por empresa</span>
-            <span className="block text-muted">
+            <span className="font-medium text-fx-text-1">Aceita mais de um arquivo por empresa</span>
+            <span className="block text-fx-text-2">
               Para exigência que se repete: procuração de dois representantes, certidão por
               município.
             </span>
@@ -695,29 +699,31 @@ function LinhaDoCatalogo({
   return (
     <li
       className={cn(
-        'space-y-3 px-4 py-4 sm:px-5',
-        destacado && 'bg-success-bg/40',
-        !tipo.ativo && 'bg-surface-sunken/50',
+        // A linha vai de ponta a ponta do cartão: o realce e o fundo do
+        // desativado cobrem a largura inteira, como a linha de tabela.
+        'space-y-3 border-t border-fx-border px-5 py-4 sm:px-6',
+        destacado && 'bg-fx-ok-soft',
+        !tipo.ativo && 'bg-fx-bg',
       )}
     >
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="min-w-0 break-words text-[0.9375rem] font-semibold text-navy">
+            <h3 className="min-w-0 break-words text-[14px] font-semibold leading-5 text-fx-text-1">
               {tipo.nome}
             </h3>
-            <span className="shrink-0 font-mono text-[0.6875rem] uppercase tracking-wide text-muted">
+            <span className="shrink-0 font-mono text-[11px] uppercase tracking-wide text-fx-text-2">
               {tipo.chave}
             </span>
           </div>
           {tipo.descricao ? (
-            <p className="min-w-0 max-w-prose break-words text-[0.8125rem] leading-relaxed text-ink-soft">
+            <p className={cn('min-w-0 max-w-prose break-words', TEXTO_APOIO)}>
               {tipo.descricao}
             </p>
           ) : null}
           {tipo.condicao ? (
-            <p className="min-w-0 max-w-prose break-words text-[0.8125rem] leading-relaxed text-ink-soft">
-              <span className="font-medium text-ink">Exigido quando: </span>
+            <p className={cn('min-w-0 max-w-prose break-words', TEXTO_APOIO)}>
+              <span className="font-medium text-fx-text-1">Exigido quando: </span>
               {tipo.condicao}
             </p>
           ) : null}
@@ -833,13 +839,13 @@ function LinhaDoCatalogo({
       </div>
 
       {travado ? (
-        <p id={idTrava} className="text-xs leading-relaxed text-warning">
+        <p id={idTrava} className="text-[12px] leading-[18px] text-fx-warn-strong">
           {tipo.travaDesativar}
         </p>
       ) : null}
 
       {tipo.ativo && confirmando ? (
-        <p className="text-xs leading-relaxed text-muted">
+        <p className={NOTA}>
           Desativado, o tipo sai da lista do interessado e da tela de análise. Os arquivos já
           enviados continuam guardados, com o histórico.
         </p>
@@ -849,7 +855,7 @@ function LinhaDoCatalogo({
       <Resposta estado={ativacao.estado} salvo="" />
 
       {editando ? (
-        <div id={idPainel} className="rounded-md bg-surface-sunken/60 p-4">
+        <div id={idPainel} className={cn(CAIXA, 'p-4')}>
           <FormularioTipo
             visao={visao}
             tipo={tipo}
@@ -887,14 +893,16 @@ function Bloco({
 }) {
   if (tipos.length === 0) return null;
   return (
-    <section className="space-y-2.5">
-      <div className="space-y-0.5">
-        <h2 className="font-display text-[0.9375rem] font-semibold tracking-[-0.01em] text-navy">
-          {titulo}
-        </h2>
-        <p className="text-xs text-muted">{explicacao}</p>
+    // Cartão com a barra de seção do canvas. As linhas têm borda em cima e vão
+    // de ponta a ponta, por isso só o cabeçalho tem recuo.
+    <section className={cn(CARTAO, 'overflow-hidden')}>
+      <div className={cn(SECAO_CABECALHO, 'px-5 pb-3.5 pt-5 sm:px-6')}>
+        <div className="min-w-0 flex-1">
+          <h2 className={SECAO_TITULO}>{titulo}</h2>
+          <p className={SECAO_APOIO}>{explicacao}</p>
+        </div>
       </div>
-      <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
+      <ul>
         {tipos.map((tipo) => (
           <LinhaDoCatalogo
             key={tipo.id}
@@ -991,16 +999,16 @@ export function CatalogoDocumentos({ visao, tokenCsrf, acoes }: CatalogoDocument
   const anuncio = congelado.current?.texto ?? null;
 
   return (
-    <div className="space-y-6">
-      <details ref={criacao} className="group rounded-lg border border-line bg-surface">
-        <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3.5 text-[0.8125rem] font-medium text-ink transition-colors duration-150 ease-out hover:bg-surface-sunken/60 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20 sm:px-5">
+    <div className="flex flex-col gap-5">
+      <details ref={criacao} className={cn(CARTAO, 'group')}>
+        <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-fx-lg px-5 py-3.5 text-[13px] font-semibold leading-[18px] text-fx-text-1 transition-colors duration-150 ease-out hover:bg-fx-surface-hover group-open:rounded-b-none sm:px-6">
           <Plus
-            className="h-4 w-4 shrink-0 text-muted transition-transform duration-150 ease-out group-open:rotate-45"
+            className="h-4 w-4 shrink-0 text-fx-brand-magenta transition-transform duration-150 ease-out group-open:rotate-45"
             aria-hidden="true"
           />
           Acrescentar um tipo de documento
         </summary>
-        <div className="border-t border-line px-4 py-4 sm:px-5">
+        <div className="border-t border-fx-border px-5 py-5 sm:px-6">
           {/* A `key` muda a cada tipo criado, o que remonta o formulário
               limpo. Sem ela, reabrir "Acrescentar" mostrava o tipo anterior
               inteiro — inclusive "Documento restrito" marcado, e o próximo

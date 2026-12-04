@@ -3,7 +3,10 @@ import Link from 'next/link';
 import { InfraHistorico } from '@/components/painel/InfraHistorico';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
+import { PAGINA_APOIO, PAGINA_CABECALHO, TIPO } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
+import { classesBotao } from '@/components/ui/Botao';
+import { cn } from '@/lib/utils';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { pode } from '@/lib/auth/rbac';
 import { banco } from '@/lib/db/driver';
@@ -60,6 +63,8 @@ export default function HistoricoDeInfraestruturaPage({ searchParams }: Params) 
     navegacao: navegacaoDoPainel(ctx, ROTA_INVENTARIO),
     acaoSair: sairDoPainel,
     tokenCsrf: tokenCsrfDaPagina('PAINEL', sessao.id),
+    // Último passo da trilha: o mesmo texto do título da página.
+    trilha: 'Histórico de infraestrutura',
   };
 
   // Escopo **e** permissão, na mesma ordem do porteiro do serviço: `infra.ler`
@@ -85,27 +90,29 @@ export default function HistoricoDeInfraestruturaPage({ searchParams }: Params) 
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="mx-auto w-full max-w-5xl space-y-6">
-        <div className="space-y-1">
-          <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-            Histórico de infraestrutura
-          </h1>
-          <p className="max-w-prose text-sm leading-relaxed text-muted">
-            O que aconteceu nos ambientes dos clientes: as mudanças pedidas, as janelas de
-            manutenção e os incidentes, com causa raiz, impacto e resolução. Tudo o que aparece
-            aqui foi registrado por alguém — nenhuma linha desta tela é inferida.
-          </p>
-          <p className="text-xs text-muted">
-            {pagina.eventos.length === 0
-              ? 'Nenhum registro neste recorte'
-              : `${pagina.eventos.length} ${
-                  pagina.eventos.length === 1 ? 'registro' : 'registros'
-                } em ${pagina.empresas} ${pagina.empresas === 1 ? 'empresa' : 'empresas'}`}
-          </p>
-          <p className="pt-1">
+      {/* Linha do tempo é leitura corrida: a coluna fica em 5xl, alinhada à
+          esquerda como as outras telas do Painel, e não centrada. */}
+      <div className="flex w-full max-w-5xl flex-col gap-5">
+        <div className={PAGINA_CABECALHO}>
+          <div className="min-w-0 flex-1 basis-[320px]">
+            <h1 className={TIPO.h1}>Histórico de infraestrutura</h1>
+            <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
+              O que aconteceu nos ambientes dos clientes: as mudanças pedidas, as janelas de
+              manutenção e os incidentes, com causa raiz, impacto e resolução. Tudo o que aparece
+              aqui foi registrado por alguém — nenhuma linha desta tela é inferida.
+            </p>
+            <p className={cn('mt-1.5 tabular-nums', TIPO.legenda)}>
+              {pagina.eventos.length === 0
+                ? 'Nenhum registro neste recorte'
+                : `${pagina.eventos.length} ${
+                    pagina.eventos.length === 1 ? 'registro' : 'registros'
+                  } em ${pagina.empresas} ${pagina.empresas === 1 ? 'empresa' : 'empresas'}`}
+            </p>
+          </div>
+          <p className="flex flex-wrap items-center gap-2">
             <Link
               href={ROTA_INVENTARIO}
-              className="rounded text-[0.8125rem] font-medium text-coral-text underline decoration-coral/35 decoration-1 underline-offset-[3px] transition-colors duration-150 ease-out hover:decoration-coral focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/15"
+              className={classesBotao({ variante: 'neutro', tamanho: 'md' })}
             >
               Inventário de ambientes
             </Link>

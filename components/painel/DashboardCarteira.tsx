@@ -4,6 +4,27 @@ import { Aviso } from '@/components/ui/Aviso';
 import { formatarReais } from '@/lib/dominio/dinheiro';
 import { dataBR } from '@/lib/dominio/formato';
 import { mesBR, porcentagem } from './formato-executivo';
+import {
+  CARTAO_CABECALHO,
+  CARTAO_META,
+  CARTAO_SUBTITULO,
+  CARTAO_TABELA,
+  CARTAO_TITULO,
+  LINK,
+  TABELA,
+  TD,
+  TD_NUM,
+  TD_NUM_FORTE,
+  TD_NUM_PERIGO,
+  TFOOT,
+  TH,
+  TH_NUM,
+  THEAD,
+  TIPO,
+  TR,
+  TR_PE,
+} from './estilo';
+import { GradeDeIndicadores, Indicador } from './Indicador';
 import type { LinhaEstadoCarteira, VisaoCarteira } from '@/lib/metricas/carteira';
 
 /**
@@ -14,14 +35,13 @@ import type { LinhaEstadoCarteira, VisaoCarteira } from '@/lib/metricas/carteira
  * fronteira sem motivo.
  *
  * ---------------------------------------------------------------------------
- * Por que não é uma grade de cartões de métrica
+ * Números de relance e duas tabelas
  * ---------------------------------------------------------------------------
  * Carteira é composição e movimento, e as duas perguntas da equipe são "como
- * ela está dividida" e "para onde ela andou". Cartão isolado por número
- * responde nenhuma das duas: ele mostra cinco contagens sem a relação entre
- * elas. Então a tela é uma faixa única com os quatro números que se leem de
- * relance, seguida de duas tabelas — composição por estado e os doze meses —
- * no mesmo vocabulário dos relatórios financeiros, que a equipe já lê.
+ * ela está dividida" e "para onde ela andou". Os quatro números de relance
+ * ficam em cartões de KPI (o desenho da identidade nova), e as duas respostas
+ * ficam nas tabelas logo abaixo — composição por estado e os doze meses — no
+ * mesmo vocabulário dos relatórios financeiros, que a equipe já lê.
  *
  * A barra de participação é medida no próprio número (`clientes / total`), e
  * não um gráfico decorativo: ela e a coluna de porcentagem dizem a mesma
@@ -35,18 +55,6 @@ import type { LinhaEstadoCarteira, VisaoCarteira } from '@/lib/metricas/carteira
  * zero — e a tela diz isso com palavras e aponta a fila, em vez de desenhar
  * tabela de zeros. Nenhum valor desta tela é de exemplo.
  */
-
-const CARTAO = 'rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]';
-const CARTAO_TABELA = `min-w-0 overflow-hidden ${CARTAO}`;
-const CABECALHO_CARTAO =
-  'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-3';
-const TITULO_SECAO = 'text-sm font-medium text-navy';
-const NOTA = 'mt-0.5 text-xs text-muted';
-const TH = 'px-3 py-2 text-left font-medium text-muted';
-const TH_NUM = 'px-3 py-2 text-right font-medium text-muted';
-const TD = 'px-3 py-2.5 text-ink-soft';
-const TD_NUM = 'whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-ink-soft';
-const TD_NUM_FORTE = 'whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-navy';
 
 function sinal(valor: number): string {
   if (valor > 0) return `+${valor}`;
@@ -71,8 +79,8 @@ export function DashboardCarteira({ visao }: DashboardCarteiraProps) {
         </div>
       )}
 
-      <p className="flex items-start gap-2 text-xs text-muted">
-        <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <p className={`flex items-start gap-2 ${TIPO.legenda}`}>
+        <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>
           Os números são contagem do que a plataforma registrou, lidos no momento em que esta
           página abriu. Não há meta, projeção nem valor de exemplo nesta tela. O dia de referência
@@ -88,9 +96,8 @@ export function DashboardCarteira({ visao }: DashboardCarteiraProps) {
 // ---------------------------------------------------------------------------
 
 /**
- * Faixa única dividida, e não quatro cartões: os quatro números são leituras
- * da mesma carteira, e separá-los em caixas sugeriria quatro assuntos. Mesma
- * decisão da faixa dos relatórios financeiros.
+ * Os quatro números de relance da carteira, em cartões de KPI, com a nota que
+ * diz o que a carteira conta logo abaixo deles.
  */
 function Totais({ visao }: { visao: VisaoCarteira }) {
   const ativos = visao.estados.find((e) => e.estado === 'ATIVO')?.clientes ?? 0;
@@ -151,43 +158,22 @@ function Totais({ visao }: { visao: VisaoCarteira }) {
   ];
 
   return (
-    <div className={CARTAO}>
-      <dl className="grid grid-cols-1 divide-y divide-line sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4">
-        {itens.map((item, indice) => (
-          <div
+    <div className="space-y-3">
+      <GradeDeIndicadores>
+        {itens.map((item) => (
+          <Indicador
             key={item.rotulo}
-            className={[
-              'min-w-0 px-4 py-3.5',
-              indice % 2 === 1 ? 'sm:border-l sm:border-line' : '',
-              indice >= 2 ? 'sm:border-t sm:border-line lg:border-t-0' : '',
-              indice > 0 ? 'lg:border-l lg:border-line' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-          >
-            <dt className="text-xs font-medium uppercase tracking-wide text-muted">
-              {item.rotulo}
-            </dt>
-            <dd
-              className={[
-                'mt-1 break-words font-display tabular-nums tracking-[-0.02em]',
-                item.destaque ? 'text-2xl font-semibold' : 'text-xl font-medium',
-                item.alarme ? 'text-danger' : 'text-navy',
-              ].join(' ')}
-            >
-              {item.valor}
-            </dd>
-            <p className={NOTA}>{item.detalhe}</p>
-          </div>
+            rotulo={item.rotulo}
+            valor={item.valor}
+            detalhe={item.detalhe}
+            alerta={item.alarme}
+          />
         ))}
-      </dl>
-      <p className="border-t border-line px-4 py-2 text-xs text-muted">
+      </GradeDeIndicadores>
+      <p className={TIPO.legenda}>
         A carteira conta só empresa já promovida a cliente. Quem está na fila de análise comercial
         é interessado e aparece em{' '}
-        <Link
-          href="/admin/interessados"
-          className="font-medium text-ink-soft underline decoration-line-strong decoration-1 underline-offset-2 transition-colors duration-150 hover:text-navy hover:decoration-coral"
-        >
+        <Link href="/admin/interessados" className={LINK}>
           Interessados
         </Link>
         .
@@ -203,24 +189,24 @@ function Totais({ visao }: { visao: VisaoCarteira }) {
 function Composicao({ visao }: { visao: VisaoCarteira }) {
   return (
     <section className={CARTAO_TABELA} aria-labelledby="exec-composicao">
-      <div className={CABECALHO_CARTAO}>
+      <div className={CARTAO_CABECALHO}>
         <div className="min-w-0">
-          <h2 id="exec-composicao" className={TITULO_SECAO}>
+          <h2 id="exec-composicao" className={CARTAO_TITULO}>
             Composição da carteira
           </h2>
-          <p className={NOTA}>Os cinco estados, inclusive os que não têm ninguém hoje.</p>
+          <p className={CARTAO_SUBTITULO}>Os cinco estados, inclusive os que não têm ninguém hoje.</p>
         </div>
-        <p className="shrink-0 text-xs tabular-nums text-muted">
+        <p className={CARTAO_META}>
           {visao.clientes} {visao.clientes === 1 ? 'cliente' : 'clientes'}
         </p>
       </div>
 
       <div className="min-w-0 overflow-x-auto">
-        <table className="w-full min-w-[22rem] border-collapse text-sm">
+        <table className={`${TABELA} min-w-[22rem]`}>
           <caption className="sr-only">
             Clientes por estado, com a participação de cada estado na carteira.
           </caption>
-          <thead className="border-b border-line bg-surface-sunken text-xs">
+          <thead className={THEAD}>
             <tr>
               <th scope="col" className={TH}>
                 Estado
@@ -233,14 +219,14 @@ function Composicao({ visao }: { visao: VisaoCarteira }) {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody>
             {visao.estados.map((linha) => (
               <LinhaDoEstado key={linha.estado} linha={linha} />
             ))}
           </tbody>
-          <tfoot className="border-t border-line bg-surface-sunken">
-            <tr>
-              <th scope="row" className={`${TH} text-ink`}>
+          <tfoot className={TFOOT}>
+            <tr className={TR_PE}>
+              <th scope="row" className={`${TH} text-fx-text-1`}>
                 Total
               </th>
               <td className={TD_NUM_FORTE}>{visao.clientes}</td>
@@ -257,24 +243,24 @@ function LinhaDoEstado({ linha }: { linha: LinhaEstadoCarteira }) {
   const vazia = linha.clientes === 0;
 
   return (
-    <tr>
+    <tr className={TR}>
       <td className={TD}>
-        <span className={vazia ? 'text-muted' : 'font-medium text-ink'}>
+        <span className={vazia ? 'text-fx-text-2' : 'font-medium text-fx-text-1'}>
           {linha.rotuloExecutivo}
         </span>
         {linha.rotuloExecutivo === linha.rotulo ? null : (
-          <span className="ml-1.5 text-xs text-muted">({linha.rotulo})</span>
+          <span className={`ml-1.5 ${TIPO.legenda}`}>({linha.rotulo})</span>
         )}
       </td>
       <td className={vazia ? TD_NUM : TD_NUM_FORTE}>{linha.clientes}</td>
       <td className={TD_NUM}>
         <div className="flex items-center justify-end gap-2">
           <span
-            className="h-1.5 w-12 shrink-0 overflow-hidden rounded-full bg-line"
+            className="h-1.5 w-12 shrink-0 overflow-hidden rounded-fx-pill bg-fx-border"
             aria-hidden="true"
           >
             <span
-              className="block h-full rounded-full bg-navy/70"
+              className="block h-full rounded-fx-pill bg-fx-brand-blue"
               style={{ width: `${Math.round(linha.participacao * 100)}%` }}
             />
           </span>
@@ -294,27 +280,27 @@ function LinhaDoEstado({ linha }: { linha: LinhaEstadoCarteira }) {
 function Evolucao({ visao }: { visao: VisaoCarteira }) {
   return (
     <section className={CARTAO_TABELA} aria-labelledby="exec-evolucao">
-      <div className={CABECALHO_CARTAO}>
+      <div className={CARTAO_CABECALHO}>
         <div className="min-w-0">
-          <h2 id="exec-evolucao" className={TITULO_SECAO}>
+          <h2 id="exec-evolucao" className={CARTAO_TITULO}>
             Evolução mensal
           </h2>
-          <p className={NOTA}>
+          <p className={CARTAO_SUBTITULO}>
             Entrada é promoção a cliente; saída é encerramento registrado. O churn do mês é a saída
             sobre a base do primeiro dia dele.
           </p>
         </div>
-        <p className="shrink-0 text-xs tabular-nums text-muted">
+        <p className={CARTAO_META}>
           {visao.novosNoPeriodo} entradas · {visao.saidasNoPeriodo} saídas
         </p>
       </div>
 
       <div className="min-w-0 overflow-x-auto">
-        <table className="w-full min-w-[32rem] border-collapse text-sm">
+        <table className={`${TABELA} min-w-[32rem]`}>
           <caption className="sr-only">
             Entradas, saídas, saldo, base inicial e churn de cada um dos últimos doze meses.
           </caption>
-          <thead className="border-b border-line bg-surface-sunken text-xs">
+          <thead className={THEAD}>
             <tr>
               <th scope="col" className={TH}>
                 Mês
@@ -336,31 +322,33 @@ function Evolucao({ visao }: { visao: VisaoCarteira }) {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody>
             {visao.evolucao.map((linha, indice) => {
               const ultimo = indice === visao.evolucao.length - 1;
               const semMovimento = linha.entradas === 0 && linha.saidas === 0;
               return (
-                <tr key={linha.mes} className={ultimo ? 'bg-surface-sunken/60' : undefined}>
+                <tr key={linha.mes} className={ultimo ? `${TR} bg-fx-bg` : TR}>
                   <th
                     scope="row"
-                    className={`whitespace-nowrap px-3 py-2.5 text-left font-normal ${
-                      ultimo ? 'font-medium text-navy' : 'text-ink-soft'
+                    className={`px-4 text-left ${
+                      ultimo ? 'font-semibold text-fx-text-1' : 'font-normal text-fx-text-1'
                     }`}
                   >
-                    {mesBR(linha.mes)}
-                    {ultimo ? <span className="ml-1.5 text-xs text-muted">mês atual</span> : null}
+                    {/* O mês não quebra; "mês atual" desce para baixo dele quando
+                        a coluna aperta (a 1280, ao lado da composição), em vez
+                        de a tabela rolar dentro do cartão. */}
+                    <span className="whitespace-nowrap">{mesBR(linha.mes)}</span>
+                    {ultimo ? (
+                      <>
+                        {' '}
+                        <span className={`whitespace-nowrap font-normal ${TIPO.legenda}`}>
+                          mês atual
+                        </span>
+                      </>
+                    ) : null}
                   </th>
                   <td className={semMovimento ? TD_NUM : TD_NUM_FORTE}>{linha.entradas}</td>
-                  <td
-                    className={
-                      linha.saidas > 0
-                        ? 'whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-danger'
-                        : TD_NUM
-                    }
-                  >
-                    {linha.saidas}
-                  </td>
+                  <td className={linha.saidas > 0 ? TD_NUM_PERIGO : TD_NUM}>{linha.saidas}</td>
                   <td className={TD_NUM}>{semMovimento ? '—' : sinal(linha.saldo)}</td>
                   <td className={TD_NUM}>{linha.baseInicial}</td>
                   <td className={TD_NUM}>{porcentagem(linha.churn)}</td>
@@ -389,7 +377,7 @@ function CarteiraVazia() {
       <p className="mt-2">
         <Link
           href="/admin/interessados"
-          className="group inline-flex items-center gap-1.5 font-medium text-navy underline decoration-line-strong decoration-1 underline-offset-2 transition-colors duration-150 hover:decoration-coral"
+          className={`group relative inline-flex items-center gap-1.5 ${LINK} after:absolute after:inset-x-0 after:-inset-y-2`}
         >
           Ver a fila de interessados
           <ArrowRight

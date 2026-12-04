@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeft, EyeOff, Lock, Paperclip, Send } from 'lucide-react';
 import { Aviso } from '@/components/ui/Aviso';
 import { AreaTexto } from '@/components/ui/AreaTexto';
-import { Botao } from '@/components/ui/Botao';
+import { Botao, classesBotao } from '@/components/ui/Botao';
 import { Etiqueta } from '@/components/ui/Etiqueta';
 import { Radio } from '@/components/ui/Radio';
 import { Selecao } from '@/components/ui/Selecao';
@@ -23,6 +23,40 @@ import {
 import { ROTULO_SITUACAO_SLA } from '@/lib/suporte/sla';
 import type { ChamadoDaFila as Chamado } from '@/lib/suporte/fila';
 import { tomDaPrioridade, tomDoSla, tomDoStatusTicket } from './SuporteTom';
+import {
+  CARTAO,
+  CARTAO_LATERAL,
+  CARTAO_LATERAL_TITULO,
+  LINK,
+  NOTA,
+  PAGINA_APOIO,
+  ROTULO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TEXTO_APOIO,
+  TIPO,
+  TRILHA_DETALHE,
+  TRILHA_ITEM,
+  TRILHA_PONTO,
+  TRILHA_TITULO,
+  VAZIO,
+} from './estilo';
+
+/** Cartão da coluna principal, com a barra de seção do canvas no título. */
+const CARTAO_PRINCIPAL = cn(CARTAO, 'flex flex-col gap-4 p-5 sm:p-6');
+
+/** Texto que alguém escreveu (relato, mensagem): 14/22 em text-1. */
+const TEXTO_ESCRITO =
+  'whitespace-pre-wrap break-words text-[14px] leading-[22px] text-fx-text-1';
+
+/**
+ * Link de anexo: magenta, com o nome sublinhado e o tamanho ao lado, 36 px de
+ * alvo. O sublinhado vai só no nome, que é o que a pessoa clica para baixar.
+ */
+const LINK_ANEXO =
+  'inline-flex min-h-9 items-center gap-2 rounded-fx-sm text-[13px] font-medium text-fx-brand-magenta transition-colors duration-150 hover:text-fx-brand-magenta-strong';
+const LINK_ANEXO_NOME = 'break-all underline decoration-1 underline-offset-2';
+const LINK_ANEXO_TAMANHO = 'shrink-0 text-[12px] font-normal text-fx-text-2';
 
 export type AcaoDaFila = (anterior: EstadoFila, dados: FormData) => Promise<EstadoFila>;
 
@@ -105,10 +139,12 @@ function Cartao({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <h2 className="text-[0.9375rem] font-semibold tracking-[-0.01em] text-navy">{titulo}</h2>
-      {apoio ? <p className="mt-1 text-xs leading-relaxed text-muted">{apoio}</p> : null}
-      <div className="mt-3">{children}</div>
+    <section className={CARTAO_LATERAL}>
+      <div>
+        <h2 className={CARTAO_LATERAL_TITULO}>{titulo}</h2>
+        {apoio ? <p className={cn('mt-1', NOTA)}>{apoio}</p> : null}
+      </div>
+      <div>{children}</div>
     </section>
   );
 }
@@ -138,8 +174,8 @@ function BlocoDeSla({ chamado }: { chamado: Chamado }) {
     return (
       <Cartao titulo="Prazo de SLA">
         <Etiqueta tom="neutro">SLA não definido</Etiqueta>
-        <p className="mt-2 text-[0.8125rem] leading-relaxed text-muted">{chamado.sla.motivo}</p>
-        <p className="mt-2 text-xs leading-relaxed text-muted">
+        <p className={cn('mt-2', TEXTO_APOIO)}>{chamado.sla.motivo}</p>
+        <p className={cn('mt-2', NOTA)}>
           Nenhum prazo é mostrado ao cliente enquanto não houver política: prazo inventado é
           promessa que ninguém fez.
         </p>
@@ -162,17 +198,17 @@ function BlocoDeSla({ chamado }: { chamado: Chamado }) {
         {ROTULO_SITUACAO_SLA[situacao]}
       </Etiqueta>
 
-      <dl className="mt-3 space-y-3 text-[0.8125rem]">
+      <dl className="mt-3 space-y-3 text-[13px] leading-[18px]">
         <div>
-          <dt className="font-medium text-ink-soft">Primeira resposta</dt>
-          <dd className="text-muted">
+          <dt className="font-semibold text-fx-text-1">Primeira resposta</dt>
+          <dd className="mt-0.5 text-fx-text-2">
             <span className="tabular-nums">{primeiraResposta.prazoTexto}</span> ·{' '}
             {primeiraResposta.frase}
           </dd>
         </div>
         <div>
-          <dt className="font-medium text-ink-soft">Resolução</dt>
-          <dd className="text-muted">
+          <dt className="font-semibold text-fx-text-1">Resolução</dt>
+          <dd className="mt-0.5 text-fx-text-2">
             <span className="tabular-nums">{resolucao.prazoTexto}</span> · {resolucao.frase}
           </dd>
         </div>
@@ -200,7 +236,7 @@ function Atribuicao({
   if (chamado.status === 'FECHADO') {
     return (
       <Cartao titulo="Responsável">
-        <p className="text-[0.8125rem] leading-relaxed text-muted">
+        <p className={TEXTO_APOIO}>
           {chamado.responsavel === null
             ? 'Ninguém chegou a pegar este chamado.'
             : `Atendeu: ${chamado.responsavel}.`}{' '}
@@ -213,7 +249,7 @@ function Atribuicao({
   if (!chamado.podeEditar) {
     return (
       <Cartao titulo="Responsável">
-        <p className="text-[0.8125rem] leading-relaxed text-muted">
+        <p className={TEXTO_APOIO}>
           {chamado.responsavel === null
             ? 'Ninguém pegou este chamado.'
             : `Atende: ${chamado.responsavel}.`}{' '}
@@ -270,7 +306,7 @@ function Classificacao({
   if (chamado.status === 'FECHADO') {
     return (
       <Cartao titulo="Classificação">
-        <p className="text-[0.8125rem] leading-relaxed text-muted">
+        <p className={TEXTO_APOIO}>
           Encerrado como{' '}
           {chamado.prioridadeRotulo
             ? `prioridade ${chamado.prioridadeRotulo.toLowerCase()}`
@@ -285,7 +321,7 @@ function Classificacao({
   if (!chamado.podeEditar) {
     return (
       <Cartao titulo="Classificação">
-        <p className="text-[0.8125rem] leading-relaxed text-muted">
+        <p className={TEXTO_APOIO}>
           Classificar a prioridade e mudar o estado exigem a permissão de responder no suporte, que
           o seu perfil não tem.
         </p>
@@ -391,14 +427,14 @@ function Escrita({
   }
 
   return (
-    <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5">
-      <h2 className="text-[0.9375rem] font-semibold tracking-[-0.01em] text-navy">
-        Escrever no chamado
-      </h2>
+    <section className={CARTAO_PRINCIPAL}>
+      <div className={SECAO_CABECALHO}>
+        <h2 className={SECAO_TITULO}>Escrever no chamado</h2>
+      </div>
 
-      <form ref={formulario} onSubmit={enviar} noValidate className="mt-3 space-y-4">
+      <form ref={formulario} onSubmit={enviar} noValidate className="space-y-4">
         <fieldset className="space-y-2.5 [&_label]:-my-1 [&_label]:py-1.5" disabled={enviando}>
-          <legend className="mb-1 block text-[0.8125rem] font-medium text-ink-soft">
+          <legend className={cn('mb-1', ROTULO)}>
             Quem vai ler
           </legend>
 
@@ -410,7 +446,7 @@ function Escrita({
             onChange={() => setVisibilidade(VISIBILIDADE_DO_CLIENTE)}
           >
             <span className="block">Resposta ao cliente</span>
-            <span className="block text-xs text-muted">
+            <span className={cn('block', TIPO.legenda)}>
               Aparece na Central da empresa, com o seu nome.
             </span>
           </Radio>
@@ -423,7 +459,7 @@ function Escrita({
             onChange={() => setVisibilidade('INTERNA')}
           >
             <span className="block">Comentário interno</span>
-            <span className="block text-xs text-muted">
+            <span className={cn('block', TIPO.legenda)}>
               Fica só entre a equipe da Flex. O cliente não o recebe.
             </span>
           </Radio>
@@ -447,13 +483,10 @@ function Escrita({
         />
 
         <div className="space-y-1.5">
-          <label
-            htmlFor="fila-anexos"
-            className="block text-[0.8125rem] font-medium text-ink-soft"
-          >
+          <label htmlFor="fila-anexos" className={ROTULO}>
             Anexos (opcional)
           </label>
-          <p className="text-xs text-muted">
+          <p className={NOTA}>
             Até {MAX_ANEXOS_DA_FLEX} arquivos, {formatosAceitos}, {tamanhoMaximo} cada. O anexo
             segue a visibilidade escolhida acima.
           </p>
@@ -464,11 +497,11 @@ function Escrita({
             type="file"
             multiple
             disabled={enviando}
-            className="block w-full cursor-pointer rounded-md border border-line-strong bg-surface p-2 text-[0.8125rem] text-ink-soft file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-surface-sunken file:px-3 file:py-1.5 file:text-[0.8125rem] file:font-medium file:text-ink hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15"
+            className="block w-full cursor-pointer rounded-fx-md border border-fx-border-strong bg-fx-surface p-1.5 text-[13px] text-fx-text-2 transition-[border-color,box-shadow] duration-150 file:mr-3 file:cursor-pointer file:rounded-fx-sm file:border-0 file:bg-fx-bg file:px-3 file:py-1.5 file:text-[13px] file:font-semibold file:text-fx-text-1 focus:border-fx-brand-magenta focus:outline-none focus:ring-4 focus:ring-fx-brand-magenta-soft"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 border-t border-fx-border pt-4">
           <Botao type="submit" carregando={enviando} rotuloCarregando="Gravando">
             {publica ? (
               <>
@@ -482,7 +515,7 @@ function Escrita({
               </>
             )}
           </Botao>
-          <p className="text-xs leading-relaxed text-muted">
+          <p className={NOTA}>
             {publica
               ? 'A primeira resposta ao cliente marca o prazo de primeira resposta do SLA.'
               : 'Comentário interno não marca o SLA e não muda o estado do chamado.'}
@@ -508,51 +541,54 @@ function Mensagem({
   const daMensagem = anexos.filter((a) => a.mensagemId === mensagem.id);
 
   return (
-    <li
-      className={cn(
-        'rounded-lg border p-4',
-        // A nota interna é **visivelmente outra coisa**: borda tracejada e sem
-        // sombra, contra a borda cheia e elevada da mensagem que o cliente lê.
-        // Só o fundo mais escuro não bastava — na captura as duas eram o mesmo
-        // cartão com dois cinzas, e aqui confundi-las é escrever ao cliente o
-        // que era recado de equipe.
-        mensagem.interna
-          ? 'border-dashed border-ink/30 bg-surface-sunken'
-          : 'border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]',
-      )}
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p className="text-[0.8125rem] font-medium text-ink">{mensagem.autor}</p>
-        <Etiqueta tom="neutro">{mensagem.daFlex ? 'Flex' : 'Cliente'}</Etiqueta>
-        {mensagem.interna ? (
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-ink-soft">
-            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-            Interno — o cliente não vê
-          </span>
+    // Item da trilha do canvas: ponto, quem e quando, e o texto. A nota interna
+    // é **visivelmente outra coisa**: o texto dela vai numa caixa tracejada, no
+    // fundo da página, contra o texto solto da mensagem que o cliente lê. Só
+    // um cinza diferente não bastava — confundir as duas é escrever ao cliente
+    // o que era recado de equipe.
+    <li className={cn(TRILHA_ITEM, 'first:border-t-0 first:pt-0 last:pb-0')}>
+      <i
+        className={cn(TRILHA_PONTO, mensagem.interna ? 'bg-fx-text-2' : null)}
+        aria-hidden="true"
+      />
+      <div
+        className={cn(
+          'min-w-0 flex-1',
+          mensagem.interna &&
+            'rounded-fx-md border border-dashed border-fx-border-strong bg-fx-bg px-3.5 py-3',
+        )}
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p className={TRILHA_TITULO}>{mensagem.autor}</p>
+          <Etiqueta tom="neutro">{mensagem.daFlex ? 'Flex' : 'Cliente'}</Etiqueta>
+          {mensagem.interna ? (
+            <span className="inline-flex items-center gap-1 text-[12px] font-semibold leading-4 text-fx-text-1">
+              <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+              Interno — o cliente não vê
+            </span>
+          ) : null}
+          <time className={cn('ml-auto tabular-nums', TRILHA_DETALHE)}>{mensagem.quando}</time>
+        </div>
+
+        <p className={cn('mt-2', TEXTO_ESCRITO)}>{mensagem.corpo}</p>
+
+        {daMensagem.length > 0 ? (
+          <ul className="mt-2.5 border-t border-fx-border pt-1.5">
+            {daMensagem.map((anexo) => (
+              <li key={anexo.id}>
+                <a
+                  href={`${rotaAnexo}&anexo=${encodeURIComponent(anexo.id)}`}
+                  className={LINK_ANEXO}
+                >
+                  <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className={LINK_ANEXO_NOME}>{anexo.nome}</span>
+                  <span className={LINK_ANEXO_TAMANHO}>{anexo.tamanho}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
         ) : null}
-        <time className="ml-auto text-xs tabular-nums text-muted">{mensagem.quando}</time>
       </div>
-
-      <p className="mt-2 whitespace-pre-wrap break-words text-[0.9375rem] leading-relaxed text-ink-soft">
-        {mensagem.corpo}
-      </p>
-
-      {daMensagem.length > 0 ? (
-        <ul className="mt-3 space-y-1.5 border-t border-line pt-3">
-          {daMensagem.map((anexo) => (
-            <li key={anexo.id}>
-              <a
-                href={`${rotaAnexo}&anexo=${encodeURIComponent(anexo.id)}`}
-                className="inline-flex items-center gap-2 rounded text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
-              >
-                <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="break-all">{anexo.nome}</span>
-                <span className="shrink-0 text-xs font-normal text-muted">{anexo.tamanho}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      ) : null}
     </li>
   );
 }
@@ -581,70 +617,68 @@ export function ChamadoDaFila({
   const anexosDaAbertura = chamado.anexos.filter((a) => a.mensagemId === null);
 
   return (
-    <div className="mx-auto w-full max-w-[82rem] space-y-6">
-      <div className="space-y-3">
+    <div className="flex flex-col gap-5">
+      {/* O "voltar" do canvas fica ao lado do título, como na ficha do cliente,
+          com o texto que a tela já tinha. */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
         <Link
           href={rotaFila}
-          className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-muted underline-offset-4 transition-colors duration-150 hover:text-ink hover:underline"
+          className={cn(classesBotao({ variante: 'neutro', tamanho: 'md' }), 'shrink-0')}
         >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           Voltar à fila
         </Link>
 
-        <div className="space-y-1">
-          <p className="text-xs font-medium tabular-nums text-muted">{chamado.codigo}</p>
-          <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-            {chamado.assunto}
-          </h1>
-          <p className="text-[0.8125rem] leading-relaxed text-muted">
+        <div className="min-w-0 flex-1 basis-[240px]">
+          <p className={cn('font-semibold tabular-nums', TIPO.legenda)}>{chamado.codigo}</p>
+          <h1 className={cn('mt-0.5 [overflow-wrap:anywhere]', TIPO.h1)}>{chamado.assunto}</h1>
+          <p className={cn(PAGINA_APOIO, '[overflow-wrap:anywhere]')}>
             {chamado.razaoSocial} · {chamado.categoriaRotulo} · aberto em{' '}
             <span className="tabular-nums">{chamado.abertoEm}</span>
             {chamado.abertoPor ? ` por ${chamado.abertoPor}` : ''}
           </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Etiqueta tom={tomDoStatusTicket(chamado.status)}>{chamado.statusRotulo}</Etiqueta>
-          {chamado.prioridade === null ? (
-            <Etiqueta tom="informacao">Prioridade a classificar</Etiqueta>
-          ) : (
-            <Etiqueta tom={tomDaPrioridade(chamado.prioridade)}>
-              Prioridade {chamado.prioridadeRotulo?.toLowerCase()}
-            </Etiqueta>
-          )}
-          {chamado.sla.definido ? (
-            <Etiqueta tom={tomDoSla(chamado.sla.situacao)}>
-              {ROTULO_SITUACAO_SLA[chamado.sla.situacao]}
-            </Etiqueta>
-          ) : (
-            <Etiqueta tom="neutro">SLA não definido</Etiqueta>
-          )}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Etiqueta tom={tomDoStatusTicket(chamado.status)}>{chamado.statusRotulo}</Etiqueta>
+            {chamado.prioridade === null ? (
+              <Etiqueta tom="informacao">Prioridade a classificar</Etiqueta>
+            ) : (
+              <Etiqueta tom={tomDaPrioridade(chamado.prioridade)}>
+                Prioridade {chamado.prioridadeRotulo?.toLowerCase()}
+              </Etiqueta>
+            )}
+            {chamado.sla.definido ? (
+              <Etiqueta tom={tomDoSla(chamado.sla.situacao)}>
+                {ROTULO_SITUACAO_SLA[chamado.sla.situacao]}
+              </Etiqueta>
+            ) : (
+              <Etiqueta tom="neutro">SLA não definido</Etiqueta>
+            )}
+          </div>
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(18rem,1fr)]">
-        <div className="space-y-4">
-          <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:p-5">
-            <h2 className="text-[0.9375rem] font-semibold tracking-[-0.01em] text-navy">
-              O que o cliente relatou
-            </h2>
-            <p className="mt-2 whitespace-pre-wrap break-words text-[0.9375rem] leading-relaxed text-ink-soft">
-              {chamado.descricao}
-            </p>
+      {/* Duas colunas a partir de 1024 px, como antes; a partir de 1280 a
+          lateral fica com os 340 px do canvas. */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(18rem,1fr)] xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-5">
+          <section className={CARTAO_PRINCIPAL}>
+            <div className={SECAO_CABECALHO}>
+              <h2 className={SECAO_TITULO}>O que o cliente relatou</h2>
+            </div>
+            <p className={TEXTO_ESCRITO}>{chamado.descricao}</p>
 
             {anexosDaAbertura.length > 0 ? (
-              <ul className="mt-3 space-y-1.5 border-t border-line pt-3">
+              <ul className="border-t border-fx-border pt-1.5">
                 {anexosDaAbertura.map((anexo) => (
                   <li key={anexo.id}>
                     <a
                       href={`${rotaAnexo}&anexo=${encodeURIComponent(anexo.id)}`}
-                      className="inline-flex items-center gap-2 rounded text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
+                      className={LINK_ANEXO}
                     >
                       <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span className="break-all">{anexo.nome}</span>
-                      <span className="shrink-0 text-xs font-normal text-muted">
-                        {anexo.tamanho}
-                      </span>
+                      <span className={LINK_ANEXO_NOME}>{anexo.nome}</span>
+                      <span className={LINK_ANEXO_TAMANHO}>{anexo.tamanho}</span>
                     </a>
                   </li>
                 ))}
@@ -652,17 +686,17 @@ export function ChamadoDaFila({
             ) : null}
           </section>
 
-          <section className="space-y-3">
-            <h2 className="text-[0.9375rem] font-semibold tracking-[-0.01em] text-navy">
-              Histórico
-            </h2>
+          <section className={CARTAO_PRINCIPAL}>
+            <div className={SECAO_CABECALHO}>
+              <h2 className={SECAO_TITULO}>Histórico</h2>
+            </div>
             {chamado.historico.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-line-strong bg-surface-sunken/40 px-4 py-6 text-center text-[0.8125rem] leading-relaxed text-muted">
+              <p className={cn(VAZIO, 'py-6')}>
                 Ninguém escreveu neste chamado ainda. A primeira resposta ao cliente marca o prazo
                 de primeira resposta do SLA.
               </p>
             ) : (
-              <ul className="space-y-3">
+              <ul>
                 {chamado.historico.map((mensagem) => (
                   <Mensagem
                     key={mensagem.id}
@@ -684,7 +718,7 @@ export function ChamadoDaFila({
           />
         </div>
 
-        <div className="space-y-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <BlocoDeSla chamado={chamado} />
           <Atribuicao chamado={chamado} tokenCsrf={tokenCsrf} acao={acaoAtribuir} />
           <Classificacao
@@ -694,21 +728,23 @@ export function ChamadoDaFila({
             prioridades={prioridades}
           />
           <Cartao titulo="Empresa">
-            <dl className="space-y-2 text-[0.8125rem]">
+            <dl className="space-y-2.5 text-[13px] leading-[18px]">
               <div>
-                <dt className="font-medium text-ink-soft">Razão social</dt>
-                <dd className="break-words text-muted">{chamado.razaoSocial}</dd>
+                <dt className="text-fx-text-2">Razão social</dt>
+                <dd className="mt-0.5 break-words font-medium text-fx-text-1">
+                  {chamado.razaoSocial}
+                </dd>
               </div>
               <div>
-                <dt className="font-medium text-ink-soft">CNPJ</dt>
-                <dd className="tabular-nums text-muted">
+                <dt className="text-fx-text-2">CNPJ</dt>
+                <dd className="mt-0.5 font-medium tabular-nums text-fx-text-1">
                   {chamado.cnpjFormatado ?? 'não informado'}
                 </dd>
               </div>
             </dl>
             <Link
               href={`/admin/clientes/${chamado.organizationId}`}
-              className="mt-3 inline-flex text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
+              className={cn(LINK, 'mt-1.5 inline-flex min-h-9 items-center text-[13px]')}
             >
               Abrir a ficha do cliente
             </Link>

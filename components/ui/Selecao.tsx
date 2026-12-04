@@ -42,12 +42,15 @@ export function Selecao({
 
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-[0.8125rem] font-medium text-ink-soft">
+      <label
+        htmlFor={id}
+        className="block text-[0.8125rem] font-medium text-ink-soft painel:text-[12px] painel:text-fx-text-2"
+      >
         {rotulo}
       </label>
 
       {ajuda ? (
-        <p id={idAjuda} className="text-xs text-muted">
+        <p id={idAjuda} className="text-xs text-muted painel:text-[11px] painel:text-fx-text-2">
           {ajuda}
         </p>
       ) : null}
@@ -62,9 +65,11 @@ export function Selecao({
             'text-[0.9375rem] text-ink',
             'transition-[border-color,box-shadow] duration-150 ease-out',
             'hover:border-line-strong focus:outline-none focus:ring-4',
+            // Painel: mesmas medidas do `Campo` (38 px, raio 10, 13 px).
+            'painel:h-[38px] painel:rounded-fx-md painel:bg-fx-surface painel:text-[13px] painel:text-fx-text-1',
             erro
-              ? 'border-danger focus:border-danger focus:ring-danger/15'
-              : 'border-line-strong focus:border-coral focus:ring-coral/15',
+              ? 'border-danger focus:border-danger focus:ring-danger/15 painel:border-fx-danger painel:focus:border-fx-danger painel:focus:ring-fx-danger-soft'
+              : 'border-line-strong focus:border-coral focus:ring-coral/15 painel:border-fx-border-strong painel:focus:border-fx-brand-magenta painel:focus:ring-fx-brand-magenta-soft',
             className,
           )}
           {...resto}
@@ -82,12 +87,15 @@ export function Selecao({
         </select>
         <ChevronDown
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-3 my-auto h-4 w-4 text-muted"
+          className="pointer-events-none absolute inset-y-0 right-3 my-auto h-4 w-4 text-muted painel:text-fx-text-2"
         />
       </div>
 
       {erro ? (
-        <p id={idErro} className="flex items-start gap-1.5 text-xs font-medium text-danger">
+        <p
+          id={idErro}
+          className="flex items-start gap-1.5 text-xs font-medium text-danger painel:text-fx-danger-strong"
+        >
           <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{erro}</span>
         </p>

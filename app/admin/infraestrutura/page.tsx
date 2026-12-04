@@ -3,7 +3,10 @@ import Link from 'next/link';
 import { InfraInventario, OrdenarInventarioPor } from '@/components/painel/InfraInventario';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
+import { PAGINA_APOIO, PAGINA_CABECALHO, TIPO } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
+import { classesBotao } from '@/components/ui/Botao';
+import { cn } from '@/lib/utils';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { pode } from '@/lib/auth/rbac';
 import { banco } from '@/lib/db/driver';
@@ -77,31 +80,33 @@ export default function InfraestruturaPage({ searchParams }: Params) {
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="mx-auto w-full max-w-[90rem] space-y-6">
-        <div className="space-y-1">
-          <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-            Infraestrutura
-          </h1>
-          <p className="max-w-prose text-sm leading-relaxed text-muted">
-            Os ambientes de cada cliente: onde rodam, por qual endereço respondem, em que estado
-            estão e quem responde por eles. O que aparece aqui foi registrado pela equipe — nenhum
-            número desta tela é estimado.
-          </p>
-          <p className="text-xs text-muted">
-            {pagina.total === 0
-              ? 'Nenhum ambiente neste recorte'
-              : `${pagina.total} ${pagina.total === 1 ? 'ambiente' : 'ambientes'} em ${pagina.empresas} ${
-                  pagina.empresas === 1 ? 'empresa' : 'empresas'
-                }`}
-          </p>
+      <div className="flex flex-col gap-5">
+        {/* Título à esquerda e os atalhos à direita, como em Contas a
+            receber: botões secundários, porque esta tela só lê. */}
+        <div className={PAGINA_CABECALHO}>
+          <div className="min-w-0 flex-1 basis-[320px]">
+            <h1 className={TIPO.h1}>Infraestrutura</h1>
+            <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
+              Os ambientes de cada cliente: onde rodam, por qual endereço respondem, em que estado
+              estão e quem responde por eles. O que aparece aqui foi registrado pela equipe — nenhum
+              número desta tela é estimado.
+            </p>
+            <p className={cn('mt-1.5 tabular-nums', TIPO.legenda)}>
+              {pagina.total === 0
+                ? 'Nenhum ambiente neste recorte'
+                : `${pagina.total} ${pagina.total === 1 ? 'ambiente' : 'ambientes'} em ${pagina.empresas} ${
+                    pagina.empresas === 1 ? 'empresa' : 'empresas'
+                  }`}
+            </p>
+          </div>
           {/* A fila de mudanças é outra permissão (`infra.aprovar`, tarefa
               6.8): quem só lê o inventário não vê o atalho, porque ele levaria
               a uma tela de "sem permissão". */}
-          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
+          <p className="flex flex-wrap items-center gap-2">
             {podeDecidirMudanca(ctx) ? (
               <Link
                 href={ROTA_FILA_MUDANCAS}
-                className="rounded text-[0.8125rem] font-medium text-coral-text underline decoration-coral/35 decoration-1 underline-offset-[3px] transition-colors duration-150 ease-out hover:decoration-coral focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/15"
+                className={classesBotao({ variante: 'neutro', tamanho: 'md' })}
               >
                 Solicitações de mudança
               </Link>
@@ -110,7 +115,7 @@ export default function InfraestruturaPage({ searchParams }: Params) {
                 vale para quem já está aqui (tarefa 6.10). */}
             <Link
               href={ROTA_HISTORICO}
-              className="rounded text-[0.8125rem] font-medium text-coral-text underline decoration-coral/35 decoration-1 underline-offset-[3px] transition-colors duration-150 ease-out hover:decoration-coral focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/15"
+              className={classesBotao({ variante: 'neutro', tamanho: 'md' })}
             >
               Histórico, manutenções e incidentes
             </Link>

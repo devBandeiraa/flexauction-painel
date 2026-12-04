@@ -1,0 +1,53 @@
+/*
+ * Base do Painel Administrativo: o que muda em todo elemento dentro de
+ * `[data-area='painel']`. Só consome `tokens.css`; nenhum valor de cor aqui.
+ */
+
+[data-area='painel'] {
+  /*
+   * `--font` é `Inter,system-ui,sans-serif`, mas o `next/font` (app/layout.tsx)
+   * auto-hospeda a Inter com um nome de família próprio, exposto em
+   * `--fonte-inter`. Sem ele na frente, "Inter" só existiria em quem tem a
+   * fonte instalada — e a CSP (`font-src 'self'`) não deixa buscá-la de fora.
+   */
+  --font-sans: var(--fonte-inter), var(--font);
+  /* Poppins sai do Painel: título também é Inter (`font-display` e h1–h4). */
+  --font-display: var(--fonte-inter), var(--font);
+
+  font-family: var(--font-sans);
+  color: var(--text-1);
+  background-color: var(--bg);
+}
+
+[data-area='painel'] :is(h1, h2, h3, h4) {
+  letter-spacing: normal;
+}
+
+[data-area='painel'] ::selection {
+  background-color: var(--brand-magenta-soft);
+}
+
+[data-area='painel'] :is(input, textarea, select) {
+  caret-color: var(--brand-magenta);
+}
+
+/* Foco visível na cor da marca. Magenta sobre o fundo claro dá 5,1:1. */
+[data-area='painel'] :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--brand-magenta);
+  outline-offset: 2px;
+}
+
+/*
+ * A regra de foco de `app/globals.css` também põe `border-radius: 6px` no
+ * elemento focado (vale para a Central, e fica lá). No Painel isso faria um
+ * botão de raio 10 encolher o canto ao receber foco; aqui o raio do token volta.
+ */
+[data-area='painel'] .rounded-fx-sm:focus-visible { border-radius: var(--radius-sm); }
+[data-area='painel'] .rounded-fx-md:focus-visible { border-radius: var(--radius-md); }
+[data-area='painel'] .rounded-fx-lg:focus-visible { border-radius: var(--radius-lg); }
+[data-area='painel'] .rounded-fx-pill:focus-visible { border-radius: var(--radius-pill); }
+
+/* Na superfície escura (sidebar) o magenta cai para 3,1:1; laranja dá 7,3:1. */
+[data-area='painel'] [data-superficie='escura'] :is(a, button, input, [tabindex]):focus-visible {
+  outline-color: var(--brand-orange);
+}

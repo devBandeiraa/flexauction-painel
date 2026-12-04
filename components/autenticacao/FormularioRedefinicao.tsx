@@ -58,9 +58,9 @@ export function FormularioRedefinicao({
 
   if (estado.concluido) {
     return (
-      <div className="space-y-7">
+      <div className="space-y-7 painel:space-y-4">
         <CabecalhoTarefa titulo="Senha alterada" />
-        <div className="space-y-5">
+        <div className="space-y-5 painel:space-y-3">
           <Aviso tom="sucesso" urgente>
             Sua senha nova já está valendo. As sessões que estavam abertas nesta conta foram
             encerradas — inclusive em outros aparelhos.
@@ -76,12 +76,12 @@ export function FormularioRedefinicao({
 
   if (estado.linkInvalido) {
     return (
-      <div className="space-y-7">
+      <div className="space-y-7 painel:space-y-4">
         <CabecalhoTarefa
           titulo="Este link não vale mais"
           apoio={[estado.erro, saidaLinkInvalido].filter(Boolean).join(' ')}
         />
-        <div className="space-y-5">
+        <div className="space-y-5 painel:space-y-3">
           <Link
             href={rotaRecuperar}
             className={classesBotao({ variante: 'neutro', tamanho: 'lg', largura: 'cheia' })}
@@ -91,7 +91,7 @@ export function FormularioRedefinicao({
           </Link>
           <Link
             href={rotaLogin}
-            className="inline-block text-sm text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+            className="inline-block text-sm text-muted underline-offset-4 transition-colors hover:text-ink hover:underline painel:inline-flex painel:min-h-9 painel:items-center painel:text-[13px] painel:font-medium painel:text-fx-text-2 painel:underline-offset-2 painel:hover:text-fx-text-1"
           >
             Voltar para a entrada
           </Link>
@@ -101,13 +101,13 @@ export function FormularioRedefinicao({
   }
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-7 painel:space-y-4">
       <CabecalhoTarefa
         titulo="Criar uma senha nova"
         apoio={`Conta de ${emailMascarado}. Escolha uma senha que você não use em nenhum outro serviço.`}
       />
 
-      <form action={enviar} className="space-y-5" noValidate>
+      <form action={enviar} className="space-y-5 painel:space-y-4" noValidate>
         <input type="hidden" name="_csrf" value={tokenCsrf} />
         <input type="hidden" name="token" value={token} />
 
@@ -154,12 +154,15 @@ export function FormularioRedefinicao({
           aria-describedby="regras-senha"
         />
 
-        <ul id="regras-senha" className="space-y-1.5 text-xs text-muted">
+        <ul
+          id="regras-senha"
+          className="space-y-1.5 text-xs text-muted painel:space-y-1 painel:text-[12px] painel:leading-[18px] painel:text-fx-text-2"
+        >
           {regras.map((regra) => (
             <li key={regra} className="flex gap-2">
               <span
                 aria-hidden="true"
-                className="mt-[0.4375rem] h-1 w-1 shrink-0 rounded-full bg-line-strong"
+                className="mt-[0.4375rem] h-1 w-1 shrink-0 rounded-full bg-line-strong painel:rounded-fx-pill painel:bg-fx-border-strong"
               />
               {regra}
             </li>
@@ -184,7 +187,7 @@ export function FormularioRedefinicao({
 
         <Link
           href={rotaLogin}
-          className="inline-block text-sm text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+          className="inline-block text-sm text-muted underline-offset-4 transition-colors hover:text-ink hover:underline painel:inline-flex painel:min-h-9 painel:items-center painel:text-[13px] painel:font-medium painel:text-fx-text-2 painel:underline-offset-2 painel:hover:text-fx-text-1"
         >
           Voltar para a entrada
         </Link>

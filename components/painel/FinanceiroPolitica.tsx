@@ -1,6 +1,7 @@
 import * as React from 'react';
-import { CalendarClock, History } from 'lucide-react';
+import { CalendarClock } from 'lucide-react';
 import { Aviso } from '@/components/ui/Aviso';
+import { classesBotao } from '@/components/ui/Botao';
 import { Etiqueta, type TomEtiqueta } from '@/components/ui/Etiqueta';
 import { dataHoraBR } from '@/lib/dominio/formato';
 import {
@@ -17,9 +18,21 @@ import {
   type ItemDoHistorico,
   type PoliticaVigente,
 } from '@/lib/financeiro/interno/politica-inadimplencia';
-
-const classeCampo =
-  'h-10 w-full appearance-none rounded-md border border-line-strong bg-surface px-3 text-[0.9375rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15';
+import { cn } from '@/lib/utils';
+import {
+  CARTAO,
+  CONTROLE,
+  NOTA,
+  ROTULO,
+  SECAO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TEXTO_APOIO,
+  TIPO,
+  TRILHA_DETALHE,
+  TRILHA_ITEM,
+  TRILHA_PONTO,
+} from './estilo';
 
 export type OpcaoDeAlvo = { id: string; rotulo: string };
 
@@ -39,13 +52,18 @@ function SeletorDeAlvo({
   caminho: string;
 }) {
   return (
-    <form method="get" action={caminho} className="space-y-3">
+    <form method="get" action={caminho} className={cn(CARTAO, 'px-5 py-4 sm:px-6')}>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto]">
-        <div className="space-y-1">
-          <label htmlFor="pol-alvo" className="block text-xs font-medium text-muted">
+        <div className="space-y-1.5">
+          <label htmlFor="pol-alvo" className={ROTULO}>
             Política de
           </label>
-          <select id="pol-alvo" name="cliente" defaultValue={alvo} className={classeCampo}>
+          <select
+            id="pol-alvo"
+            name="cliente"
+            defaultValue={alvo}
+            className={cn(CONTROLE, 'px-2.5')}
+          >
             <option value={ALVO_PADRAO_FLEX}>Padrão da Flex (vale para quem não tem a sua)</option>
             {clientes.map((cliente) => (
               <option key={cliente.id} value={cliente.id}>
@@ -57,7 +75,7 @@ function SeletorDeAlvo({
         <div className="flex items-end">
           <button
             type="submit"
-            className="h-10 w-full shrink-0 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25 sm:w-auto"
+            className={cn(classesBotao({ variante: 'neutro', tamanho: 'md' }), 'w-full sm:w-auto')}
           >
             Abrir
           </button>
@@ -73,6 +91,11 @@ const TOM_ACAO: Record<AcaoInadimplencia, TomEtiqueta> = {
   SUSPENDER: 'alerta',
   CANCELAR: 'erro',
 };
+
+/** Rótulo de cada número da política: overline, como o rótulo de KPI. */
+const NUMERO_ROTULO = TIPO.overline;
+/** O número em si: 20/28 bold, um degrau abaixo do valor de KPI. */
+const NUMERO_VALOR = 'mt-1 text-[20px] font-bold leading-7 tabular-nums text-fx-text-1';
 
 /**
  * A política que está valendo para o alvo escolhido, com a régua em dias.
@@ -95,10 +118,12 @@ function Vigente({
 
   if (!politicaEstaDefinida(politica)) {
     return (
-      <section aria-labelledby="vigente-titulo" className="space-y-3">
-        <h2 id="vigente-titulo" className="text-sm font-medium text-navy">
-          Política vigente
-        </h2>
+      <section aria-labelledby="vigente-titulo" className={cn(CARTAO, SECAO, 'p-5 sm:p-6')}>
+        <div className={SECAO_CABECALHO}>
+          <h2 id="vigente-titulo" className={SECAO_TITULO}>
+            Política vigente
+          </h2>
+        </div>
         <Aviso tom="alerta" titulo="Política não definida — nenhuma suspensão acontece">
           {ePadrao
             ? 'Não há padrão da Flex gravado. Enquanto não houver, empresa nenhuma é suspensa nem cancelada por atraso, mesmo com fatura vencida há meses.'
@@ -113,9 +138,9 @@ function Vigente({
   const faixas = faixasDaPolitica(politica);
 
   return (
-    <section aria-labelledby="vigente-titulo" className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="vigente-titulo" className="text-sm font-medium text-navy">
+    <section aria-labelledby="vigente-titulo" className={cn(CARTAO, SECAO, 'p-5 sm:p-6')}>
+      <div className={SECAO_CABECALHO}>
+        <h2 id="vigente-titulo" className={SECAO_TITULO}>
           Política vigente
         </h2>
         <Etiqueta tom={vigente.origem === 'ORGANIZACAO' ? 'informacao' : 'neutro'}>
@@ -132,38 +157,36 @@ function Vigente({
         </Aviso>
       ) : null}
 
-      <dl className="grid grid-cols-1 divide-y divide-line overflow-hidden rounded-lg border border-line-strong bg-surface sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-        <div className="px-4 py-3">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted">Tolerância</dt>
-          <dd className="mt-1 font-display text-lg font-medium tabular-nums text-navy">
+      <dl className="grid grid-cols-1 divide-y divide-fx-border overflow-hidden rounded-fx-md border border-fx-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div className="px-4 py-3.5">
+          <dt className={NUMERO_ROTULO}>Tolerância</dt>
+          <dd className={NUMERO_VALOR}>
             {politica.diasTolerancia} {politica.diasTolerancia === 1 ? 'dia' : 'dias'}
           </dd>
         </div>
-        <div className="px-4 py-3">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted">
-            Cancelamento a partir de
-          </dt>
-          <dd className="mt-1 font-display text-lg font-medium tabular-nums text-navy">
+        <div className="px-4 py-3.5">
+          <dt className={NUMERO_ROTULO}>Cancelamento a partir de</dt>
+          <dd className={NUMERO_VALOR}>
             {politica.diasAteCancelamento}{' '}
             {politica.diasAteCancelamento === 1 ? 'dia' : 'dias'}
           </dd>
         </div>
-        <div className="px-4 py-3">
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted">Reativação</dt>
-          <dd className="mt-1 text-[0.9375rem] font-medium leading-snug text-navy">
+        <div className="px-4 py-3.5">
+          <dt className={NUMERO_ROTULO}>Reativação</dt>
+          <dd className="mt-1 text-[14px] font-semibold leading-5 text-fx-text-1">
             {ROTULO_REATIVACAO[politica.reativacao]}
           </dd>
         </div>
       </dl>
 
-      <div className="overflow-hidden rounded-lg border border-line-strong bg-surface">
-        <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
-          <CalendarClock className="h-4 w-4 text-ink-soft" aria-hidden="true" />
-          <h3 className="text-[0.8125rem] font-medium text-ink">
+      <div className="overflow-hidden rounded-fx-md border border-fx-border">
+        <div className="flex items-center gap-2 border-b border-fx-border bg-fx-bg px-4 py-2.5">
+          <CalendarClock className="h-4 w-4 text-fx-text-2" aria-hidden="true" />
+          <h3 className="text-[13px] font-semibold leading-[18px] text-fx-text-1">
             O que vale em cada dia de atraso
           </h3>
         </div>
-        <ol className="divide-y divide-line">
+        <ol className="divide-y divide-fx-border">
           {faixas.map((faixa) => (
             <li key={faixa.acao} className="flex flex-col gap-1.5 px-4 py-3 sm:flex-row sm:gap-4">
               {/* Coluna empilhada, e não em linha: com a etiqueta e os dias
@@ -173,17 +196,17 @@ function Vigente({
                 <Etiqueta tom={TOM_ACAO[faixa.acao]}>
                   {ROTULO_ACAO_INADIMPLENCIA[faixa.acao]}
                 </Etiqueta>
-                <span className="text-xs font-medium tabular-nums text-ink-soft">
+                <span className="text-[12px] font-medium leading-4 tabular-nums text-fx-text-1">
                   {faixa.dias}
                 </span>
               </div>
-              <p className="text-[0.8125rem] leading-relaxed text-muted">{faixa.frase}</p>
+              <p className={TEXTO_APOIO}>{faixa.frase}</p>
             </li>
           ))}
         </ol>
       </div>
 
-      <p className="text-xs text-muted">
+      <p className={NOTA}>
         Definida por {politica.definidaPorNome ?? 'usuário removido'} em{' '}
         <span className="tabular-nums">{dataHoraBR(politica.definidaEm)}</span>. Os dias contam
         corridos, do vencimento da fatura.
@@ -209,38 +232,51 @@ function valorNaTrilha(valor: string | null): string {
  * Só as linhas **de campo** entram na lista: o evento de resumo da mesma
  * gravação existe na trilha e seria uma linha sem conteúdo aqui, repetindo o
  * cabeçalho de quem mudou. Ele volta a importar na auditoria da seção 6.10.
+ *
+ * No desenho da trilha do canvas (ponto, o que mudou, quando e quem), como o
+ * histórico de estado na ficha do cliente. Continua `ul`: a régua acima é a
+ * única `ol` da tela.
  */
 function Historico({ itens }: { itens: readonly ItemDoHistorico[] }) {
   const porCampo = itens.filter((item) => item.campo !== null);
 
   return (
-    <section aria-labelledby="historico-titulo" className="space-y-3">
-      <div className="flex items-center gap-2">
-        <History className="h-4 w-4 text-ink-soft" aria-hidden="true" />
-        <h2 id="historico-titulo" className="text-sm font-medium text-navy">
+    <section aria-labelledby="historico-titulo" className={cn(CARTAO, SECAO, 'p-5 sm:p-6')}>
+      <div className={SECAO_CABECALHO}>
+        <h2 id="historico-titulo" className={SECAO_TITULO}>
           Histórico de alterações
         </h2>
       </div>
 
       {porCampo.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-line-strong bg-surface-sunken px-4 py-6 text-center text-[0.8125rem] text-muted">
+        <p
+          className={cn(
+            'rounded-fx-md border border-dashed border-fx-border-strong bg-fx-bg px-4 py-6 text-center',
+            TEXTO_APOIO,
+          )}
+        >
           Esta política nunca foi alterada por aqui.
         </p>
       ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line-strong bg-surface">
+        <ul className="-mb-3">
           {porCampo.map((item) => (
-            <li key={item.id} className="px-4 py-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                <p className="text-[0.8125rem] text-ink">
-                  <span className="font-medium">{item.rotuloDoCampo}</span>:{' '}
-                  <span className="tabular-nums">{valorNaTrilha(item.de)}</span> →{' '}
-                  <span className="font-medium tabular-nums">{valorNaTrilha(item.para)}</span>
+            <li key={item.id} className={TRILHA_ITEM}>
+              <span className={TRILHA_PONTO} aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                  <p className="text-[13px] leading-[18px] text-fx-text-1">
+                    <span className="font-semibold">{item.rotuloDoCampo}</span>:{' '}
+                    <span className="tabular-nums">{valorNaTrilha(item.de)}</span> →{' '}
+                    <span className="font-semibold tabular-nums">{valorNaTrilha(item.para)}</span>
+                  </p>
+                  <span className={cn('tabular-nums', TIPO.legenda)}>
+                    {dataHoraBR(item.quando)}
+                  </span>
+                </div>
+                <p className={cn('mt-0.5', TRILHA_DETALHE)}>
+                  {item.autor ?? 'Autor removido'} {FRASE_DA_ACAO[item.acao] ?? 'mudou a política'}
                 </p>
-                <span className="text-xs tabular-nums text-muted">{dataHoraBR(item.quando)}</span>
               </div>
-              <p className="mt-0.5 text-xs text-muted">
-                {item.autor ?? 'Autor removido'} {FRASE_DA_ACAO[item.acao] ?? 'mudou a política'}
-              </p>
             </li>
           ))}
         </ul>
@@ -278,11 +314,11 @@ export function Politica({
   const ePadrao = alvo === ALVO_PADRAO_FLEX;
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-5">
       <SeletorDeAlvo alvo={alvo} clientes={clientes} caminho={caminho} />
       <Vigente vigente={vigente} nomeDoAlvo={nomeDoAlvo} ePadrao={ePadrao} />
       {formulario ?? (
-        <p className="text-xs text-muted">
+        <p className={NOTA}>
           Alterar a política exige a permissão de editar o financeiro. O seu perfil só lê.
         </p>
       )}

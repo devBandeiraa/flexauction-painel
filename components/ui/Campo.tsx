@@ -50,14 +50,20 @@ export function Campo({
   return (
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={id} className="min-w-0 [overflow-wrap:anywhere] text-[0.8125rem] font-medium text-ink-soft">
+        <label
+          htmlFor={id}
+          className="min-w-0 [overflow-wrap:anywhere] text-[0.8125rem] font-medium text-ink-soft painel:text-[12px] painel:text-fx-text-2"
+        >
           {rotulo}
         </label>
         {acessorio}
       </div>
 
       {ajuda ? (
-        <p id={idAjuda} className="[overflow-wrap:anywhere] text-xs text-muted">
+        <p
+          id={idAjuda}
+          className="[overflow-wrap:anywhere] text-xs text-muted painel:text-[11px] painel:text-fx-text-2"
+        >
           {ajuda}
         </p>
       ) : null}
@@ -74,12 +80,16 @@ export function Campo({
             'placeholder:text-muted/90',
             'hover:border-line-strong',
             'focus:outline-none focus:ring-4',
+            // Painel: 38 px, raio 10, 13 px (canvas `.input`). O raio vale também
+            // no foco — a regra global de foco põe 6 px e perde para o Painel.
+            'painel:h-[38px] painel:rounded-fx-md painel:bg-fx-surface painel:text-[13px] painel:text-fx-text-1',
+            'painel:placeholder:text-fx-text-2',
             // Campo em erro mantém o vermelho ao receber foco. Trocar para o
             // coral do foco apagaria o estado justamente quando a pessoa volta
             // para consertar o que errou.
             erro
-              ? 'border-danger focus:border-danger focus:ring-danger/15'
-              : 'border-line-strong focus:border-coral focus:ring-coral/15',
+              ? 'border-danger focus:border-danger focus:ring-danger/15 painel:border-fx-danger painel:focus:border-fx-danger painel:focus:ring-fx-danger-soft'
+              : 'border-line-strong focus:border-coral focus:ring-coral/15 painel:border-fx-border-strong painel:focus:border-fx-brand-magenta painel:focus:ring-fx-brand-magenta-soft',
             revelavel && 'pr-11',
             className,
           )}
@@ -91,7 +101,7 @@ export function Campo({
             onClick={() => setRevelada((v) => !v)}
             // `tabIndex={-1}` seria mais cômodo e menos acessível: quem navega
             // por teclado também precisa poder conferir o que digitou.
-            className="absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center rounded-r-md text-muted transition-colors hover:text-ink"
+            className="absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center rounded-r-md text-muted transition-colors hover:text-ink painel:rounded-r-fx-md painel:text-fx-text-2 painel:hover:text-fx-text-1"
             aria-pressed={revelada}
           >
             {revelada ? (
@@ -107,7 +117,10 @@ export function Campo({
       {erro ? (
         // O ícone é o que separa erro de foco sem depender da cor: o anel de
         // foco e a borda de erro vivem na mesma família de vermelho.
-        <p id={idErro} className="flex items-start gap-1.5 text-xs font-medium text-danger">
+        <p
+          id={idErro}
+          className="flex items-start gap-1.5 text-xs font-medium text-danger painel:text-fx-danger-strong"
+        >
           <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{erro}</span>
         </p>

@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import { MolduraPainel } from '@/components/painel/MolduraPainel';
 import { RelatoriosGestao } from '@/components/painel/RelatoriosGestao';
+import { PAGINA_APOIO, PAGINA_CABECALHO, TIPO } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
 import { pode } from '@/lib/auth/rbac';
+import { cn } from '@/lib/utils';
 import { navegacaoDoPainel } from '@/components/painel/navegacao';
 import {
   CHAVES_RELATORIO,
@@ -124,16 +126,16 @@ export default function RelatoriosDeGestaoPage({
 
   return (
     <MolduraPainel {...moldura}>
-      <div className="space-y-5">
-        <div className="space-y-1">
-          <h1 className="font-display text-xl font-semibold tracking-[-0.02em] text-navy sm:text-2xl">
-            Relatórios de gestão
-          </h1>
-          <p className="max-w-prose text-sm leading-relaxed text-muted">
-            Oito leituras da operação, cada uma com período, cliente, status e responsável. Todo
-            número vem de linha que existe no banco: onde falta dado, a célula fica vazia e o rodapé
-            diz o que não foi registrado.
-          </p>
+      <div className="flex flex-col gap-5">
+        <div className={PAGINA_CABECALHO}>
+          <div className="min-w-0">
+            <h1 className={TIPO.h1}>Relatórios de gestão</h1>
+            <p className={cn(PAGINA_APOIO, 'max-w-prose')}>
+              Oito leituras da operação, cada uma com período, cliente, status e responsável. Todo
+              número vem de linha que existe no banco: onde falta dado, a célula fica vazia e o
+              rodapé diz o que não foi registrado.
+            </p>
+          </div>
         </div>
 
         {avisoExportacao ? (

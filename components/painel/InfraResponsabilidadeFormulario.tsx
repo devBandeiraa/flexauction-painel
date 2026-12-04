@@ -20,6 +20,17 @@ import {
   type ItemContratado,
   type ResponsabilidadeFinanceira,
 } from '@/lib/infraestrutura/responsabilidade-tipos';
+import { cn } from '@/lib/utils';
+import { CARTAO, NOTA, SECAO_APOIO, SECAO_TITULO, TEXTO, TEXTO_APOIO } from './estilo';
+
+/**
+ * Cabeçalho de seção do canvas (`.sec-h`) com o apoio embaixo do título: a
+ * barra de seção ocupa as duas linhas da primeira coluna, e título e apoio
+ * ficam alinhados na segunda. `SECAO_CABECALHO` é de uma linha só; aqui o
+ * apoio já mora dentro do bloco do cabeçalho.
+ */
+const CABECALHO_COM_APOIO =
+  'grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 before:row-span-2 before:mt-0.5 before:h-[18px] before:w-1 before:rounded-fx-pill before:bg-fx-gradient-v';
 
 export type AcaoResponsabilidade = (
   anterior: EstadoResponsabilidade,
@@ -115,12 +126,15 @@ export function InfraResponsabilidadeFormulario({
   const { total, invalido } = totalDigitado(valores);
 
   return (
-    <section aria-labelledby="resp-form-titulo" className="space-y-4">
-      <div className="space-y-1">
-        <h2 id="resp-form-titulo" className="text-sm font-medium text-navy">
+    <section
+      aria-labelledby="resp-form-titulo"
+      className={cn(CARTAO, 'flex flex-col gap-4 p-5 sm:p-6')}
+    >
+      <div className={CABECALHO_COM_APOIO}>
+        <h2 id="resp-form-titulo" className={SECAO_TITULO}>
           Alterar quem paga a infraestrutura
         </h2>
-        <p className="max-w-prose text-[0.8125rem] leading-relaxed text-muted">
+        <p className={cn('max-w-prose', SECAO_APOIO)}>
           A escolha muda o que o cliente vê na Central. Toda alteração fica na trilha de auditoria
           com autor, data, valor anterior e valor novo.
         </p>
@@ -133,7 +147,7 @@ export function InfraResponsabilidadeFormulario({
       ) : null}
 
       {estado.gravado ? (
-        <div ref={confirmacao} tabIndex={-1} className="outline-none">
+        <div ref={confirmacao} tabIndex={-1} className="focus-visible:outline-none">
           <Aviso tom="sucesso" titulo="Gravado">
             {ROTULO_RESPONSABILIDADE_FORM[estado.gravado.modelo]}
             {estado.gravado.valoresApagados > 0
@@ -145,19 +159,21 @@ export function InfraResponsabilidadeFormulario({
         </div>
       ) : null}
 
-      <form action={enviar} className="space-y-5 rounded-lg border border-line-strong bg-surface p-4 sm:p-5">
+      <form action={enviar} className="space-y-5">
         <input type="hidden" name={CAMPO_RESPONSABILIDADE.csrf} value={tokenCsrf} />
         <input type="hidden" name={CAMPO_RESPONSABILIDADE.empresa} value={empresa} />
 
-        <fieldset className="space-y-3">
-          <legend className="text-[0.8125rem] font-medium text-ink-soft">
+        <fieldset className="space-y-2.5">
+          <legend className="mb-2.5 text-[13px] font-semibold leading-[18px] text-fx-text-1">
             Quem contrata e paga o provedor
           </legend>
 
+          {/* Opção marcada em magenta, como a escolha em pílula do Painel: a
+              borda e o fundo suave dizem qual modelo vale, além do rádio. */}
           {(['CLIENTE_DIRETO', 'FATURADO_FLEX'] as const).map((opcao) => (
             <div
               key={opcao}
-              className="rounded-md border border-line bg-surface-sunken px-3.5 py-3 transition-colors duration-150 has-[:checked]:border-coral/40 has-[:checked]:bg-coral/[0.06]"
+              className="rounded-fx-md border border-fx-border bg-fx-bg px-3.5 py-3 transition-colors duration-150 has-[:checked]:border-fx-brand-magenta has-[:checked]:bg-fx-brand-magenta-soft"
             >
               <Radio
                 id={`resp-${opcao}`}
@@ -166,13 +182,13 @@ export function InfraResponsabilidadeFormulario({
                 checked={escolhido === opcao}
                 onChange={() => setEscolhido(opcao)}
               >
-                <span className="block font-medium text-ink">
+                <span className="block font-semibold text-fx-text-1">
                   {ROTULO_RESPONSABILIDADE_FORM[opcao]}
                 </span>
-                <span className="mt-1 block text-xs leading-relaxed text-muted">
+                <span className={cn('mt-1 block', NOTA)}>
                   {EXPLICACAO_RESPONSABILIDADE[opcao]}
                 </span>
-                <span className="mt-1 block text-xs leading-relaxed text-muted">
+                <span className={cn('mt-1 block', NOTA)}>
                   {EXPLICACAO_UPGRADE[opcao]}
                 </span>
               </Radio>
@@ -180,7 +196,7 @@ export function InfraResponsabilidadeFormulario({
           ))}
 
           {campos[CAMPO_RESPONSABILIDADE.modelo] ? (
-            <p role="alert" className="text-xs text-danger">
+            <p role="alert" className="text-[12px] font-medium leading-4 text-fx-danger-strong">
               {campos[CAMPO_RESPONSABILIDADE.modelo]}
             </p>
           ) : null}
@@ -188,17 +204,17 @@ export function InfraResponsabilidadeFormulario({
 
         {escolhido === 'FATURADO_FLEX' ? (
           itens.length === 0 ? (
-            <p className="text-[0.8125rem] leading-relaxed text-muted">
+            <p className={TEXTO_APOIO}>
               Não há recurso contratado para precificar. Registre CPU, memória e armazenamento dos
               ambientes no inventário, e os valores aparecem aqui.
             </p>
           ) : (
             <div className="space-y-4">
               <div className="space-y-1">
-                <h3 className="text-[0.8125rem] font-medium text-ink-soft">
+                <h3 className="text-[13px] font-semibold leading-[18px] text-fx-text-1">
                   Valor mensal de cada item
                 </h3>
-                <p className="max-w-prose text-xs leading-relaxed text-muted">
+                <p className={cn('max-w-prose', NOTA)}>
                   Em reais. Deixe vazio o item cujo valor ainda não foi acordado: o total soma o que
                   está informado e diz que está incompleto, em vez de contar o item como zero.
                 </p>
@@ -224,7 +240,7 @@ export function InfraResponsabilidadeFormulario({
                 ))}
               </div>
 
-              <p className="text-[0.8125rem] text-ink-soft" aria-live="polite">
+              <p className={cn('font-medium tabular-nums', TEXTO)} aria-live="polite">
                 {invalido
                   ? 'Há valor em formato que não dá para somar: confira os campos.'
                   : `Soma do que está digitado: R$ ${centavosParaReais(total)}`}
@@ -255,9 +271,9 @@ export function InfraResponsabilidadeFormulario({
           </Aviso>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 border-t border-fx-border pt-4">
           <Enviar />
-          <p className="text-xs text-muted">
+          <p className={NOTA}>
             O cliente vê a mudança na Central assim que ela é gravada.
           </p>
         </div>

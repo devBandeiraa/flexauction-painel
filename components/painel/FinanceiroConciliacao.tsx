@@ -2,9 +2,37 @@ import * as React from 'react';
 import Link from 'next/link';
 import { PlugZap, ScanSearch, TriangleAlert } from 'lucide-react';
 import { Aviso } from '@/components/ui/Aviso';
+import { Botao } from '@/components/ui/Botao';
 import { Etiqueta } from '@/components/ui/Etiqueta';
 import { TOM_SITUACAO_COBRANCA } from '@/components/ui/tom-financeiro';
 import { cn } from '@/lib/utils';
+import {
+  CARTAO,
+  CARTAO_CABECALHO,
+  CARTAO_META,
+  CARTAO_RODAPE,
+  CARTAO_SUBTITULO,
+  CARTAO_TABELA,
+  CARTAO_TITULO,
+  CONTROLE,
+  LINK_BOTAO_SM,
+  NOTA,
+  ROTULO,
+  TABELA,
+  TD,
+  TD_NUM,
+  TD_NUM_PERIGO,
+  TD_SECUNDARIO,
+  TEXTO,
+  TEXTO_APOIO,
+  TH,
+  TH_NUM,
+  THEAD,
+  TIPO,
+  TR,
+  VAZIO,
+  VAZIO_TITULO,
+} from './estilo';
 import { dataBR } from '@/lib/dominio/formato';
 import { formatarReais } from '@/lib/dominio/dinheiro';
 import { ROTULO_SITUACAO_COBRANCA } from '@/lib/financeiro/interno/contas-tipos';
@@ -33,8 +61,12 @@ export type ConciliacaoProps = {
   podeEditar: boolean;
 };
 
-const classeCampo =
-  'h-10 w-full appearance-none rounded-md border border-line-strong bg-surface px-3 text-[0.9375rem] text-ink transition-[border-color,box-shadow] duration-150 ease-out hover:border-ink/25 focus:border-coral focus:outline-none focus:ring-4 focus:ring-coral/15';
+/** O `select` nativo no controle de 38 px, como nas contas a receber. */
+const classeCampo = cn(CONTROLE, 'px-2.5');
+
+/** Cabeçalho de cartão com ícone à esquerda do título (`.card-h` do canvas). */
+const CABECALHO_COM_ICONE = cn(CARTAO_CABECALHO, 'flex-nowrap items-start justify-start gap-3');
+const ICONE_DO_CABECALHO = 'mt-[3px] h-4 w-4 shrink-0 text-fx-text-2';
 
 /**
  * Recorte da conciliação: cliente e competência, e nada mais.
@@ -47,14 +79,16 @@ function Filtros({ filtro, opcoes, caminho }: ConciliacaoProps) {
   const temRecorte = Boolean(filtro.cliente || filtro.competencia);
 
   return (
-    <form method="get" action={caminho} className="space-y-3">
+    // Barra de filtros num cartão próprio, como no canvas: dois seletores de
+    // largura fixa e o botão na mesma linha a partir de 1024 px.
+    <form method="get" action={caminho} className={cn(CARTAO, 'px-4 py-3.5')}>
       {/* A fatura escolhida viaja escondida: trocar o recorte não deve fechar o
           formulário de lançamento que a pessoa já abriu. */}
       {filtro.fatura ? <input type="hidden" name="fatura" value={filtro.fatura} /> : null}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]">
-        <div className="space-y-1">
-          <label htmlFor="conc-cliente" className="block text-xs font-medium text-muted">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,240px)_minmax(0,240px)_auto]">
+        <div className="space-y-1.5">
+          <label htmlFor="conc-cliente" className={ROTULO}>
             Cliente
           </label>
           <select
@@ -72,8 +106,8 @@ function Filtros({ filtro, opcoes, caminho }: ConciliacaoProps) {
           </select>
         </div>
 
-        <div className="space-y-1">
-          <label htmlFor="conc-competencia" className="block text-xs font-medium text-muted">
+        <div className="space-y-1.5">
+          <label htmlFor="conc-competencia" className={ROTULO}>
             Competência
           </label>
           <select
@@ -92,16 +126,13 @@ function Filtros({ filtro, opcoes, caminho }: ConciliacaoProps) {
         </div>
 
         <div className="flex items-end gap-2">
-          <button
-            type="submit"
-            className="h-10 shrink-0 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-ink shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-colors duration-150 hover:border-ink/25 hover:bg-surface-sunken focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
-          >
+          <Botao type="submit" tamanho="md" variante="neutro" className="shrink-0">
             Aplicar
-          </button>
+          </Botao>
           {temRecorte ? (
             <Link
               href={urlDeConciliacao({ fatura: filtro.fatura }, caminho)}
-              className="inline-flex h-10 shrink-0 items-center rounded-md px-3 text-sm font-medium text-ink-soft underline-offset-4 transition-colors duration-150 hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25"
+              className="inline-flex h-[38px] shrink-0 items-center rounded-fx-md px-2.5 text-[13px] font-medium text-fx-text-2 underline-offset-2 transition-colors duration-150 hover:text-fx-text-1 hover:underline"
             >
               Limpar
             </Link>
@@ -117,28 +148,28 @@ function LinhaDivergencia({ divergencia }: { divergencia: Divergencia }) {
   const { esperadoCentavos, registradoCentavos } = divergencia;
 
   return (
-    <li className="px-4 py-3.5">
+    <li className="px-5 py-3.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 className="text-[0.8125rem] font-medium text-ink">
+        <h3 className="text-[13px] font-semibold leading-[18px] text-fx-text-1">
           {ROTULO_DIVERGENCIA[divergencia.tipo]}
         </h3>
-        <p className="text-xs text-muted">
+        <p className={TIPO.legenda}>
           {divergencia.cliente} · {divergencia.competenciaRotulo}
         </p>
       </div>
 
-      <p className="mt-1 text-[0.8125rem] text-ink-soft">{divergencia.detalhe}</p>
+      <p className={cn('mt-1', TEXTO)}>{divergencia.detalhe}</p>
 
-      <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs">
+      <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-[12px] leading-4">
         <div className="flex items-baseline gap-1.5">
-          <dt className="text-muted">Registrado aqui</dt>
-          <dd className="font-medium tabular-nums text-ink">
+          <dt className="text-fx-text-2">Registrado aqui</dt>
+          <dd className="font-semibold tabular-nums text-fx-text-1">
             {formatarReais(registradoCentavos)}
           </dd>
         </div>
         <div className="flex items-baseline gap-1.5">
-          <dt className="text-muted">Do outro lado</dt>
-          <dd className="font-medium tabular-nums text-ink">
+          <dt className="text-fx-text-2">Do outro lado</dt>
+          <dd className="font-semibold tabular-nums text-fx-text-1">
             {/* Nulo é "o outro lado não tem número", e não zero: escrever
                 R$ 0,00 aqui seria afirmar que o gateway disse zero. */}
             {esperadoCentavos === null ? 'não informado' : formatarReais(esperadoCentavos)}
@@ -146,7 +177,7 @@ function LinhaDivergencia({ divergencia }: { divergencia: Divergencia }) {
         </div>
       </dl>
 
-      <p className="mt-2 text-xs text-muted">{EXPLICACAO_DIVERGENCIA[divergencia.tipo]}</p>
+      <p className={cn('mt-2', NOTA)}>{EXPLICACAO_DIVERGENCIA[divergencia.tipo]}</p>
     </li>
   );
 }
@@ -161,24 +192,21 @@ function LinhaDivergencia({ divergencia }: { divergencia: Divergencia }) {
  */
 function Confronto({ confronto }: { confronto: ResultadoConfronto }) {
   return (
-    <section
-      aria-labelledby="conc-gateway"
-      className="rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
-    >
-      <div className="flex items-start gap-3 border-b border-line px-4 py-3">
-        <PlugZap className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+    <section aria-labelledby="conc-gateway" className={CARTAO_TABELA}>
+      <div className={CABECALHO_COM_ICONE}>
+        <PlugZap className={ICONE_DO_CABECALHO} aria-hidden="true" />
         <div className="min-w-0">
-          <h2 id="conc-gateway" className="text-sm font-medium text-navy">
+          <h2 id="conc-gateway" className={CARTAO_TITULO}>
             Confronto com o gateway
           </h2>
-          <p className="mt-0.5 text-xs text-muted">
+          <p className={CARTAO_SUBTITULO}>
             Consulta, nunca cobrança: esta seção só lê o que o fornecedor diz e compara com o que a
             fatura registra.
           </p>
         </div>
       </div>
 
-      <div className="px-4 py-4">
+      <div className="px-5 py-4">
         {!confronto.consultado || confronto.motivo ? (
           <Aviso
             tom="informacao"
@@ -187,26 +215,26 @@ function Confronto({ confronto }: { confronto: ResultadoConfronto }) {
             }
           >
             {EXPLICACAO_SEM_CONFRONTO[confronto.motivo ?? 'SEM_ADAPTADOR_REAL']}
-            <span className="mt-2 block text-xs">
-              Adaptador em uso: <span className="font-medium">{confronto.adaptador}</span>
+            <span className="mt-2 block text-[12px] leading-4">
+              Adaptador em uso: <span className="font-semibold">{confronto.adaptador}</span>
               {confronto.realizaOperacaoReal ? null : ' (não realiza operação real)'}.
             </span>
           </Aviso>
         ) : confronto.divergencias.length === 0 ? (
-          <p className="text-[0.8125rem] text-ink-soft">
+          <p className={TEXTO_APOIO}>
             {confronto.conferidos}{' '}
             {confronto.conferidos === 1 ? 'pagamento conferido' : 'pagamentos conferidos'} no
             fornecedor, nenhuma divergência.
           </p>
         ) : (
-          <div className="-mx-4 -my-4">
-            <p className="px-4 pt-4 text-[0.8125rem] text-ink-soft">
+          <div className="-mx-5 -my-4">
+            <p className={cn('px-5 pt-4', TEXTO_APOIO)}>
               {confronto.conferidos}{' '}
               {confronto.conferidos === 1 ? 'pagamento conferido' : 'pagamentos conferidos'};{' '}
               {confronto.divergencias.length}{' '}
               {confronto.divergencias.length === 1 ? 'divergência' : 'divergências'}.
             </p>
-            <ul className="mt-2 divide-y divide-line border-t border-line">
+            <ul className="mt-2 divide-y divide-fx-border border-t border-fx-border">
               {confronto.divergencias.map((d) => (
                 <LinhaDivergencia key={`${d.tipo}-${d.pagamentoId ?? d.faturaId}`} divergencia={d} />
               ))}
@@ -215,7 +243,7 @@ function Confronto({ confronto }: { confronto: ResultadoConfronto }) {
         )}
 
         {confronto.truncado ? (
-          <p className="mt-3 text-xs text-muted">
+          <p className={cn('mt-3', NOTA)}>
             A conferência parou no teto de pagamentos por rodada. Recorte por cliente ou por
             competência para alcançar o resto.
           </p>
@@ -228,29 +256,26 @@ function Confronto({ confronto }: { confronto: ResultadoConfronto }) {
 /** Divergências que saem dos nossos próprios registros. */
 function Internas({ divergencias }: { divergencias: readonly Divergencia[] }) {
   return (
-    <section
-      aria-labelledby="conc-internas"
-      className="rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
-    >
-      <div className="flex items-start gap-3 border-b border-line px-4 py-3">
-        <ScanSearch className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+    <section aria-labelledby="conc-internas" className={CARTAO_TABELA}>
+      <div className={CABECALHO_COM_ICONE}>
+        <ScanSearch className={ICONE_DO_CABECALHO} aria-hidden="true" />
         <div className="min-w-0">
-          <h2 id="conc-internas" className="text-sm font-medium text-navy">
+          <h2 id="conc-internas" className={CARTAO_TITULO}>
             Divergências nos nossos registros
           </h2>
-          <p className="mt-0.5 text-xs text-muted">
+          <p className={CARTAO_SUBTITULO}>
             Conferência que não depende de fornecedor nenhum: a fatura contra os pagamentos dela.
           </p>
         </div>
       </div>
 
       {divergencias.length === 0 ? (
-        <p className="px-4 py-4 text-[0.8125rem] text-ink-soft">
+        <p className={cn('px-5 py-4', TEXTO_APOIO)}>
           Nenhuma divergência no recorte: cada fatura registra exatamente a soma dos pagamentos que
           abatem nela.
         </p>
       ) : (
-        <ul className="divide-y divide-line">
+        <ul className="divide-y divide-fx-border">
           {divergencias.map((d) => (
             <LinhaDivergencia key={`${d.tipo}-${d.faturaId}`} divergencia={d} />
           ))}
@@ -263,18 +288,20 @@ function Internas({ divergencias }: { divergencias: readonly Divergencia[] }) {
 /** Os números de uma linha da fila, em uma grade que não reflui no celular. */
 function ValoresDaLinha({ linha }: { linha: LinhaConciliavel }) {
   return (
-    <dl className="grid grid-cols-3 gap-x-3 text-xs">
+    <dl className="grid grid-cols-3 gap-x-3 text-[12px] leading-4">
       <div>
-        <dt className="text-muted">Cobrado</dt>
-        <dd className="mt-0.5 tabular-nums text-ink">{formatarReais(linha.totalCentavos)}</dd>
+        <dt className="text-fx-text-2">Cobrado</dt>
+        <dd className="mt-0.5 tabular-nums text-fx-text-1">{formatarReais(linha.totalCentavos)}</dd>
       </div>
       <div>
-        <dt className="text-muted">Recebido</dt>
-        <dd className="mt-0.5 tabular-nums text-ink">{formatarReais(linha.recebidoCentavos)}</dd>
+        <dt className="text-fx-text-2">Recebido</dt>
+        <dd className="mt-0.5 tabular-nums text-fx-text-1">
+          {formatarReais(linha.recebidoCentavos)}
+        </dd>
       </div>
       <div>
-        <dt className="text-muted">Falta</dt>
-        <dd className="mt-0.5 font-medium tabular-nums text-navy">
+        <dt className="text-fx-text-2">Falta</dt>
+        <dd className="mt-0.5 font-semibold tabular-nums text-fx-danger-strong">
           {formatarReais(linha.saldoCentavos)}
         </dd>
       </div>
@@ -300,11 +327,12 @@ function AcaoDaLinha({
     <Link
       href={`${urlDeConciliacao({ ...filtro, fatura: linha.faturaId }, caminho)}#lancamento`}
       aria-current={escolhida ? 'true' : undefined}
+      // Botão secundário pequeno do canvas (32 px, 36 de alvo). A escolhida
+      // fica no magenta suave, o mesmo da linha marcada.
       className={cn(
-        'inline-flex h-9 shrink-0 items-center rounded-md border px-3 text-[0.8125rem] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/25',
-        escolhida
-          ? 'border-coral/40 bg-coral/10 text-coral-text'
-          : 'border-line-strong bg-surface text-ink hover:border-ink/25 hover:bg-surface-sunken',
+        LINK_BOTAO_SM,
+        escolhida &&
+          'border-fx-brand-magenta bg-fx-brand-magenta-soft text-fx-brand-magenta-strong hover:bg-fx-brand-magenta-soft',
       )}
     >
       {escolhida ? 'Escolhida' : 'Lançar pagamento'}
@@ -322,14 +350,11 @@ function AcaoDaLinha({
 function Fila({ fila, filtro, caminho, podeEditar }: ConciliacaoProps) {
   if (fila.linhas.length === 0) {
     return (
-      <section
-        aria-labelledby="conc-fila"
-        className="rounded-lg border border-line bg-surface p-6 text-center shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
-      >
-        <h2 id="conc-fila" className="text-sm font-medium text-navy">
+      <section aria-labelledby="conc-fila" className={cn(CARTAO, VAZIO)}>
+        <h2 id="conc-fila" className={VAZIO_TITULO}>
           Fila de conciliação
         </h2>
-        <p className="mx-auto mt-1 max-w-prose text-[0.8125rem] text-muted">
+        <p className="mx-auto max-w-prose">
           {fila.carteiraVazia
             ? 'Nenhuma fatura foi emitida ainda. A primeira cobrança aparece aqui enquanto houver saldo a receber.'
             : 'Nada a conciliar neste recorte: todas as faturas que ele alcança já receberam o valor inteiro.'}
@@ -339,17 +364,14 @@ function Fila({ fila, filtro, caminho, podeEditar }: ConciliacaoProps) {
   }
 
   return (
-    <section
-      aria-labelledby="conc-fila"
-      className="rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-3">
-        <h2 id="conc-fila" className="text-sm font-medium text-navy">
+    <section aria-labelledby="conc-fila" className={CARTAO_TABELA}>
+      <div className={CARTAO_CABECALHO}>
+        <h2 id="conc-fila" className={CARTAO_TITULO}>
           Fila de conciliação
         </h2>
-        <p className="text-xs text-muted">
+        <p className={CARTAO_META}>
           {fila.linhas.length} {fila.linhas.length === 1 ? 'fatura' : 'faturas'} com{' '}
-          <span className="font-medium tabular-nums text-ink">
+          <span className="font-semibold tabular-nums text-fx-text-1">
             {formatarReais(fila.saldoCentavos)}
           </span>{' '}
           a receber
@@ -357,73 +379,77 @@ function Fila({ fila, filtro, caminho, podeEditar }: ConciliacaoProps) {
       </div>
 
       {/* `overflow-x-auto` no contêiner da tabela, nunca no corpo da página. */}
-      <div className="hidden overflow-x-auto lg:block">
-        <table className="w-full min-w-[56rem] border-collapse text-[0.8125rem]">
+      {/* Tabela só a partir de 1440: a 1280 sobram 974 px, e oito colunas
+          não cabem sem esmagar a primeira. Abaixo disso, a lista. */}
+      <div className="hidden overflow-x-auto min-[1440px]:block">
+        <table className={cn(TABELA, 'min-w-[56rem]')}>
           <caption className="sr-only">
             Faturas com saldo a receber, da mais antiga para a mais recente
           </caption>
-          <thead>
-            <tr className="border-b border-line bg-surface-sunken">
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+          <thead className={THEAD}>
+            <tr>
+              <th scope="col" className={TH}>
                 Cliente
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Fatura
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Vencimento
               </th>
-              <th scope="col" className="px-3 py-2 text-right font-medium text-muted">
+              <th scope="col" className={TH_NUM}>
                 Cobrado
               </th>
-              <th scope="col" className="px-3 py-2 text-right font-medium text-muted">
+              <th scope="col" className={TH_NUM}>
                 Recebido
               </th>
-              <th scope="col" className="px-3 py-2 text-right font-medium text-muted">
+              <th scope="col" className={TH_NUM}>
                 Falta
               </th>
-              <th scope="col" className="px-3 py-2 text-left font-medium text-muted">
+              <th scope="col" className={TH}>
                 Situação
               </th>
-              <th scope="col" className="px-3 py-2 text-right font-medium text-muted">
+              <th scope="col" className={TH_NUM}>
                 <span className={podeEditar ? undefined : 'sr-only'}>Ação</span>
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody>
             {fila.linhas.map((linha) => (
               <tr
                 key={linha.faturaId}
                 className={cn(
-                  'transition-colors duration-150',
-                  filtro.fatura === linha.faturaId ? 'bg-coral/5' : 'hover:bg-surface-sunken',
+                  TR,
+                  filtro.fatura === linha.faturaId &&
+                    'bg-fx-brand-magenta-soft hover:bg-fx-brand-magenta-soft',
                 )}
               >
-                <td className="max-w-[16rem] truncate px-3 py-2.5 text-ink" title={linha.cliente}>
+                <td
+                  className={cn(TD, 'w-[20%] max-w-0 truncate font-semibold')}
+                  title={linha.cliente}
+                >
                   {linha.cliente}
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-ink-soft">
+                <td className={cn(TD, 'whitespace-nowrap py-2.5')}>
                   {linha.numero}
-                  <span className="block text-xs text-muted">{linha.competenciaRotulo}</span>
+                  <span className={TD_SECUNDARIO}>{linha.competenciaRotulo}</span>
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-soft">
+                <td className={cn(TD, 'whitespace-nowrap tabular-nums text-fx-text-2')}>
                   {dataBR(linha.vencimento)}
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-ink-soft">
+                <td className={cn(TD_NUM, 'text-fx-text-1')}>
                   {formatarReais(linha.totalCentavos)}
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-ink-soft">
+                <td className={cn(TD_NUM, 'text-fx-text-1')}>
                   {formatarReais(linha.recebidoCentavos)}
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right font-medium tabular-nums text-navy">
-                  {formatarReais(linha.saldoCentavos)}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2.5">
+                <td className={TD_NUM_PERIGO}>{formatarReais(linha.saldoCentavos)}</td>
+                <td className={cn(TD, 'whitespace-nowrap')}>
                   <Etiqueta tom={TOM_SITUACAO_COBRANCA[linha.situacao]}>
                     {ROTULO_SITUACAO_COBRANCA[linha.situacao]}
                   </Etiqueta>
                 </td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                <td className={cn(TD, 'whitespace-nowrap text-right')}>
                   <AcaoDaLinha
                     linha={linha}
                     filtro={filtro}
@@ -437,19 +463,21 @@ function Fila({ fila, filtro, caminho, podeEditar }: ConciliacaoProps) {
         </table>
       </div>
 
-      <ul className="divide-y divide-line lg:hidden">
+      <ul className="divide-y divide-fx-border min-[1440px]:hidden">
         {fila.linhas.map((linha) => (
           <li
             key={linha.faturaId}
             className={cn(
               'space-y-2.5 px-4 py-3.5',
-              filtro.fatura === linha.faturaId && 'bg-coral/5',
+              filtro.fatura === linha.faturaId && 'bg-fx-brand-magenta-soft',
             )}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="truncate text-[0.8125rem] font-medium text-ink">{linha.cliente}</p>
-                <p className="mt-0.5 text-xs text-muted">
+                <p className="truncate text-[14px] font-semibold leading-5 text-fx-text-1">
+                  {linha.cliente}
+                </p>
+                <p className={cn('mt-0.5', TIPO.legenda)}>
                   {linha.numero} · {linha.competenciaRotulo} · vence{' '}
                   <span className="tabular-nums">{dataBR(linha.vencimento)}</span>
                 </p>
@@ -472,7 +500,7 @@ function Fila({ fila, filtro, caminho, podeEditar }: ConciliacaoProps) {
       </ul>
 
       {fila.truncado ? (
-        <p className="border-t border-line px-4 py-3 text-xs text-muted">
+        <p className={CARTAO_RODAPE}>
           A fila parou no teto de linhas por página. Recorte por cliente ou por competência para
           alcançar o resto.
         </p>
@@ -493,7 +521,7 @@ export function Conciliacao(props: ConciliacaoProps) {
     props.divergenciasInternas.length > 0 || props.confronto.divergencias.length > 0;
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <Filtros {...props} />
 
       {temDivergencia ? (
@@ -503,11 +531,15 @@ export function Conciliacao(props: ConciliacaoProps) {
         </Aviso>
       ) : null}
 
-      <Confronto confronto={props.confronto} />
-      <Internas divergencias={props.divergenciasInternas} />
+      {/* As duas conferências lado a lado a partir de 1280 px, como os
+          blocos do canvas; a fila vem depois, em largura inteira. */}
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <Confronto confronto={props.confronto} />
+        <Internas divergencias={props.divergenciasInternas} />
+      </div>
       <Fila {...props} />
 
-      <p className="flex items-start gap-2 text-xs text-muted">
+      <p className={cn('flex items-start gap-2', NOTA)}>
         <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>
           Pagamento lançado não se edita nem se apaga. Corrigir um lançamento errado é trabalho de

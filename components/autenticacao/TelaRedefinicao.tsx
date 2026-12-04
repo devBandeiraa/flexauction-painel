@@ -72,12 +72,12 @@ export function TelaRedefinicao({
           saidaLinkInvalido={SAIDA_LINK_INVALIDO}
         />
       ) : (
-        <div className="space-y-7">
+        <div className="space-y-7 painel:space-y-4">
           <CabecalhoTarefa
             titulo="Este link não vale mais"
             apoio={`${MENSAGEM_LINK[leitura.motivo]} ${SAIDA_LINK_INVALIDO}`}
           />
-          <div className="space-y-5">
+          <div className="space-y-5 painel:space-y-3">
             <Link
               href={rotaRecuperar}
               className={classesBotao({ tamanho: 'lg', largura: 'cheia' })}
@@ -87,7 +87,7 @@ export function TelaRedefinicao({
             </Link>
             <Link
               href={rotaLogin}
-              className="inline-block text-sm text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+              className="inline-block text-sm text-muted underline-offset-4 transition-colors hover:text-ink hover:underline painel:inline-flex painel:min-h-9 painel:items-center painel:text-[13px] painel:font-medium painel:text-fx-text-2 painel:underline-offset-2 painel:hover:text-fx-text-1"
             >
               Voltar para a entrada
             </Link>

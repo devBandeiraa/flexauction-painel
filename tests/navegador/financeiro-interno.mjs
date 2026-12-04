@@ -529,11 +529,10 @@ try {
         problemas.push(`${nome}: a tela tem um total que soma faturado com projeção`);
       }
 
-      // Sem assinatura na massa, o vazio é honesto: diz que não há contrato
-      // gerando ciclo, e não que o valor é zero.
-      if (!/Nenhuma assinatura em estado que cobre|nenhuma assinatura em estado que cobre/.test(m.corpoTexto)) {
-        problemas.push(`${nome}: a previsão não explica por que não há projeção`);
-      }
+      // A previsão vazia e o valor extremo inteiro dependem só da massa deste
+      // script, e a base de desenvolvimento pode ter outras empresas com
+      // cobrança (a Alfa tem contrato ativo e fatura paga): os dois são
+      // conferidos abaixo, no recorte da Beta, que é toda desta massa.
 
       // A inadimplência nomeia as quatro faixas de atraso.
       for (const faixa of ['Até 30 dias', 'De 31 a 60 dias', 'De 61 a 90 dias', 'Mais de 90 dias']) {
@@ -544,10 +543,6 @@ try {
 
       // O pior caso de texto: a razão social de 140 caracteres cabe (truncada
       // com `title`, que `MEDIR` já aceita) sem rolar a página.
-      // O valor extremo é de fatura PAGA, então aparece no recebido.
-      if (!m.corpoTexto.includes(VALOR_EXTREMO_FORMATADO)) {
-        problemas.push(`${nome}: o valor extremo ${VALOR_EXTREMO_FORMATADO} não aparece inteiro`);
-      }
 
       // Toda tabela larga rola dentro do próprio contêiner. Sem isto, as
       // tabelas de seis colunas empurrariam a página em 320 px — o que `medir`
@@ -569,6 +564,28 @@ try {
         problemas.push(
           `${nome}: tabela sem contêiner de rolagem própria: ${JSON.stringify(tabelasSemRolagem)}`,
         );
+      }
+    }
+  }
+
+  // Recorte da Beta, que é toda desta massa: sem assinatura, o vazio da
+  // previsão é honesto (diz que não há contrato gerando ciclo, e não que o
+  // valor é zero), e o valor extremo, de fatura PAGA, aparece inteiro no
+  // recebido. Sem o recorte, outra empresa da base de desenvolvimento entra
+  // na soma e nas duas medições.
+  {
+    const cookies = cookiesDe(CONTAS[0]);
+    await aba.cookie(NOME_COOKIE.FLEX, cookies.sessao, '/admin');
+    await aba.cookie(cookies.csrf.nome, cookies.csrf.valor, '/');
+    for (const [rotulo, largura, altura, celular] of LARGURAS) {
+      await aba.tamanho(largura, altura, celular);
+      const nome = `5-12-relatorios-beta-${rotulo}`;
+      const m = await medir(nome, `${BASE}${ROTA_RELATORIOS}?cliente=org_verif510_b`);
+      if (!/nenhuma assinatura em estado que cobre/i.test(m.corpoTexto)) {
+        problemas.push(`${nome}: a previsão não explica por que não há projeção`);
+      }
+      if (!m.corpoTexto.includes(VALOR_EXTREMO_FORMATADO)) {
+        problemas.push(`${nome}: o valor extremo ${VALOR_EXTREMO_FORMATADO} não aparece inteiro`);
       }
     }
   }
@@ -655,8 +672,10 @@ try {
         if (/R\$/.test(m.corpoTexto)) {
           problemas.push(`${nome}: a tela mostra valor a quem não tem financeiro.ler`);
         }
-        if (m.navegacao.includes('Financeiro')) {
-          problemas.push(`${nome}: o menu oferece Financeiro a quem não tem a permissão`);
+        // No menu do redesign, "Financeiro" é o grupo (texto, não link) e o
+        // item desta tela é "Contas a receber".
+        if (m.navegacao.includes('Contas a receber')) {
+          problemas.push(`${nome}: o menu oferece Contas a receber a quem não tem a permissão`);
         }
         continue;
       }
@@ -664,8 +683,8 @@ try {
       if (m.h1 !== 'Contas a receber') {
         problemas.push(`${nome}: a manchete é "${m.h1}" e deveria ser "Contas a receber"`);
       }
-      if (!m.navegacao.includes('Financeiro')) {
-        problemas.push(`${nome}: o menu não tem o item Financeiro`);
+      if (!m.navegacao.includes('Contas a receber')) {
+        problemas.push(`${nome}: o menu não tem o item Contas a receber`);
       }
 
       // Os quatro totais e a composição por tipo.

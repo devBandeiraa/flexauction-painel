@@ -18,10 +18,12 @@
  *     cortado sem barra e a coluna "Entrada" desaparecia em 1280 px. A medição
  *     é no wrapper da tabela: `overflow-x` precisa ser rolável sempre que a
  *     tabela for mais larga que ele;
- *  2. **cabeçalho em 820 px** (item 3): o nome do usuário vai a 120 caracteres
- *     (`TEXT` no banco). Sem teto e sem truncagem ele empurrava o cabeçalho e
- *     punha a página inteira a rolar, em todas as telas do Painel. A medição é
- *     o `<p>` do nome: largura dentro do teto de 12rem;
+ *  2. **nome do usuário** (item 3): ele vai a 120 caracteres (`TEXT` no
+ *     banco). Sem truncagem, empurrava o cabeçalho e punha a página inteira a
+ *     rolar, em todas as telas do Painel. Desde o redesign o nome fica no
+ *     rodapé do menu lateral (gaveta abaixo de 1024 px), ao lado do botão de
+ *     sair: a medição confere que ele está truncado e que o botão de sair não
+ *     saiu do menu;
  *  3. **etiquetas inteiras** (item 4): cinco etiquetas somam ~457 px contra
  *     256 px úteis, e "Restrito" e "Vários arquivos" — que mudam a regra do
  *     documento — eram as primeiras a sair pelo corte. A medição compara a
@@ -178,15 +180,19 @@ const MEDIR_TABELA = `(() => {
   return JSON.stringify({ excede, rolavel, cabecalhos });
 })()`;
 
-/** O nome do usuário no cabeçalho: largura medida contra o teto de 12rem. */
+/** O nome do usuário no rodapé do menu lateral: truncado, e o sair dentro do menu. */
 const MEDIR_CABECALHO = `(() => {
-  const alvo = [...document.querySelectorAll('header p')].find(
+  const menu = document.querySelector('aside#menu-lateral');
+  const alvo = menu && [...menu.querySelectorAll('span[title]')].find(
     (n) => n.textContent.trim().length > 60,
   );
   if (!alvo) return 'sem-nome';
+  const sair = alvo.closest('div').querySelector('form button');
+  const limite = menu.getBoundingClientRect().right;
   return JSON.stringify({
     largura: Math.round(alvo.getBoundingClientRect().width),
     cortado: alvo.scrollWidth > alvo.clientWidth,
+    sairDentro: !!sair && sair.getBoundingClientRect().right <= limite + 1,
   });
 })()`;
 
@@ -235,9 +241,11 @@ const LARGURAS = [
 ];
 
 // --- 1 e 2. Fila e carteira: tabela rolável e cabeçalho com nome de 120 ------
-for (const [lista, caminho, minimo, ultimaColuna] of [
-  ['fila', '/admin/interessados', totalLeads, 'entrada'],
-  ['carteira', '/admin/clientes', totalClientes, 'última mudança'],
+// A tabela só aparece onde cabe sem rolar por dentro: oito colunas a partir de
+// 1440 px, seis a partir de 1280. Abaixo disso a tela mostra a lista.
+for (const [lista, caminho, minimo, ultimaColuna, tabelaDesde] of [
+  ['fila', '/admin/interessados', totalLeads, 'entrada', 1440],
+  ['carteira', '/admin/clientes', totalClientes, 'última mudança', 1280],
 ]) {
   if (minimo === 0) {
     problemas.push(`${lista}: o banco de desenvolvimento não tem nenhuma linha para medir`);
@@ -247,8 +255,7 @@ for (const [lista, caminho, minimo, ultimaColuna] of [
     const nome = `3-27-${lista}-${rotulo}`;
     await abrir(nome, caminho, largura, altura, celular);
 
-    // A tabela só existe a partir de `lg`; abaixo disso a lista é de cartões.
-    if (largura >= 1024) {
+    if (largura >= tabelaDesde) {
       const medida = await aba.avaliar(MEDIR_TABELA);
       if (medida === 'sem-tabela') {
         problemas.push(`${nome}: a tabela não está na página`);
@@ -258,6 +265,8 @@ for (const [lista, caminho, minimo, ultimaColuna] of [
           problemas.push(
             `${nome}: a tabela é mais larga que o wrapper e o excesso é cortado sem barra`,
           );
+        } else if (excede) {
+          problemas.push(`${nome}: a tabela rola por dentro na largura em que aparece`);
         }
         // A coluna mais à direita é a que o corte silencioso engolia
         // primeiro: se ela está no cabeçalho, a tabela não perdeu nada.
@@ -268,21 +277,20 @@ for (const [lista, caminho, minimo, ultimaColuna] of [
       }
     }
 
-    // O cabeçalho só mostra o nome a partir de `sm`.
-    if (largura >= 640) {
+    // O menu lateral existe em toda largura (gaveta abaixo de 1024 px).
+    {
       const medida = await aba.avaliar(MEDIR_CABECALHO);
       if (medida === 'sem-nome') {
-        problemas.push(`${nome}: o nome de 120 caracteres não está no cabeçalho`);
+        problemas.push(`${nome}: o nome de 120 caracteres não está no menu lateral`);
       } else {
-        const { largura: larguraNome, cortado } = JSON.parse(medida);
-        // 12rem = 192 px, mais um pixel de arredondamento.
-        if (larguraNome > 193) {
-          problemas.push(`${nome}: o nome ocupa ${larguraNome} px, acima do teto de 192 px`);
-        }
+        const { largura: larguraNome, cortado, sairDentro } = JSON.parse(medida);
         if (!cortado) {
           problemas.push(`${nome}: o nome de 120 caracteres não está truncado`);
         }
-        console.log(`    cabeçalho: nome=${larguraNome}px truncado=${cortado}`);
+        if (!sairDentro) {
+          problemas.push(`${nome}: o nome empurrou o botão de sair para fora do menu`);
+        }
+        console.log(`    menu: nome=${larguraNome}px truncado=${cortado} sair=${sairDentro}`);
       }
     }
   }

@@ -34,18 +34,18 @@ export function FormularioRecuperacao({
 
   if (estado.concluido) {
     return (
-      <div className="space-y-5">
+      <div className="space-y-5 painel:space-y-4">
         <Aviso tom="sucesso" titulo="Solicitação registrada">
           Se existir uma conta com o endereço informado, o link de redefinição chega por e-mail
           em alguns minutos. O link vale uma única vez e expira.
         </Aviso>
-        <p className="text-sm leading-relaxed text-muted">
+        <p className="text-sm leading-relaxed text-muted painel:text-[13px] painel:leading-[18px] painel:text-fx-text-2">
           Não chegou? Confira a caixa de spam e o endereço digitado. Há um limite de pedidos por
           hora para o mesmo endereço.
         </p>
         <Link
           href={rotaLogin}
-          className="inline-block text-sm font-medium text-coral-text underline-offset-4 transition-colors hover:underline"
+          className="inline-block text-sm font-medium text-coral-text underline-offset-4 transition-colors hover:underline painel:inline-flex painel:min-h-9 painel:items-center painel:text-[13px] painel:text-fx-brand-magenta painel:underline-offset-2 painel:hover:text-fx-brand-magenta-strong"
         >
           Voltar para a entrada
         </Link>
@@ -54,7 +54,7 @@ export function FormularioRecuperacao({
   }
 
   return (
-    <form action={enviar} className="space-y-5" noValidate>
+    <form action={enviar} className="space-y-5 painel:space-y-4" noValidate>
       <input type="hidden" name="_csrf" value={tokenCsrf} />
 
       {estado.erro ? (
@@ -83,7 +83,7 @@ export function FormularioRecuperacao({
 
       <Link
         href={rotaLogin}
-        className="inline-block text-sm text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+        className="inline-block text-sm text-muted underline-offset-4 transition-colors hover:text-ink hover:underline painel:inline-flex painel:min-h-9 painel:items-center painel:text-[13px] painel:font-medium painel:text-fx-text-2 painel:underline-offset-2 painel:hover:text-fx-text-1"
       >
         Voltar para a entrada
       </Link>

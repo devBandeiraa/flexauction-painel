@@ -15,6 +15,8 @@ import {
   type FaturaNaTela,
 } from '@/lib/financeiro/cobranca-tipos';
 import type { StatusFatura } from '@/lib/dominio/financeiro';
+import { cn } from '@/lib/utils';
+import { CARTAO_LATERAL, CARTAO_LATERAL_TITULO, LINK, NOTA, TEXTO_APOIO } from './estilo';
 
 export type AcaoFatura = (anterior: EstadoCobranca, dados: FormData) => Promise<EstadoCobranca>;
 
@@ -118,30 +120,32 @@ export function FaturasDoContrato({
   if (!assinaturaId) return null;
 
   return (
-    <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <h2 className="text-[0.9375rem] font-semibold text-ink">Faturas</h2>
-        <span className="text-xs text-muted tabular-nums">
-          {faturas.length === 0
-            ? 'nenhuma emitida'
-            : `${faturas.length} ${faturas.length === 1 ? 'emitida' : 'emitidas'}`}
-        </span>
+    <section className={CARTAO_LATERAL}>
+      <div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <h2 className={CARTAO_LATERAL_TITULO}>Faturas</h2>
+          <span className="text-[12px] leading-4 tabular-nums text-fx-text-2">
+            {faturas.length === 0
+              ? 'nenhuma emitida'
+              : `${faturas.length} ${faturas.length === 1 ? 'emitida' : 'emitidas'}`}
+          </span>
+        </div>
+
+        <p className={cn('mt-0.5 max-w-[46ch]', NOTA)}>
+          Cada fatura cobra a competência do ciclo, com as linhas do contrato aceito. A empresa vê a
+          fatura na Central assim que ela é emitida.
+        </p>
       </div>
 
-      <p className="mt-0.5 max-w-[46ch] text-xs leading-relaxed text-muted">
-        Cada fatura cobra a competência do ciclo, com as linhas do contrato aceito. A empresa vê a
-        fatura na Central assim que ela é emitida.
-      </p>
-
       {estado.erro ? (
-        <div className="mt-3">
+        <div>
           <Aviso tom="erro" urgente>
             {estado.erro}
           </Aviso>
         </div>
       ) : null}
       {estado.salvo ? (
-        <div className="mt-3">
+        <div>
           <Aviso tom="sucesso" urgente>
             {estado.observacao ?? 'Pronto: a fatura foi atualizada.'}
           </Aviso>
@@ -149,31 +153,31 @@ export function FaturasDoContrato({
       ) : null}
 
       {faturas.length === 0 ? (
-        <p className="mt-3 max-w-[46ch] border-t border-line pt-3 text-[0.8125rem] leading-relaxed text-muted">
+        <p className={cn('max-w-[46ch] border-t border-fx-border pt-3', TEXTO_APOIO)}>
           Nenhuma fatura emitida nesta cobrança.
         </p>
       ) : (
-        <ul className="mt-3 divide-y divide-line border-t border-line">
+        <ul className="divide-y divide-fx-border border-t border-fx-border">
           {faturas.map((fatura) => (
             <li key={fatura.id} className="py-3">
               <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                <span className="text-[0.8125rem] font-semibold text-ink tabular-nums">
+                <span className="text-[13px] font-semibold leading-[18px] tabular-nums text-fx-text-1">
                   {fatura.competencia}
                 </span>
                 <Etiqueta tom={TOM_DO_STATUS[fatura.status]} descricao="Situação desta fatura">
                   {fatura.statusRotulo}
                 </Etiqueta>
-                <span className="ml-auto shrink-0 text-[0.8125rem] font-medium text-ink tabular-nums">
+                <span className="ml-auto shrink-0 text-[13px] font-bold leading-[18px] tabular-nums text-fx-text-1">
                   {fatura.valor}
                 </span>
               </div>
-              <p className="mt-0.5 text-xs leading-relaxed text-muted">
+              <p className={cn('mt-1', NOTA)}>
                 Vence em {fatura.vencimentoEm}
                 {fatura.valorPago ? ` · ${fatura.valorPago} recebidos` : ''} ·{' '}
                 <span className="break-all">{fatura.numero}</span>
               </p>
               {fatura.observacao ? (
-                <p className="mt-1 max-w-[46ch] break-words text-xs leading-relaxed text-muted">
+                <p className={cn('mt-1 max-w-[46ch] break-words', NOTA)}>
                   {fatura.observacao}
                 </p>
               ) : null}
@@ -209,7 +213,7 @@ export function FaturasDoContrato({
                       />
                     ) : null}
                     <div className="flex flex-wrap gap-2">
-                      <Botao type="submit" disabled={enviando}>
+                      <Botao type="submit" variante="navy" disabled={enviando}>
                         {enviando ? 'Gravando…' : 'Mudar o estado'}
                       </Botao>
                       <Botao
@@ -227,7 +231,7 @@ export function FaturasDoContrato({
                 ) : (
                   <button
                     type="button"
-                    className="mt-1.5 rounded text-xs font-medium text-coral-text underline decoration-line-strong underline-offset-2 hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    className={cn(LINK, 'inline-flex min-h-9 items-center text-[12px] leading-4')}
                     onClick={() => {
                       setEmFoco(fatura.id);
                       setDestino('');
@@ -243,13 +247,13 @@ export function FaturasDoContrato({
                   {fatura.itens.map((item, indice) => (
                     <li
                       key={`${fatura.id}-${indice}`}
-                      className="flex items-baseline justify-between gap-3 text-xs leading-relaxed"
+                      className="flex items-baseline justify-between gap-3 text-[12px] leading-[18px]"
                     >
-                      <span className="min-w-0 flex-1 break-words text-muted">
+                      <span className="min-w-0 flex-1 break-words text-fx-text-2">
                         {item.descricao}
                         {item.quantidade > 1 ? ` · ${item.quantidade}×` : ''}
                       </span>
-                      <span className="shrink-0 text-ink tabular-nums">
+                      <span className="shrink-0 tabular-nums text-fx-text-1">
                         {item.abate ? `− ${item.valor}` : item.valor}
                       </span>
                     </li>
@@ -262,22 +266,25 @@ export function FaturasDoContrato({
       )}
 
       {!podeEditar ? (
-        <p className="mt-3 border-t border-line pt-3 text-xs leading-relaxed text-muted">
+        <p className={cn('border-t border-fx-border pt-3', NOTA)}>
           O seu perfil vê as faturas e não as altera. Para emitir ou mudar o estado de uma fatura,
           peça a um administrador master a permissão de editar o financeiro.
         </p>
       ) : impedimentoDaEmissao ? (
-        <p className="mt-3 max-w-[46ch] border-t border-line pt-3 text-xs leading-relaxed text-muted">
+        <p className={cn('max-w-[46ch] border-t border-fx-border pt-3', NOTA)}>
           {impedimentoDaEmissao}
         </p>
       ) : competenciaAFaturar ? (
         <form
-          className="mt-3 border-t border-line pt-3"
+          className="border-t border-fx-border pt-3"
           onSubmit={(evento) => void enviar(evento, acoes.emitir)}
         >
-          <p className="mb-2 max-w-[46ch] text-xs leading-relaxed text-muted">
+          <p className={cn('mb-2 max-w-[46ch]', NOTA)}>
             A próxima emissão cobra a competência{' '}
-            <strong className="font-medium text-ink tabular-nums">{competenciaAFaturar}</strong>.
+            <strong className="font-semibold tabular-nums text-fx-text-1">
+              {competenciaAFaturar}
+            </strong>
+            .
           </p>
           <Botao type="submit" largura="cheia" disabled={enviando}>
             {enviando ? 'Emitindo…' : `Emitir a fatura de ${competenciaAFaturar}`}

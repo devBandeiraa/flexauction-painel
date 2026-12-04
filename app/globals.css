@@ -19,19 +19,22 @@
     --muted-text: 220 9% 40%;
     --line: 218 17% 91%;
     --line-strong: 216 18% 83%;
-    --surface: 0 0% 100%;
+    /* `--surface-hsl` e `--bg-hsl` (e `--danger-fg`, `--info-fg` abaixo) têm
+       sufixo porque `app/admin/tokens.css` usa `--surface`, `--bg`, `--danger` e
+       `--info` em outro formato no escopo do Painel. */
+    --surface-hsl: 0 0% 100%;
     --surface-sunken: 217 30% 96%;
     --brand-50: 352 30% 96%;
-    --bg: 60 17% 98%;
+    --bg-hsl: 60 17% 98%;
 
     /* Feedback — pares texto/fundo validados WCAG AA na landing */
     --success: #27714f;
     --success-bg: #e8f5ee;
     --warning: #96590a;
     --warning-bg: #fdf3e2;
-    --danger: #c0392b;
+    --danger-fg: #c0392b;
     --danger-bg: #fcedeb;
-    --info: #2563a8;
+    --info-fg: #2563a8;
     --info-bg: #e9f1fb;
 
     /* Gestao e densa em dados: raio menor que o da landing (1.25rem) */
@@ -51,7 +54,7 @@
   }
 
   body {
-    background-color: hsl(var(--bg));
+    background-color: hsl(var(--bg-hsl));
     color: hsl(var(--ink));
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -124,7 +127,7 @@
   input:-webkit-autofill:focus {
     /* O fundo do autofill não aceita `background-color`; a sombra interna é a
        única forma de cobri-lo. */
-    -webkit-box-shadow: 0 0 0 30px hsl(var(--surface)) inset;
+    -webkit-box-shadow: 0 0 0 30px hsl(var(--surface-hsl)) inset;
     -webkit-text-fill-color: hsl(var(--ink));
     caret-color: hsl(var(--coral));
   }

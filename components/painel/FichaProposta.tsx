@@ -2,6 +2,8 @@ import * as React from 'react';
 import Link from 'next/link';
 import { ArrowLeft, CircleCheck, CircleDot, Lock } from 'lucide-react';
 import { Etiqueta, type TomEtiqueta } from '@/components/ui/Etiqueta';
+import { classesBotao } from '@/components/ui/Botao';
+import { cn } from '@/lib/utils';
 import { dataBR, dataHoraBR } from '@/lib/dominio/formato';
 import { formatarReais } from '@/lib/dominio/dinheiro';
 import {
@@ -15,6 +17,29 @@ import {
   type StatusProposta,
 } from '@/lib/dominio/proposta';
 import type { PendenciaDeMontagem, VisaoProposta } from '@/lib/propostas/visao-proposta';
+import {
+  CAIXA,
+  CALLOUT,
+  CALLOUT_ALERTA,
+  CALLOUT_INFO,
+  CARTAO_LATERAL,
+  CARTAO_LATERAL_TITULO,
+  CARTAO_SECOES,
+  KV_CHAVE,
+  KV_LINHA,
+  KV_LISTA,
+  KV_VALOR,
+  LINHA_LISTA,
+  LINHA_VALOR,
+  LINK_PEQUENO,
+  NOTA,
+  PAGINA_APOIO,
+  SECAO,
+  SECAO_CABECALHO,
+  SECAO_TITULO,
+  TEXTO_APOIO,
+  TIPO,
+} from './estilo';
 
 /**
  * Os painéis de leitura da tela do construtor de proposta (tarefa 3.11b).
@@ -34,7 +59,10 @@ function tomDoStatus(status: StatusProposta): TomEtiqueta {
   return 'neutro';
 }
 
-/** Painel de rótulo e valor. Mesma moldura das fichas de cliente e interessado. */
+/**
+ * Cartão da coluna lateral (`.card` de 18 px do canvas): título 14/600 e o
+ * conteúdo logo abaixo. Mesma cabeça do painel do ciclo, em `CicloProposta`.
+ */
 function Painel({
   titulo,
   children,
@@ -45,12 +73,28 @@ function Painel({
   rodape?: React.ReactNode;
 }) {
   return (
-    <section className="overflow-hidden rounded-lg border border-line bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <h2 className="border-b border-line bg-surface-sunken/60 px-4 py-2.5 text-[0.8125rem] font-semibold uppercase tracking-wide text-muted">
-        {titulo}
-      </h2>
+    <section className={CARTAO_LATERAL}>
+      <h2 className={CARTAO_LATERAL_TITULO}>{titulo}</h2>
       {children}
-      {rodape ? <div className="border-t border-line px-4 py-3">{rodape}</div> : null}
+      {rodape ? <div className="border-t border-fx-border pt-3">{rodape}</div> : null}
+    </section>
+  );
+}
+
+/**
+ * Cartão da coluna da montagem, com a seção do canvas (`.sec-h`) por cabeça:
+ * é o mesmo desenho dos formulários de `ConstrutorProposta`, para a leitura e a
+ * edição das condições não parecerem telas diferentes.
+ */
+function PainelPrincipal({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  return (
+    <section className={CARTAO_SECOES}>
+      <div className={SECAO}>
+        <div className={SECAO_CABECALHO}>
+          <h2 className={SECAO_TITULO}>{titulo}</h2>
+        </div>
+        {children}
+      </div>
     </section>
   );
 }
@@ -62,17 +106,14 @@ function Linhas({ linhas, vazio }: { linhas: readonly Linha[]; vazio: string }) 
     (l) => l.valor !== null && l.valor !== undefined && l.valor !== '',
   );
   if (visiveis.length === 0) {
-    return <p className="px-4 py-4 text-[0.8125rem] text-muted">{vazio}</p>;
+    return <p className={TEXTO_APOIO}>{vazio}</p>;
   }
   return (
-    <dl className="divide-y divide-line">
+    <dl className={KV_LISTA}>
       {visiveis.map((linha) => (
-        <div
-          key={linha.rotulo}
-          className="grid gap-0.5 px-4 py-2.5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4"
-        >
-          <dt className="text-[0.8125rem] text-muted">{linha.rotulo}</dt>
-          <dd className="min-w-0 break-words text-[0.9375rem] text-ink">{linha.valor}</dd>
+        <div key={linha.rotulo} className={cn(KV_LINHA, 'sm:grid-cols-[12rem_minmax(0,1fr)]')}>
+          <dt className={KV_CHAVE}>{linha.rotulo}</dt>
+          <dd className={cn(KV_VALOR, 'break-words')}>{linha.valor}</dd>
         </div>
       ))}
     </dl>
@@ -100,77 +141,84 @@ export function CabecalhoProposta({
 }) {
   const { proposta, versao, empresa, lead, responsavel, autor } = visao;
   return (
-    <div className="space-y-3">
+    <div className="flex flex-wrap items-start gap-x-3 gap-y-3">
       <Link
         href={voltarPara}
-        className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-muted underline-offset-4 transition-colors hover:text-ink hover:underline"
+        className={cn(classesBotao({ variante: 'neutro', tamanho: 'md' }), 'shrink-0')}
       >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         Voltar ao cadastro
       </Link>
 
-      <div className="space-y-1.5">
-        <p className="font-mono text-xs tracking-wide text-muted tabular-nums">{proposta.codigo}</p>
+      <div className="min-w-0 flex-1 basis-[240px]">
+        <p className="font-mono text-[12px] leading-4 tabular-nums text-fx-text-2">
+          {proposta.codigo}
+        </p>
         {/* `break-words` no título não é enfeite: ele aceita 160 caracteres, e
             um título colado sem espaço — nome de arquivo, URL, identificador de
             sistema — fazia a **página inteira** rolar na horizontal em 1440 px.
             Medido no navegador com o pior caso (2.282 px de rolagem). */}
-        <h1 className="break-words font-display text-xl font-semibold leading-tight tracking-[-0.02em] text-navy sm:text-2xl">
-          {proposta.titulo}
-        </h1>
-      </div>
+        <h1 className={cn(TIPO.h1, 'mt-1 break-words')}>{proposta.titulo}</h1>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Etiqueta tom={tomDoStatus(proposta.status)}>
-          {ROTULO_STATUS_PROPOSTA[proposta.status]}
-        </Etiqueta>
-        {versao ? (
-          <Etiqueta tom={versao.congelada_em ? 'neutro' : 'informacao'}>
-            {versao.congelada_em ? `Versão ${versao.numero}, congelada` : `Versão ${versao.numero}, aberta`}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Etiqueta tom={tomDoStatus(proposta.status)}>
+            {ROTULO_STATUS_PROPOSTA[proposta.status]}
           </Etiqueta>
-        ) : null}
-      </div>
-
-      <dl className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted">
-        <div className="flex min-w-0 items-baseline gap-1.5">
-          <dt>Empresa</dt>
-          <dd className="min-w-0 truncate">
-            {/* `title` com a truncagem, como na carteira e na ficha do
-                interessado: em 320 px a contraparte do instrumento fica
-                ilegível e não há outro lugar que mostre o nome inteiro. */}
-            <Link
-              href={`/admin/clientes/${empresa.id}`}
-              className="font-medium text-ink-soft underline-offset-4 hover:text-ink hover:underline"
-              title={empresa.nome}
-            >
-              {empresa.nome}
-            </Link>
-          </dd>
+          {versao ? (
+            <Etiqueta tom={versao.congelada_em ? 'neutro' : 'informacao'}>
+              {versao.congelada_em ? `Versão ${versao.numero}, congelada` : `Versão ${versao.numero}, aberta`}
+            </Etiqueta>
+          ) : null}
         </div>
-        {lead ? (
-          <div className="flex items-baseline gap-1.5">
-            <dt>Cadastro</dt>
-            <dd>
+
+        {/* Os dois links ganham alvo de 36 px pelo `after`, preso ao `div` do
+            par (`relative`) e não ao link: o `dd` da empresa trunca, e um
+            `after` preso ao link seria recortado por ele. O respiro vertical
+            entre linhas (10 px) é o que o alvo estendido ocupa. */}
+        <dl className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-2.5 text-[12px] leading-4 text-fx-text-2">
+          <div className="relative flex min-w-0 items-baseline gap-1.5">
+            <dt>Empresa</dt>
+            <dd className="min-w-0 truncate">
+              {/* `title` com a truncagem, como na carteira e na ficha do
+                  interessado: em 320 px a contraparte do instrumento fica
+                  ilegível e não há outro lugar que mostre o nome inteiro. */}
               <Link
-                href={`/admin/interessados/${lead.id}`}
-                className="font-medium text-ink-soft underline-offset-4 hover:text-ink hover:underline tabular-nums"
+                href={`/admin/clientes/${empresa.id}`}
+                className={cn(LINK_PEQUENO, 'after:absolute after:inset-x-0 after:-inset-y-[11px]')}
+                title={empresa.nome}
               >
-                {lead.protocolo ?? 'sem protocolo'}
+                {empresa.nome}
               </Link>
             </dd>
           </div>
-        ) : null}
-        <div className="flex items-baseline gap-1.5">
-          <dt>Responsável</dt>
-          <dd className="text-ink-soft">{responsavel?.nome ?? 'sem responsável'}</dd>
-        </div>
-        <div className="flex items-baseline gap-1.5">
-          <dt>Criada por</dt>
-          <dd className="text-ink-soft">
-            {autor?.nome ?? '—'} em <span className="tabular-nums">{dataBR(proposta.criado_em)}</span>
-          </dd>
-        </div>
-      </dl>
+          {lead ? (
+            <div className="relative flex items-baseline gap-1.5">
+              <dt>Cadastro</dt>
+              <dd>
+                <Link
+                  href={`/admin/interessados/${lead.id}`}
+                  className={cn(
+                    LINK_PEQUENO,
+                    'tabular-nums after:absolute after:inset-x-0 after:-inset-y-[11px]',
+                  )}
+                >
+                  {lead.protocolo ?? 'sem protocolo'}
+                </Link>
+              </dd>
+            </div>
+          ) : null}
+          <div className="flex items-baseline gap-1.5">
+            <dt>Responsável</dt>
+            <dd className="font-medium text-fx-text-1">{responsavel?.nome ?? 'sem responsável'}</dd>
+          </div>
+          <div className="flex items-baseline gap-1.5">
+            <dt>Criada por</dt>
+            <dd className="font-medium text-fx-text-1">
+              {autor?.nome ?? '—'} em <span className="tabular-nums">{dataBR(proposta.criado_em)}</span>
+            </dd>
+          </div>
+        </dl>
+      </div>
     </div>
   );
 }
@@ -194,21 +242,24 @@ export function TotaisDaProposta({ visao }: { visao: VisaoProposta }) {
   const { totais } = visao;
   return (
     <Painel titulo="Totais da versão">
-      <dl className="divide-y divide-line">
-        <div className="flex items-baseline justify-between gap-3 px-4 py-3">
-          <dt className="text-[0.8125rem] text-muted">Pagamento único</dt>
-          <dd className="text-lg font-semibold tabular-nums text-navy">
+      {/* Linhas do canvas (borda em cima, rótulo em text-2, valor em 700). Os
+          dois totais em 15 px, um degrau acima do texto: são o número que a
+          pessoa está tentando acertar enquanto lança item. */}
+      <dl>
+        <div className={LINHA_VALOR}>
+          <dt className={TEXTO_APOIO}>Pagamento único</dt>
+          <dd className="text-[15px] font-bold leading-[22px] tabular-nums text-fx-text-1">
             {formatarReais(totais.unicaCentavos)}
           </dd>
         </div>
-        <div className="flex items-baseline justify-between gap-3 px-4 py-3">
-          <dt className="text-[0.8125rem] text-muted">Mensalidade</dt>
-          <dd className="text-lg font-semibold tabular-nums text-navy">
+        <div className={LINHA_VALOR}>
+          <dt className={TEXTO_APOIO}>Mensalidade</dt>
+          <dd className="text-[15px] font-bold leading-[22px] tabular-nums text-fx-text-1">
             {formatarReais(totais.mensalCentavos)}
           </dd>
         </div>
       </dl>
-      <p className="border-t border-line px-4 py-2.5 text-xs leading-relaxed text-muted">
+      <p className={cn(NOTA, 'border-t border-fx-border pt-2.5')}>
         {totais.itens === 0
           ? 'Nenhum item lançado ainda.'
           : `${totais.itens} ${totais.itens === 1 ? 'item' : 'itens'} nesta versão. Os totais são somados a cada leitura, nunca gravados: o que a lista diz é o que a proposta vale.`}
@@ -250,31 +301,34 @@ export function PendenciasDaProposta({ visao }: { visao: VisaoProposta }) {
   // uma versão que já foi é afirmar o que não é verdade — e a frase existe
   // justamente para responder "dá para enviar?".
   const apresentada = Boolean(visao.ciclo?.enviadaEm);
-  return (
-    <Painel titulo={apresentada ? 'Conferência da versão' : 'Antes de apresentar'}>
-      {pendencias.length === 0 ? (
-        <p className="flex items-start gap-2 px-4 py-3.5 text-[0.8125rem] leading-relaxed text-ink-soft">
-          <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-          <span>
-            {apresentada
-              ? 'As sete condições e os itens estavam completos quando esta versão foi apresentada.'
-              : 'As sete condições e os itens estão completos. Esta versão pode ser apresentada.'}
-          </span>
+  const titulo = apresentada ? 'Conferência da versão' : 'Antes de apresentar';
+  // O callout do canvas ("Antes de apresentar"): azul com o visto quando está
+  // completa, laranja com a lista quando falta algo. Título e frases são os
+  // mesmos de antes; muda só a moldura.
+  return pendencias.length === 0 ? (
+    <section className={cn(CALLOUT, CALLOUT_INFO)}>
+      <CircleCheck className="mt-px h-4 w-4 shrink-0" aria-hidden="true" />
+      <div className="min-w-0">
+        <h2 className="font-semibold">{titulo}</h2>
+        <p className="mt-0.5">
+          {apresentada
+            ? 'As sete condições e os itens estavam completos quando esta versão foi apresentada.'
+            : 'As sete condições e os itens estão completos. Esta versão pode ser apresentada.'}
         </p>
-      ) : (
-        <ul className="divide-y divide-line">
-          {pendencias.map((pendencia) => (
-            <li
-              key={pendencia}
-              className="flex items-start gap-2 px-4 py-2.5 text-[0.8125rem] leading-relaxed text-ink-soft"
-            >
-              <CircleDot className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-              <span>{FRASE_DA_PENDENCIA[pendencia]}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Painel>
+      </div>
+    </section>
+  ) : (
+    <section className={cn(CALLOUT, CALLOUT_ALERTA, 'flex-col gap-2')}>
+      <h2 className="font-semibold">{titulo}</h2>
+      <ul className="space-y-1.5">
+        {pendencias.map((pendencia) => (
+          <li key={pendencia} className="flex items-start gap-2">
+            <CircleDot className="mt-px h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{FRASE_DA_PENDENCIA[pendencia]}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -300,7 +354,7 @@ export function CondicoesEmLeitura({ visao }: { visao: VisaoProposta }) {
   const periodicidade = v.pagamento_periodicidade as PeriodicidadePagamento;
   const indice = v.reajuste_indice as IndiceReajuste;
   return (
-    <Painel titulo="Condições comerciais">
+    <PainelPrincipal titulo="Condições comerciais">
       <Linhas
         vazio="Nenhuma condição definida ainda."
         linhas={[
@@ -333,16 +387,16 @@ export function CondicoesEmLeitura({ visao }: { visao: VisaoProposta }) {
           { rotulo: 'Observações', valor: v.observacoes },
         ]}
       />
-    </Painel>
+    </PainelPrincipal>
   );
 }
 
 /** O aviso de quem abre a tela sem `proposta.editar`: o que falta, e por quê. */
 export function SomenteLeitura({ papel }: { papel: string }) {
   return (
-    <section className="flex items-start gap-2 rounded-lg border border-line bg-surface-sunken/60 px-4 py-3">
-      <Lock className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
-      <p className="text-[0.8125rem] leading-relaxed text-muted">
+    <section className={cn(CAIXA, 'flex items-start gap-2.5 px-4 py-3')}>
+      <Lock className="mt-px h-4 w-4 shrink-0 text-fx-text-2" aria-hidden="true" />
+      <p className={TEXTO_APOIO}>
         O seu perfil ({papel}) vê esta proposta e não a edita. Para montar condição e item, peça a
         um administrador master a permissão de editar propostas.
       </p>
@@ -369,16 +423,18 @@ export function VersoesAnteriores({ visao }: { visao: VisaoProposta }) {
   if (visao.anteriores.length === 0) return null;
   return (
     <Painel titulo="Versões anteriores">
-      <ul className="divide-y divide-line">
+      <ul>
         {visao.anteriores.map((v) => (
-          <li key={v.id} className="px-4 py-3">
+          <li key={v.id} className={cn(LINHA_LISTA, 'py-2.5')}>
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <p className="text-[0.9375rem] font-medium text-ink">Versão {v.numero}</p>
-              <p className="text-[0.8125rem] tabular-nums text-ink-soft">
+              <p className="text-[13px] font-semibold leading-[18px] text-fx-text-1">
+                Versão {v.numero}
+              </p>
+              <p className="text-[12px] leading-4 tabular-nums text-fx-text-1">
                 {formatarReais(v.unicaCentavos)} único · {formatarReais(v.mensalCentavos)}/mês
               </p>
             </div>
-            <p className="mt-0.5 text-xs text-muted">
+            <p className={cn(TIPO.legenda, 'mt-1')}>
               {v.itens} {v.itens === 1 ? 'item' : 'itens'}
               {v.enviadaEm ? ` · enviada em ${dataHoraBR(v.enviadaEm)}` : ''}
               {v.congeladaEm ? ` · congelada em ${dataHoraBR(v.congeladaEm)}` : ' · nunca congelada'}
@@ -411,23 +467,21 @@ export function VersoesAnteriores({ visao }: { visao: VisaoProposta }) {
  */
 export function ItensEmLeitura({ visao }: { visao: VisaoProposta }) {
   return (
-    <Painel titulo="Itens de preço">
+    <PainelPrincipal titulo="Itens de preço">
       {visao.itens.length === 0 ? (
-        <p className="px-4 py-4 text-[0.8125rem] text-muted">
-          Nenhum item lançado nesta versão, então ela não tem valor.
-        </p>
+        <p className={TEXTO_APOIO}>Nenhum item lançado nesta versão, então ela não tem valor.</p>
       ) : (
-        <ul className="divide-y divide-line">
+        <ul className="border-b border-fx-border">
           {visao.itens.map((item) => (
             <li
               key={item.id}
-              className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-4 py-2.5"
+              className={cn(LINHA_LISTA, 'flex flex-wrap items-start justify-between gap-x-4 gap-y-1')}
             >
               <div className="min-w-0 flex-1">
-                <p className="break-words text-[0.9375rem] font-medium leading-snug text-ink">
+                <p className="break-words text-[13px] font-semibold leading-[18px] text-fx-text-1">
                   {item.descricao}
                 </p>
-                <p className="mt-0.5 text-xs text-muted">
+                <p className={cn(TIPO.legenda, 'mt-0.5')}>
                   {ROTULO_CATEGORIA_ITEM[item.categoria]} ·{' '}
                   {ROTULO_RECORRENCIA_ITEM[item.recorrencia]} ·{' '}
                   <span className="tabular-nums">
@@ -435,15 +489,14 @@ export function ItensEmLeitura({ visao }: { visao: VisaoProposta }) {
                   </span>
                 </p>
                 {item.detalhe ? (
-                  <p className="mt-1 break-words text-xs leading-relaxed text-ink-soft">
-                    {item.detalhe}
-                  </p>
+                  <p className={cn(NOTA, 'mt-1 break-words text-fx-text-1')}>{item.detalhe}</p>
                 ) : null}
               </div>
               <p
-                className={`shrink-0 text-[0.9375rem] font-semibold tabular-nums ${
-                  item.totalCentavos < 0 ? 'text-success' : 'text-ink'
-                }`}
+                className={cn(
+                  'shrink-0 text-[13px] font-bold leading-[18px] tabular-nums',
+                  item.totalCentavos < 0 ? 'text-fx-ok-strong' : 'text-fx-text-1',
+                )}
               >
                 {formatarReais(item.totalCentavos)}
               </p>
@@ -451,6 +504,6 @@ export function ItensEmLeitura({ visao }: { visao: VisaoProposta }) {
           ))}
         </ul>
       )}
-    </Painel>
+    </PainelPrincipal>
   );
 }

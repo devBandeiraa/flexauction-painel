@@ -24,6 +24,15 @@ import {
   type EstadoMutacaoCliente,
 } from '@/lib/clientes/estados-cliente';
 import type { FichaCliente } from '@/lib/clientes/ficha-cliente';
+import { cn } from '@/lib/utils';
+import {
+  CAIXA,
+  CARTAO_LATERAL,
+  CARTAO_LATERAL_TITULO,
+  LINK,
+  NOTA,
+  TEXTO_APOIO,
+} from './estilo';
 
 export type AcaoEstadoCliente = (
   anterior: EstadoMutacaoCliente,
@@ -173,7 +182,7 @@ export function ControleEstadoCliente({
     if (!ficha.promovido) {
       return (
         <div className="space-y-2">
-          <p className="text-[0.8125rem] leading-relaxed text-muted">
+          <p className={TEXTO_APOIO}>
             Esta empresa ainda não foi promovida a cliente, então não há implantação a começar nem
             contrato a encerrar. Ela fica em “Prospect” até a promoção.
           </p>
@@ -184,13 +193,13 @@ export function ControleEstadoCliente({
           {ficha.cadastroPromovivel ? (
             <Link
               href={`/admin/interessados/${ficha.cadastroPromovivel.id}`}
-              className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-coral-text underline-offset-4 hover:underline"
+              className={cn(LINK, 'inline-flex min-h-9 items-center gap-1.5 text-[13px] leading-[18px]')}
             >
               Abrir o cadastro ganho e promover
               <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             </Link>
           ) : (
-            <p className="text-xs leading-relaxed text-muted">
+            <p className={NOTA}>
               {ficha.promocaoRestrita
                 ? 'A promoção acontece na ficha do cadastro ganho desta empresa, e o seu perfil não abre cadastros.'
                 : 'Nenhum cadastro desta empresa está em “Ganho”, e a promoção parte de um cadastro ganho.'}
@@ -202,7 +211,7 @@ export function ControleEstadoCliente({
 
     if (!pode) {
       return (
-        <p className="text-[0.8125rem] leading-relaxed text-muted">
+        <p className={TEXTO_APOIO}>
           Mudar o estado exige a permissão de editar clientes, que o seu perfil não tem. Hoje esta
           conta está em {ficha.rotuloStatus.toLowerCase()}.
         </p>
@@ -211,7 +220,7 @@ export function ControleEstadoCliente({
 
     if (destinos.length === 0) {
       return (
-        <p className="text-[0.8125rem] leading-relaxed text-muted">
+        <p className={TEXTO_APOIO}>
           Não há próximo estado a partir de {ficha.rotuloStatus.toLowerCase()}.
         </p>
       );
@@ -219,7 +228,10 @@ export function ControleEstadoCliente({
 
     return (
       <form ref={formulario} onSubmit={enviar} noValidate className="space-y-3.5">
-        <fieldset className="space-y-2.5 [&_label]:-my-1 [&_label]:py-1.5" disabled={enviando}>
+        {/* 21 px de linha + 8 em cima e embaixo dá 37 px de alvo no rótulo de
+            uma linha só ("Manter em …"); a margem negativa devolve ao fluxo o
+            que o padding acrescenta. Mesma medida dos controles do interessado. */}
+        <fieldset className="space-y-2.5 [&_label]:-my-1.5 [&_label]:py-2" disabled={enviando}>
           <legend className="sr-only">Estado de destino</legend>
 
           <Radio
@@ -229,7 +241,7 @@ export function ControleEstadoCliente({
             checked={destino === ficha.status}
             onChange={() => setDestino(ficha.status)}
           >
-            <span className="text-muted">Manter em “{ficha.rotuloStatus}”</span>
+            <span className="text-fx-text-2">Manter em “{ficha.rotuloStatus}”</span>
           </Radio>
 
           {destinos.map((valor) => (
@@ -242,7 +254,7 @@ export function ControleEstadoCliente({
               onChange={() => setDestino(valor)}
             >
               <span className="block">{rotuloInternoCliente(valor)}</span>
-              <span className="block text-xs text-muted">
+              <span className={cn('block', NOTA)}>
                 A empresa passará a ver: {rotuloPublicoCliente(valor)}
               </span>
             </Radio>
@@ -253,7 +265,7 @@ export function ControleEstadoCliente({
             quando há destino, porque é a consequência do que está marcado — e
             em suspensão e encerramento ela traz instrução para a empresa. */}
         {mudando ? (
-          <p className="rounded-md border border-line bg-surface-sunken/50 px-3 py-2.5 text-xs leading-relaxed text-ink-soft">
+          <p className={cn(CAIXA, 'px-3 py-2.5 text-[12px] leading-[18px] text-fx-text-1')}>
             Na Central, quando ela mostrar o estado da conta, a empresa vai ler:
             “{descricaoPublicaCliente(destino)}”
           </p>
@@ -297,15 +309,18 @@ export function ControleEstadoCliente({
             sobre um contrato formalizado, e prometer acesso aqui seria afirmar
             o que este botão não faz. */}
         {vaiDesbloquear ? (
-          <p className="text-xs leading-relaxed text-ink-soft">
-            <span className="font-medium text-ink">O estado deixa de barrar o acesso.</span> Entrar
+          <p className={NOTA}>
+            <span className="font-medium text-fx-text-1">O estado deixa de barrar o acesso.</span> Entrar
             no sistema de leilões ainda depende de contrato formalizado e de provisionamento
             concluído — este controle não libera nada por conta própria.
           </p>
         ) : null}
 
         {estado.campos?.[CAMPO_ESTADO_CLIENTE.destino] ? (
-          <p className="text-xs font-medium text-danger" key={estado.tentativa}>
+          <p
+            className="text-[12px] font-medium leading-4 text-fx-danger-strong"
+            key={estado.tentativa}
+          >
             {estado.campos[CAMPO_ESTADO_CLIENTE.destino]}
           </p>
         ) : null}
@@ -324,11 +339,13 @@ export function ControleEstadoCliente({
           </Aviso>
         ) : null}
 
+        {/* Largura inteira, como os botões da coluna lateral no canvas. */}
         <Botao
           type="submit"
           variante={mudando ? 'primario' : 'neutro'}
           carregando={enviando}
           rotuloCarregando="Gravando"
+          className="w-full"
         >
           Gravar o estado
         </Botao>
@@ -337,12 +354,14 @@ export function ControleEstadoCliente({
   }
 
   return (
-    <section className="rounded-lg border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
-      <h2 className="text-[0.9375rem] font-semibold text-ink">Mudar o estado</h2>
-      <p className="mt-0.5 text-xs leading-relaxed text-muted">
-        Cada mudança entra no histórico desta conta, com autor, data e motivo.
-      </p>
-      <div className="mt-3.5">{corpo()}</div>
+    <section className={CARTAO_LATERAL}>
+      <div>
+        <h2 className={CARTAO_LATERAL_TITULO}>Mudar o estado</h2>
+        <p className={cn('mt-0.5', NOTA)}>
+          Cada mudança entra no histórico desta conta, com autor, data e motivo.
+        </p>
+      </div>
+      <div>{corpo()}</div>
     </section>
   );
 }

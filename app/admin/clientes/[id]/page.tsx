@@ -17,7 +17,9 @@ import {
   PainelUsuarios,
 } from '@/components/painel/FichaCliente';
 import { ControleEstadoCliente } from '@/components/painel/ControleEstadoCliente';
+import { CARTAO_SECOES } from '@/components/painel/estilo';
 import { Aviso } from '@/components/ui/Aviso';
+import { cn } from '@/lib/utils';
 import { exigirSessaoDaPagina, tokenCsrfDaPagina } from '@/lib/auth/servidor';
 import { banco } from '@/lib/db/driver';
 import { pode } from '@/lib/auth/rbac';
@@ -101,8 +103,8 @@ export default function FichaClientePage({
   const voltarPara = urlDaCarteira(filtroDaCarteira(searchParams ?? {}), CARTEIRA);
 
   return (
-    <MolduraPainel {...moldura}>
-      <div className="space-y-6">
+    <MolduraPainel {...moldura} trilha={ficha.razaoSocial}>
+      <div className="flex flex-col gap-5">
         <CabecalhoFichaCliente ficha={ficha} voltarPara={voltarPara} />
 
         {/* Empresa que ainda não foi promovida só chega aqui por URL digitada
@@ -120,9 +122,15 @@ export default function FichaClientePage({
             `min-width: auto`, e `break-words` não reduz a largura de conteúdo
             mínimo de uma palavra longa. Sem isto, um e-mail de 70 caracteres
             empurra a coluna e a página inteira rola na horizontal. Mesma
-            medição da ficha do interessado. */}
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-6">
-          <div className="order-2 min-w-0 space-y-4 lg:order-1">
+            medição da ficha do interessado.
+
+            Duas colunas só a partir de 1280 px, como no canvas e na ficha do
+            interessado (leitura com 600 px de piso, estado com 340): em 1024 a
+            coluna de leitura ficava com menos de 400 px. */}
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+          {/* As seções de leitura num cartão só, cada uma com a barra de
+              seção do canvas. */}
+          <div className={cn(CARTAO_SECOES, 'order-2 min-w-0 xl:order-1')}>
             <PainelCadastro ficha={ficha} />
             {/* Logo depois do cadastro, que é o que estes pedidos alteram. */}
             <SolicitacoesCadastrais
@@ -145,7 +153,7 @@ export default function FichaClientePage({
             <PainelObservacaoInterna ficha={ficha} />
           </div>
 
-          <div className="order-1 min-w-0 space-y-4 lg:order-2">
+          <div className="order-1 flex min-w-0 flex-col gap-4 xl:order-2">
             <PainelEstado ficha={ficha} />
             {/* O controle vem logo depois da leitura do estado: a leitura
                 pergunta em que pé a conta está, o controle responde. E vem
@@ -174,7 +182,9 @@ export default function FichaClientePage({
 
         {/* Largura inteira e fora da grade: o valor de uma alteração tem até
             mil caracteres, e numa coluna de 23rem isso viraria uma tira. */}
-        <PainelAtividades ficha={ficha} />
+        <div className={CARTAO_SECOES}>
+          <PainelAtividades ficha={ficha} />
+        </div>
 
         <PainelSecoesFuturas ficha={ficha} />
       </div>
