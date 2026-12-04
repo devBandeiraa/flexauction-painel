@@ -74,10 +74,11 @@ export const LINK =
 
 /**
  * Link com cara de botão secundário pequeno (32 px), para "Ver …" no cabeçalho
- * do cartão. O `after` estende a área de clique a 36 px sem mudar o desenho.
+ * do cartão. O `after` estende a área de clique a 36 px sem mudar o desenho:
+ * 3 px para cada lado, porque ele parte da caixa interna e a borda tira 2 px.
  */
 export const LINK_BOTAO_SM =
-  'relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-fx-md border border-fx-border-strong bg-fx-surface px-2.5 text-[12px] font-semibold leading-none text-fx-text-1 transition-colors duration-150 hover:bg-fx-bg after:absolute after:inset-x-0 after:-inset-y-0.5';
+  'relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-fx-md border border-fx-border-strong bg-fx-surface px-2.5 text-[12px] font-semibold leading-none text-fx-text-1 transition-colors duration-150 hover:bg-fx-bg after:absolute after:inset-x-0 after:-inset-y-[3px]';
 
 // ---------------------------------------------------------------------------
 // Abas
@@ -203,7 +204,7 @@ export const ESCOLHA_IMPEDIDA = 'cursor-not-allowed border-fx-border bg-fx-bg te
 
 /** Filtro em pílula (botão com `aria-pressed`): 32 px de desenho, 36 de alvo. */
 export const FILTRO_PILULA =
-  'relative inline-flex h-8 items-center gap-1.5 rounded-fx-pill border px-3 text-[12px] font-semibold transition-colors duration-150 after:absolute after:inset-x-0 after:-inset-y-0.5';
+  'relative inline-flex h-8 items-center gap-1.5 rounded-fx-pill border px-3 text-[12px] font-semibold transition-colors duration-150 after:absolute after:inset-x-0 after:-inset-y-[3px]';
 export const FILTRO_PILULA_ATIVA = 'border-fx-brand-navy bg-fx-brand-navy text-white';
 export const FILTRO_PILULA_LIVRE =
   'border-fx-border-strong bg-fx-surface text-fx-text-2 hover:bg-fx-bg hover:text-fx-text-1';

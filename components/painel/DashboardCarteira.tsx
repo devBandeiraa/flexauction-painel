@@ -367,7 +367,10 @@ function CarteiraVazia() {
         quando o primeiro interessado ganho for promovido na ficha dele.
       </p>
       <p className="mt-2">
-        <Link href="/admin/interessados" className={`group inline-flex items-center gap-1.5 ${LINK}`}>
+        <Link
+          href="/admin/interessados"
+          className={`group relative inline-flex items-center gap-1.5 ${LINK} after:absolute after:inset-x-0 after:-inset-y-2`}
+        >
           Ver a fila de interessados
           <ArrowRight
             className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5"

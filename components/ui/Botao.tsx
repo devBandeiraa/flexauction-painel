@@ -48,9 +48,10 @@ const variantes = cva(
         /**
          * 32 px de altura visível (canvas: `btn-sm`), com a área de clique
          * estendida a 36 px por um pseudo-elemento: o alvo mínimo vale para o
-         * dedo, não para o desenho.
+         * dedo, não para o desenho. No Painel o recuo é de 3 px: o pseudo-
+         * elemento parte da caixa interna, e a borda de 1 px já tira 2 px.
          */
-        sm: 'h-8 px-2.5 text-xs after:absolute after:inset-x-0 after:-inset-y-0.5',
+        sm: 'h-8 px-2.5 text-xs after:absolute after:inset-x-0 after:-inset-y-0.5 painel:after:-inset-y-[3px]',
       },
       largura: {
         auto: '',

@@ -106,13 +106,14 @@ function Empresa({
   caminho: string;
 }) {
   return (
-    <div className="min-w-0">
+    <div className="relative min-w-0">
       {/* O nome é o link, e não a linha inteira: linha clicável engole a
           seleção de texto do CNPJ, que é o que a equipe copia para colar em
-          outro sistema. Mesma decisão da fila de interessados. */}
+          outro sistema. Mesma decisão da fila de interessados, e o mesmo alvo
+          de 36 px: `after` sobe pelo respiro de cima e para antes do CNPJ. */}
       <Link
         href={hrefDaFicha(linha, filtro, caminho)}
-        className="block truncate rounded-fx-sm font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 hover:text-fx-brand-magenta hover:underline"
+        className="block truncate rounded-fx-sm font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 after:absolute after:inset-x-0 after:-top-4 after:h-9 hover:text-fx-brand-magenta hover:underline"
         title={linha.razaoSocial}
       >
         {linha.razaoSocial}
@@ -445,7 +446,7 @@ export function ListaClientes({ pagina, filtro, caminho }: ListaClientesProps) {
           <tbody>
             {pagina.linhas.map((linha) => (
               <tr key={linha.id} className={cn(TR, 'align-middle')}>
-                <td className={cn(TD, 'max-w-[24rem] py-3')}>
+                <td className={cn(TD, 'max-w-[24rem] pb-3 pt-4')}>
                   <Empresa linha={linha} filtro={filtro} caminho={caminho} />
                 </td>
                 <td className={cn(TD, 'py-3')}>

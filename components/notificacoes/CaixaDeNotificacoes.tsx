@@ -79,7 +79,7 @@ function BotaoMarcarUma() {
         'painel:relative painel:rounded-fx-md painel:border-fx-border-strong painel:bg-fx-surface',
         'painel:text-[12px] painel:font-semibold painel:text-fx-text-1',
         'painel:hover:border-fx-border-strong painel:hover:bg-fx-bg painel:hover:text-fx-text-1',
-        'painel:after:absolute painel:after:inset-x-0 painel:after:-inset-y-0.5',
+        'painel:after:absolute painel:after:inset-x-0 painel:after:-inset-y-[3px]',
       )}
     >
       {pending ? 'Marcando…' : 'Marcar como lida'}
@@ -232,7 +232,7 @@ export function CaixaDeNotificacoes({
               'inline-flex h-7 items-center rounded-full border px-2.5 text-xs font-medium',
               // Painel: filtro em pílula do canvas, 32 px de desenho e 36 de alvo.
               'painel:relative painel:h-8 painel:rounded-fx-pill painel:px-3 painel:text-[12px] painel:font-semibold',
-              'painel:after:absolute painel:after:inset-x-0 painel:after:-inset-y-0.5',
+              'painel:after:absolute painel:after:inset-x-0 painel:after:-inset-y-[3px]',
               'transition-colors duration-150',
               filtro.tipo === null
                 ? 'border-ink/25 bg-surface-sunken text-ink painel:border-fx-brand-navy painel:bg-fx-brand-navy painel:text-white'
@@ -251,7 +251,7 @@ export function CaixaDeNotificacoes({
                 className={cn(
                   'inline-flex h-7 items-center rounded-full border px-2.5 text-xs font-medium',
                   'painel:relative painel:h-8 painel:rounded-fx-pill painel:px-3 painel:text-[12px] painel:font-semibold',
-                  'painel:after:absolute painel:after:inset-x-0 painel:after:-inset-y-0.5',
+                  'painel:after:absolute painel:after:inset-x-0 painel:after:-inset-y-[3px]',
                   'transition-colors duration-150',
                   ativo
                     ? 'border-ink/25 bg-surface-sunken text-ink painel:border-fx-brand-navy painel:bg-fx-brand-navy painel:text-white'
@@ -336,7 +336,7 @@ export function CaixaDeNotificacoes({
                         'painel:relative painel:rounded-fx-md painel:border-fx-border-strong painel:bg-fx-surface',
                         'painel:text-[12px] painel:font-semibold painel:text-fx-text-1',
                         'painel:hover:border-fx-border-strong painel:hover:bg-fx-bg',
-                        'painel:after:absolute painel:after:inset-x-0 painel:after:-inset-y-0.5',
+                        'painel:after:absolute painel:after:inset-x-0 painel:after:-inset-y-[3px]',
                       )}
                     >
                       Abrir

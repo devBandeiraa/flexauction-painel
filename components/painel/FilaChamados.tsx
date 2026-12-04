@@ -279,10 +279,11 @@ function Prioridade({ linha }: { linha: LinhaDaFila }) {
 
 function Protocolo({ linha, caminho }: { linha: LinhaDaFila; caminho: string }) {
   return (
-    <div className="min-w-0">
+    // Alvo de 36 px: o `after` sobe pelo respiro de cima e para antes do assunto.
+    <div className="relative min-w-0">
       <Link
         href={`${caminho}/${linha.id}`}
-        className="block rounded-fx-sm font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 hover:text-fx-brand-magenta hover:underline"
+        className="block rounded-fx-sm font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 after:absolute after:inset-x-0 after:-top-4 after:h-9 hover:text-fx-brand-magenta hover:underline"
       >
         <span className="tabular-nums">{linha.codigo}</span>
       </Link>
@@ -436,7 +437,7 @@ export function FilaChamados({ pagina, filtro, caminho }: FilaChamadosProps) {
               <tbody>
                 {pagina.itens.map((linha) => (
                   <tr key={linha.id} className={cn(TR, 'align-top')}>
-                    <td className={cn(TD, 'max-w-[11rem] py-3')}>
+                    <td className={cn(TD, 'max-w-[11rem] pb-3 pt-4')}>
                       <Protocolo linha={linha} caminho={caminho} />
                     </td>
                     <td className={cn(TD, 'max-w-[13rem] py-3')}>

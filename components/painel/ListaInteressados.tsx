@@ -133,13 +133,15 @@ function Empresa({
   caminho: string;
 }) {
   return (
-    <div className="min-w-0">
+    <div className="relative min-w-0">
       {/* O nome da empresa é o link, e não a linha inteira: linha clicável
           engole a seleção de texto do CNPJ, que é o que a equipe copia para
-          colar em outro sistema. */}
+          colar em outro sistema. O alvo de 36 px sobe pelo respiro de cima
+          (`after`, medido a partir deste bloco porque o `truncate` do link
+          cortaria o pseudo-elemento) e para antes do CNPJ. */}
       <Link
         href={hrefDaFicha(linha, filtro, caminho)}
-        className="block truncate rounded-fx-sm font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 hover:text-fx-brand-magenta hover:underline"
+        className="block truncate rounded-fx-sm font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 after:absolute after:inset-x-0 after:-top-4 after:h-9 hover:text-fx-brand-magenta hover:underline"
         title={linha.razaoSocial}
       >
         {linha.razaoSocial}
@@ -312,7 +314,7 @@ export function ListaInteressados({ pagina, filtro, caminho }: ListaInteressados
           <tbody>
             {pagina.linhas.map((linha) => (
               <tr key={linha.id} className={cn(TR, 'align-middle')}>
-                <td className={cn(TD, 'max-w-[22rem] py-3')}>
+                <td className={cn(TD, 'max-w-[22rem] pb-3 pt-4')}>
                   <Empresa linha={linha} filtro={filtro} caminho={caminho} />
                   {linha.protocolo ? (
                     <p className="mt-0.5 font-mono text-[11px] leading-4 text-fx-text-2">

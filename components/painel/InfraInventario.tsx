@@ -117,18 +117,27 @@ function CabecalhoOrdenavel({
   );
 }
 
-/** A empresa dona do ambiente, com link para a ficha dela. */
+/**
+ * A empresa dona do ambiente, com link para a ficha dela.
+ *
+ * Dois links empilhados, cada um com alvo de 36 px sem invadir o outro: o do
+ * nome sobe 16 px pelo respiro de cima; o da responsabilidade desce 20 px pelo
+ * respiro de baixo. Por isso a célula da tabela tem `pt-4 pb-5`, e a lista
+ * deixa 16 px acima e 20 px abaixo deste bloco. A linha do CNPJ não corta
+ * (`truncate`) porque o corte também cortaria o alvo do segundo link; ela
+ * quebra, e o link desce inteiro.
+ */
 function Empresa({ linha }: { linha: LinhaInventario }) {
   return (
-    <div className="min-w-0">
+    <div className="relative min-w-0">
       <Link
         href={`/admin/clientes/${linha.organizationId}`}
-        className="block truncate rounded-fx-sm font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 hover:text-fx-brand-magenta hover:underline"
+        className="block truncate rounded-fx-sm font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 after:absolute after:inset-x-0 after:-top-4 after:h-9 hover:text-fx-brand-magenta hover:underline"
         title={linha.razaoSocial}
       >
         {linha.razaoSocial}
       </Link>
-      <p className={LINHA_DE_APOIO}>
+      <p className={`mt-0.5 ${TIPO.legenda}`}>
         {linha.cnpjFormatado ? (
           <span className="tabular-nums">{linha.cnpjFormatado}</span>
         ) : (
@@ -140,7 +149,7 @@ function Empresa({ linha }: { linha: LinhaInventario }) {
             é o próprio dado. */}
         <Link
           href={`${ROTA_RESPONSABILIDADE}?empresa=${encodeURIComponent(linha.organizationId)}`}
-          className="rounded-fx-sm underline decoration-fx-border-strong underline-offset-2 transition-colors duration-150 hover:text-fx-text-1 hover:decoration-current"
+          className="relative whitespace-nowrap rounded-fx-sm underline decoration-fx-border-strong underline-offset-2 transition-colors duration-150 after:absolute after:inset-x-0 after:-bottom-5 after:-top-0.5 hover:text-fx-text-1 hover:decoration-current"
         >
           {linha.rotuloResponsabilidade}
         </Link>
@@ -542,13 +551,13 @@ export function InfraInventario({ pagina, filtro, caminho }: InfraInventarioProp
               <tbody>
                 {pagina.linhas.map((linha) => (
                   <tr key={linha.id} className={cn(TR, 'align-top')}>
-                    <td className={cn(TD, 'max-w-[18rem] py-3')}>
+                    <td className={cn(TD, 'max-w-[18rem] pt-4 pb-5')}>
                       <Empresa linha={linha} />
                     </td>
-                    <td className={cn(TD, 'max-w-[12rem] py-3')}>
+                    <td className={cn(TD, 'max-w-[12rem] pt-4 pb-5')}>
                       <Ambiente linha={linha} />
                     </td>
-                    <td className={cn(TD, 'py-3')}>
+                    <td className={cn(TD, 'pt-4 pb-5')}>
                       <Etiqueta
                         tom={tomDoEstadoAmbiente(linha.status)}
                         descricao={DESCRICAO_STATUS_AMBIENTE[linha.status]}
@@ -556,19 +565,19 @@ export function InfraInventario({ pagina, filtro, caminho }: InfraInventarioProp
                         {linha.rotuloStatus}
                       </Etiqueta>
                     </td>
-                    <td className={cn(TD, 'max-w-[12rem] py-3')}>
+                    <td className={cn(TD, 'max-w-[12rem] pt-4 pb-5')}>
                       <Local linha={linha} />
                     </td>
-                    <td className={cn(TD, 'max-w-[14rem] py-3')}>
+                    <td className={cn(TD, 'max-w-[14rem] pt-4 pb-5')}>
                       <Endereco linha={linha} />
                     </td>
-                    <td className={cn(TD, 'max-w-[14rem] py-3')}>
+                    <td className={cn(TD, 'max-w-[14rem] pt-4 pb-5')}>
                       <Servicos linha={linha} />
                     </td>
-                    <td className={cn(TD, 'max-w-[10rem] py-3')}>
+                    <td className={cn(TD, 'max-w-[10rem] pt-4 pb-5')}>
                       <Versao linha={linha} />
                     </td>
-                    <td className={cn(TD, 'max-w-[13rem] py-3')}>
+                    <td className={cn(TD, 'max-w-[13rem] pt-4 pb-5')}>
                       <p className="truncate" title={linha.responsavelNome ?? undefined}>
                         <Dado>{linha.responsavelNome}</Dado>
                       </p>
@@ -584,8 +593,8 @@ export function InfraInventario({ pagina, filtro, caminho }: InfraInventarioProp
           <ul className="divide-y divide-fx-border xl:hidden">
             {pagina.linhas.map((linha) => (
               <li key={linha.id} className="space-y-2.5 px-4 py-3.5 text-[13px] leading-[18px]">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
+                <div className="flex items-start justify-between gap-3 pb-2.5">
+                  <div className="min-w-0 space-y-4">
                     <Ambiente linha={linha} />
                     <Empresa linha={linha} />
                   </div>

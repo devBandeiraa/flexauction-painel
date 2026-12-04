@@ -252,8 +252,13 @@ function Contratos({ bloco }: { bloco: BlocoExecutivo<ContratosDaOperacao> }) {
                   <tbody>
                     {c.proximos.map((contrato) => (
                       <tr key={contrato.contratoId} className={TR}>
-                        <th scope="row" className={`${TD} py-2.5 text-left font-normal`}>
-                          <Link href={`/admin/contratos/${contrato.contratoId}`} className={LINK}>
+                        {/* Alvo de 36 px: o `after` vai de 6 px acima da célula
+                            até o fim do código, e para antes do título. */}
+                        <th scope="row" className={`${TD} relative py-2.5 text-left font-normal`}>
+                          <Link
+                            href={`/admin/contratos/${contrato.contratoId}`}
+                            className={`${LINK} after:absolute after:inset-x-0 after:-top-1.5 after:h-9`}
+                          >
                             {contrato.codigo}
                           </Link>
                           <span className={`${TD_SECUNDARIO} max-w-[22ch] truncate`}>
@@ -563,10 +568,13 @@ function Infra({ bloco }: { bloco: BlocoExecutivo<InfraDaOperacao> }) {
                       <th scope="row" className={`${TD} text-left font-normal`}>
                         <span className="block max-w-[24ch] truncate">{ambiente.nome}</span>
                       </th>
-                      <td className={TD}>
+                      {/* Alvo de 36 px: o `after` ocupa a célula menos 10 px
+                          em cima e embaixo, e é medido a partir dela porque o
+                          `truncate` do link cortaria o pseudo-elemento. */}
+                      <td className={`${TD} relative`}>
                         <Link
                           href={`/admin/clientes/${ambiente.organizationId}/infraestrutura`}
-                          className={`${LINK} block max-w-[24ch] truncate`}
+                          className={`${LINK} block max-w-[24ch] truncate after:absolute after:inset-x-0 after:inset-y-2.5`}
                         >
                           {ambiente.empresa}
                         </Link>

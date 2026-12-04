@@ -34,7 +34,8 @@ function Versao({ linha }: { linha: LinhaDeRelease }) {
   return (
     <Link
       href={rotaDoRelease(linha.id)}
-      className="group flex items-center gap-1.5 rounded-fx-sm font-semibold tabular-nums text-fx-text-1 underline-offset-2 transition-colors duration-150 hover:text-fx-brand-magenta hover:underline"
+      // Alvo de 36 px: o `after` sobe pelo respiro de cima e para antes do resumo.
+      className="group relative flex items-center gap-1.5 rounded-fx-sm font-semibold tabular-nums text-fx-text-1 underline-offset-2 transition-colors duration-150 after:absolute after:inset-x-0 after:-bottom-0.5 after:-top-4 hover:text-fx-brand-magenta hover:underline"
     >
       <span className="truncate">{linha.versao}</span>
       <ArrowRight
@@ -153,7 +154,7 @@ export function ReleasesLista({ lista }: { lista: ListaDeReleases }) {
           <tbody>
             {lista.linhas.map((linha) => (
               <tr key={linha.id} className={cn(TR, 'align-middle')}>
-                <td className={cn(TD, 'max-w-[16rem] py-3')}>
+                <td className={cn(TD, 'max-w-[16rem] pb-3 pt-4')}>
                   <Versao linha={linha} />
                   {linha.resumo ? (
                     <p className={cn('mt-0.5 line-clamp-2', RESUMO)}>{linha.resumo}</p>
@@ -186,7 +187,7 @@ export function ReleasesLista({ lista }: { lista: ListaDeReleases }) {
       {/* Celular e tablet */}
       <ul className="divide-y divide-fx-border lg:hidden">
         {lista.linhas.map((linha) => (
-          <li key={linha.id} className="space-y-2 px-4 py-3.5 text-[13px] leading-[18px]">
+          <li key={linha.id} className="space-y-2 px-4 pb-3.5 pt-4 text-[13px] leading-[18px]">
             <div className="flex items-start justify-between gap-3">
               {/* `min-w-0` segura o `truncate` do número: sem ele o item flex
                   nasce com a largura do conteúdo e uma versão longa vaza pela

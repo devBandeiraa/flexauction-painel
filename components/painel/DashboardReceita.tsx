@@ -388,8 +388,16 @@ function Contas({ contas }: { contas: ContasEmAberto }) {
             <tbody>
               {contas.maioresDevedores.map((d) => (
                 <tr key={d.organizationId} className={TR}>
-                  <th scope="row" className={`${TD} max-w-[18rem] py-2.5 text-left font-normal`}>
-                    <Link href={`/admin/clientes/${d.organizationId}`} className={LINK}>
+                  {/* Alvo de 36 px: o `after` vai de 6 px acima da célula até o
+                      fim do nome, e para antes da linha das faturas. */}
+                  <th
+                    scope="row"
+                    className={`${TD} relative max-w-[18rem] py-2.5 text-left font-normal`}
+                  >
+                    <Link
+                      href={`/admin/clientes/${d.organizationId}`}
+                      className={`${LINK} after:absolute after:inset-x-0 after:-top-1.5 after:h-9`}
+                    >
                       {d.cliente}
                     </Link>
                     <span className={TD_SECUNDARIO}>
@@ -412,7 +420,12 @@ function Contas({ contas }: { contas: ContasEmAberto }) {
                   'cliente com atraso',
                   'clientes com atraso',
                 )}. `}
-            <Link href="/admin/financeiro/relatorios" className={LINK}>
+            {/* Não quebra, e o `after` estende o alvo a 36 px pelo respiro do
+                rodapé (12 px em cima e embaixo). */}
+            <Link
+              href="/admin/financeiro/relatorios"
+              className={`${LINK} relative whitespace-nowrap after:absolute after:inset-x-0 after:-inset-y-[11px]`}
+            >
               Ver a inadimplência por faixa de atraso
             </Link>
           </p>
