@@ -103,7 +103,7 @@ function Enviar({
 }: {
   children: React.ReactNode;
   rotuloCarregando: string;
-  variante?: 'primario' | 'neutro' | 'fantasma';
+  variante?: 'primario' | 'navy' | 'neutro' | 'fantasma';
 }) {
   const { pending } = useFormStatus();
   return (
@@ -416,7 +416,7 @@ function FormularioDeNota({
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <Enviar rotuloCarregando="Gravando a nota">{nota ? 'Gravar nota' : 'Acrescentar nota'}</Enviar>
+        <Enviar variante="navy" rotuloCarregando="Gravando a nota">{nota ? 'Gravar nota' : 'Acrescentar nota'}</Enviar>
         <Botao variante="fantasma" type="button" onClick={aoFechar}>
           Cancelar
         </Botao>
@@ -690,7 +690,7 @@ function Agendar({
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <Enviar rotuloCarregando="Agendando">Agendar atualização</Enviar>
+        <Enviar variante="navy" rotuloCarregando="Agendando">Agendar atualização</Enviar>
         <Botao variante="fantasma" type="button" onClick={aoFechar}>
           Cancelar
         </Botao>

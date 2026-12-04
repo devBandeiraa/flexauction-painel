@@ -988,7 +988,7 @@ function ControlePromocao({
               desta empresa.
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <Botao type="submit" carregando={enviando} rotuloCarregando="Promovendo">
+              <Botao type="submit" variante="navy" carregando={enviando} rotuloCarregando="Promovendo">
                 Confirmar a promoção
               </Botao>
               <Botao type="button" variante="fantasma" onClick={() => setConfirmando(false)}>
@@ -997,7 +997,8 @@ function ControlePromocao({
             </div>
           </div>
         ) : (
-          <Botao type="button" onClick={() => setConfirmando(true)}>
+          // `navy`: o primário da ficha é "Mover de etapa", como no canvas.
+          <Botao type="button" variante="navy" onClick={() => setConfirmando(true)}>
             <Building2 className="h-4 w-4 shrink-0" aria-hidden="true" />
             Promover a cliente
           </Botao>
@@ -1283,7 +1284,8 @@ function ControleProposta({
               </Aviso>
             ) : null}
 
-            <Botao type="submit" carregando={enviando} rotuloCarregando="Criando">
+            {/* Neutro, como no canvas: o primário da ficha é "Mover de etapa". */}
+            <Botao type="submit" variante="neutro" carregando={enviando} rotuloCarregando="Criando">
               <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
               Montar proposta
             </Botao>

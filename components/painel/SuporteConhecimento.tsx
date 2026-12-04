@@ -63,10 +63,18 @@ function opcoesDePublico(empresas: readonly EmpresaParaPublico[]) {
   ];
 }
 
-function BotaoDeEnvio({ children }: { children: React.ReactNode }) {
+// `navy` nos formulários de edição: abertos junto com o de criação, a tela
+// teria dois primários. O primário fica com o envio do formulário novo.
+function BotaoDeEnvio({
+  children,
+  variante = 'primario',
+}: {
+  children: React.ReactNode;
+  variante?: 'primario' | 'navy';
+}) {
   const { pending } = useFormStatus();
   return (
-    <Botao type="submit" tamanho="md" carregando={pending}>
+    <Botao type="submit" variante={variante} tamanho="md" carregando={pending}>
       {children}
     </Botao>
   );
@@ -232,7 +240,7 @@ function FormularioVerbete({
       />
 
       <div className="flex items-center gap-3 border-t border-fx-border pt-5">
-        <BotaoDeEnvio>{rotuloEnvio}</BotaoDeEnvio>
+        <BotaoDeEnvio variante={item ? 'navy' : 'primario'}>{rotuloEnvio}</BotaoDeEnvio>
       </div>
     </form>
   );

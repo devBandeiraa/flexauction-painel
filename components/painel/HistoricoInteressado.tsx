@@ -362,7 +362,8 @@ function FormularioRegistro({
 
       <Resposta estado={estado} textoSalvo="Registrado no histórico." />
 
-      <Botao type="submit" carregando={enviando} rotuloCarregando="Registrando">
+      {/* `navy`: ação forte, mas o primário da ficha é "Mover de etapa". */}
+      <Botao type="submit" variante="navy" carregando={enviando} rotuloCarregando="Registrando">
         Registrar no histórico
       </Botao>
     </form>

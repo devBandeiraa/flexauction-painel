@@ -243,7 +243,13 @@ export function CobrancaDoContrato({
             />
           ) : null}
 
-          <Botao type="submit" largura="cheia" disabled={enviando || visao.destinos.length === 0}>
+          {/* `navy`: no contrato ativo, o primário é a emissão da fatura. */}
+          <Botao
+            type="submit"
+            variante="navy"
+            largura="cheia"
+            disabled={enviando || visao.destinos.length === 0}
+          >
             {enviando ? 'Gravando…' : 'Mudar o estado'}
           </Botao>
         </form>

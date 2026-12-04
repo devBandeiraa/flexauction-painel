@@ -564,7 +564,8 @@ function Condicoes({
           semMudanca="Nada mudou: as condições já eram estas."
         />
 
-        <Botao type="submit" carregando={enviando} rotuloCarregando="Gravando">
+        {/* `navy`: o primário da proposta é "Enviar à empresa", como no canvas. */}
+        <Botao type="submit" variante="navy" carregando={enviando} rotuloCarregando="Gravando">
           Gravar condições
         </Botao>
       </form>
@@ -907,7 +908,7 @@ function FormularioItem({
       <div className="flex flex-wrap items-center gap-2">
         <Botao
           type="submit"
-          variante={item ? 'primario' : 'neutro'}
+          variante={item ? 'navy' : 'neutro'}
           carregando={enviando}
           rotuloCarregando="Gravando"
         >

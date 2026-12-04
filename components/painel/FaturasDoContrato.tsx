@@ -213,7 +213,7 @@ export function FaturasDoContrato({
                       />
                     ) : null}
                     <div className="flex flex-wrap gap-2">
-                      <Botao type="submit" disabled={enviando}>
+                      <Botao type="submit" variante="navy" disabled={enviando}>
                         {enviando ? 'Gravando…' : 'Mudar o estado'}
                       </Botao>
                       <Botao
