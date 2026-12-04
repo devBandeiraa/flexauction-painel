@@ -233,6 +233,10 @@ export function LancamentoManual({
                 id="lanc-meio"
                 name={CAMPO_LANCAMENTO.meio}
                 rotulo="Meio"
+                // `defaultValue` vazio: a opção de `vazio` é desabilitada, e sem isto o
+                // navegador escolhe sozinho a primeira da lista (mesmo defeito
+                // já corrigido em `CicloContrato`).
+                defaultValue=""
                 vazio="Como entrou?"
                 opcoes={meios.map((meio) => ({
                   valor: meio,

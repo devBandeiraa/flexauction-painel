@@ -302,6 +302,9 @@ function FormularioRegistro({
             id="interacao-canal"
             name={CAMPO_INTERACAO.canal}
             rotulo={pede.canal === 'exigido' ? 'Como foi feito' : 'Como vai ser'}
+            // `defaultValue` vazio: a opção de `vazio` é desabilitada, e sem isto o
+            // navegador escolhe sozinho o primeiro canal da lista.
+            defaultValue=""
             vazio={pede.canal === 'exigido' ? 'Escolha o canal' : 'Não informado'}
             opcoes={CANAIS_INTERACAO.map((c) => ({ valor: c, rotulo: canalRotulo(c) }))}
             erro={campos[CAMPO_INTERACAO.canal]}
@@ -338,6 +341,8 @@ function FormularioRegistro({
             id="interacao-responsavel"
             name={CAMPO_INTERACAO.tarefaResponsavel}
             rotulo="Responsável pela tarefa"
+            // Idem: sem isto a tarefa nasceria com a primeira pessoa da lista.
+            defaultValue=""
             vazio="Ninguém ainda"
             opcoes={responsaveis.map((r) => ({ valor: r.id, rotulo: r.nome }))}
             erro={campos[CAMPO_INTERACAO.tarefaResponsavel]}
