@@ -285,7 +285,7 @@ function Protocolo({ linha, caminho }: { linha: LinhaDaFila; caminho: string }) 
         href={`${caminho}/${linha.id}`}
         className="block rounded-fx-sm font-semibold text-fx-text-1 underline-offset-2 transition-colors duration-150 after:absolute after:inset-x-0 after:-top-4 after:h-9 hover:text-fx-brand-magenta hover:underline"
       >
-        <span className="tabular-nums">{linha.codigo}</span>
+        <span className="whitespace-nowrap tabular-nums">{linha.codigo}</span>
       </Link>
       <p className={cn('mt-0.5 truncate', SECUNDARIO)} title={linha.assunto}>
         {linha.assunto}
@@ -437,16 +437,16 @@ export function FilaChamados({ pagina, filtro, caminho }: FilaChamadosProps) {
               <tbody>
                 {pagina.itens.map((linha) => (
                   <tr key={linha.id} className={cn(TR, 'align-top')}>
-                    <td className={cn(TD, 'max-w-[11rem] pb-3 pt-4')}>
+                    <td className={cn(TD, 'w-[15%] max-w-0 pb-3 pt-4')}>
                       <Protocolo linha={linha} caminho={caminho} />
                     </td>
-                    <td className={cn(TD, 'max-w-[13rem] py-3')}>
+                    <td className={cn(TD, 'w-[15%] max-w-0 py-3')}>
                       <Empresa linha={linha} />
                     </td>
                     <td className={cn(TD, 'py-3')}>
                       <Prioridade linha={linha} />
                     </td>
-                    <td className={cn(TD, 'max-w-[12rem] py-3')}>
+                    <td className={cn(TD, 'w-[15%] max-w-0 py-3')}>
                       <PrazoDaLinha linha={linha} />
                     </td>
                     <td className={cn(TD, 'py-3')}>
@@ -458,7 +458,7 @@ export function FilaChamados({ pagina, filtro, caminho }: FilaChamadosProps) {
                         </p>
                       ) : null}
                     </td>
-                    <td className={cn(TD, 'max-w-[9rem] py-3')}>
+                    <td className={cn(TD, 'w-[10%] max-w-0 py-3')}>
                       <p className="truncate">
                         <Dado>{linha.responsavel}</Dado>
                       </p>

@@ -522,8 +522,10 @@ export function InfraInventario({ pagina, filtro, caminho }: InfraInventarioProp
         <div>
           {/* Desktop. `overflow-x-auto` aqui, e não no container externo, para o
               recorte arredondado continuar no lugar. */}
-          <div className="relative hidden overflow-x-auto xl:block">
-            <table className={cn(TABELA, 'min-w-[72rem]')}>
+          {/* Tabela só a partir de 1440: a 1280 sobram 974 px, e oito colunas
+              não cabem sem esmagar a primeira. Abaixo disso, a lista. */}
+          <div className="relative hidden overflow-x-auto min-[1440px]:block">
+            <table className={cn(TABELA, 'min-w-[68rem]')}>
               <caption className="sr-only">
                 Ambientes, {pagina.primeiro} a {pagina.ultimo} de {pagina.total}, ordenados por{' '}
                 {rotuloDaOrdenacaoInventario(filtro.ordenarPor)}
@@ -551,10 +553,10 @@ export function InfraInventario({ pagina, filtro, caminho }: InfraInventarioProp
               <tbody>
                 {pagina.linhas.map((linha) => (
                   <tr key={linha.id} className={cn(TR, 'align-top')}>
-                    <td className={cn(TD, 'max-w-[18rem] pt-4 pb-5')}>
+                    <td className={cn(TD, 'w-[20%] max-w-0 pt-4 pb-5')}>
                       <Empresa linha={linha} />
                     </td>
-                    <td className={cn(TD, 'max-w-[12rem] pt-4 pb-5')}>
+                    <td className={cn(TD, 'w-[12%] max-w-0 pt-4 pb-5')}>
                       <Ambiente linha={linha} />
                     </td>
                     <td className={cn(TD, 'pt-4 pb-5')}>
@@ -565,19 +567,19 @@ export function InfraInventario({ pagina, filtro, caminho }: InfraInventarioProp
                         {linha.rotuloStatus}
                       </Etiqueta>
                     </td>
-                    <td className={cn(TD, 'max-w-[12rem] pt-4 pb-5')}>
+                    <td className={cn(TD, 'w-[12%] max-w-0 pt-4 pb-5')}>
                       <Local linha={linha} />
                     </td>
-                    <td className={cn(TD, 'max-w-[14rem] pt-4 pb-5')}>
+                    <td className={cn(TD, 'w-[13%] max-w-0 pt-4 pb-5')}>
                       <Endereco linha={linha} />
                     </td>
                     <td className={cn(TD, 'max-w-[14rem] pt-4 pb-5')}>
                       <Servicos linha={linha} />
                     </td>
-                    <td className={cn(TD, 'max-w-[10rem] pt-4 pb-5')}>
+                    <td className={cn(TD, 'w-[9%] max-w-0 pt-4 pb-5')}>
                       <Versao linha={linha} />
                     </td>
-                    <td className={cn(TD, 'max-w-[13rem] pt-4 pb-5')}>
+                    <td className={cn(TD, 'w-[11%] max-w-0 pt-4 pb-5')}>
                       <p className="truncate" title={linha.responsavelNome ?? undefined}>
                         <Dado>{linha.responsavelNome}</Dado>
                       </p>
@@ -590,7 +592,7 @@ export function InfraInventario({ pagina, filtro, caminho }: InfraInventarioProp
           </div>
 
           {/* Celular, tablet e desktop estreito */}
-          <ul className="divide-y divide-fx-border xl:hidden">
+          <ul className="divide-y divide-fx-border min-[1440px]:hidden">
             {pagina.linhas.map((linha) => (
               <li key={linha.id} className="space-y-2.5 px-4 py-3.5 text-[13px] leading-[18px]">
                 <div className="flex items-start justify-between gap-3 pb-2.5">
@@ -665,7 +667,7 @@ export function OrdenarInventarioPor({
   caminho: string;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5 xl:hidden">
+    <div className="flex flex-wrap items-center gap-1.5 min-[1440px]:hidden">
       <span className="mr-1 text-[12px] font-medium leading-4 text-fx-text-2">Ordenar por</span>
       {CHAVES_ORDENACAO_INVENTARIO.map((chave) => {
         const ativo = filtro.ordenarPor === chave;

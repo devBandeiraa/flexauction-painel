@@ -330,13 +330,21 @@ function Evolucao({ visao }: { visao: VisaoCarteira }) {
                 <tr key={linha.mes} className={ultimo ? `${TR} bg-fx-bg` : TR}>
                   <th
                     scope="row"
-                    className={`whitespace-nowrap px-4 text-left ${
+                    className={`px-4 text-left ${
                       ultimo ? 'font-semibold text-fx-text-1' : 'font-normal text-fx-text-1'
                     }`}
                   >
-                    {mesBR(linha.mes)}
+                    {/* O mês não quebra; "mês atual" desce para baixo dele quando
+                        a coluna aperta (a 1280, ao lado da composição), em vez
+                        de a tabela rolar dentro do cartão. */}
+                    <span className="whitespace-nowrap">{mesBR(linha.mes)}</span>
                     {ultimo ? (
-                      <span className={`ml-1.5 font-normal ${TIPO.legenda}`}>mês atual</span>
+                      <>
+                        {' '}
+                        <span className={`whitespace-nowrap font-normal ${TIPO.legenda}`}>
+                          mês atual
+                        </span>
+                      </>
                     ) : null}
                   </th>
                   <td className={semMovimento ? TD_NUM : TD_NUM_FORTE}>{linha.entradas}</td>

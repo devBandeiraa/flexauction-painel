@@ -58,9 +58,16 @@ import { GradeDeIndicadores, Indicador } from './Indicador';
  * a equipe já lê em Financeiro.
  */
 
-/** Rótulo, valor e nota de um número dentro de um cartão (não é KPI solto). */
-const NUMERO_INTERNO = 'min-w-0 px-5 py-4';
-const NUMERO_INTERNO_VALOR = 'mt-1 break-words text-[20px] font-semibold leading-7 tabular-nums';
+/**
+ * Rótulo, valor e nota de um número dentro de um cartão (não é KPI solto).
+ *
+ * Entre 1280 e 1439 o cartão de contas tem 476 px para três números, e
+ * "R$ 17.358,00" em 20 px quebrava entre o símbolo e o valor. Nessa faixa o
+ * número desce a 18 px e o recuo a 16 px; acima dela volta ao desenho.
+ */
+const NUMERO_INTERNO = 'min-w-0 px-5 py-4 xl:px-4 min-[1440px]:px-5';
+const NUMERO_INTERNO_VALOR =
+  'mt-1 break-words text-[20px] font-semibold leading-7 tabular-nums xl:text-[18px] min-[1440px]:text-[20px]';
 
 /** Valor em centavos; zero vira travessão quando zero significa "não houve". */
 function reais(centavos: number, zeroComoTraco = false): string {

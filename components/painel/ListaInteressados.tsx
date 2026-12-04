@@ -285,7 +285,9 @@ export function ListaInteressados({ pagina, filtro, caminho }: ListaInteressados
           `relative` para o `sr-only` do cabeçalho ordenável (posição absoluta)
           ficar preso aqui: sem ele, o texto escondido da última coluna saía da
           rolagem e alargava a página inteira entre 1024 e 1300 px. */}
-      <div className="relative hidden overflow-x-auto lg:block">
+      {/* Tabela só a partir de 1440: a 1280 sobram 974 px, e oito colunas
+          não cabem sem esmagar a primeira. Abaixo disso, a lista. */}
+      <div className="relative hidden overflow-x-auto min-[1440px]:block">
         <table className={cn(TABELA, 'min-w-[68rem]')}>
           <caption className="sr-only">
             Interessados, {pagina.primeiro} a {pagina.ultimo} de {pagina.total}, ordenados por{' '}
@@ -314,7 +316,7 @@ export function ListaInteressados({ pagina, filtro, caminho }: ListaInteressados
           <tbody>
             {pagina.linhas.map((linha) => (
               <tr key={linha.id} className={cn(TR, 'align-middle')}>
-                <td className={cn(TD, 'max-w-[22rem] pb-3 pt-4')}>
+                <td className={cn(TD, 'w-[22%] max-w-0 pb-3 pt-4')}>
                   <Empresa linha={linha} filtro={filtro} caminho={caminho} />
                   {linha.protocolo ? (
                     <p className="mt-0.5 font-mono text-[11px] leading-4 text-fx-text-2">
@@ -373,7 +375,7 @@ export function ListaInteressados({ pagina, filtro, caminho }: ListaInteressados
       </div>
 
       {/* Celular e tablet */}
-      <ul className="divide-y divide-fx-border lg:hidden">
+      <ul className="divide-y divide-fx-border min-[1440px]:hidden">
         {pagina.linhas.map((linha) => (
           <li key={linha.id} className="space-y-2 px-4 py-3 text-[14px] leading-5">
             <div className="flex items-start justify-between gap-3">
@@ -421,7 +423,7 @@ export function OrdenarPor({
   caminho: string;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5 border-b border-fx-border px-4 py-2.5 lg:hidden">
+    <div className="flex flex-wrap items-center gap-1.5 border-b border-fx-border px-4 py-2.5 min-[1440px]:hidden">
       <span className="mr-1 text-[12px] font-medium leading-4 text-fx-text-2">Ordenar por</span>
       {CHAVES_ORDENACAO.map((chave) => {
         const ativo = filtro.ordenarPor === chave;

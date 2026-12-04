@@ -458,7 +458,7 @@ export function TrilhaAuditoria({ pagina, filtro, caminho }: TrilhaAuditoriaProp
                     <td className={cn(TD, 'py-3')}>
                       <Quando linha={linha} />
                     </td>
-                    <td className={cn(TD, 'max-w-[16rem] py-3')}>
+                    <td className={cn(TD, 'w-[19%] max-w-0 py-3')}>
                       <Autor linha={linha} />
                     </td>
                     <td className={cn(TD, 'max-w-[12rem] py-3')}>
@@ -466,10 +466,10 @@ export function TrilhaAuditoria({ pagina, filtro, caminho }: TrilhaAuditoriaProp
                         <Dado>{linha.empresa ?? (linha.organizationId ? '—' : 'Interno da Flex')}</Dado>
                       </span>
                     </td>
-                    <td className={cn(TD, 'max-w-[18rem] py-3')}>
+                    <td className={cn(TD, 'w-[23%] max-w-0 py-3')}>
                       <Acao linha={linha} />
                     </td>
-                    <td className={cn(TD, 'max-w-[22rem] py-3')}>
+                    <td className={cn(TD, 'w-[27%] max-w-0 py-3')}>
                       <ParDeValores linha={linha} />
                     </td>
                   </tr>

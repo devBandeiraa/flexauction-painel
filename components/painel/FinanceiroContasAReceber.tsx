@@ -715,7 +715,9 @@ export function ContasAReceber({
                   ~60rem e o `overflow-hidden` do pai cortaria em silêncio. */}
               {/* `relative` prende o `sr-only` do cabeçalho ordenável aqui
                   dentro, como na carteira de clientes. */}
-              <div className="relative hidden overflow-x-auto lg:block">
+              {/* Tabela a partir de 1280: a 1024 sobram 718 px, pouco para estas
+                  colunas sem esmagar a primeira. Abaixo disso, a lista. */}
+              <div className="relative hidden overflow-x-auto xl:block">
                 <table className={cn(TABELA, 'min-w-[58rem]')}>
                   <caption className="sr-only">
                     Contas a receber, {pagina.primeiro} a {pagina.ultimo} de {pagina.total},
@@ -743,7 +745,7 @@ export function ContasAReceber({
                   <tbody>
                     {pagina.linhas.map((linha) => (
                       <tr key={linha.faturaId} className={cn(TR, 'align-top')}>
-                        <td className={cn(TD, 'max-w-[18rem] py-3')}>
+                        <td className={cn(TD, 'w-[26%] max-w-0 py-3')}>
                           <span
                             className="block truncate font-semibold text-fx-text-1"
                             title={linha.cliente}
@@ -782,7 +784,7 @@ export function ContasAReceber({
               </div>
 
               {/* Celular: cartões. */}
-              <ul className="divide-y divide-fx-border lg:hidden">
+              <ul className="divide-y divide-fx-border xl:hidden">
                 {pagina.linhas.map((linha) => (
                   <li key={linha.faturaId} className="space-y-2 px-4 py-3.5 text-[14px] leading-5">
                     <div className="flex items-start justify-between gap-3">

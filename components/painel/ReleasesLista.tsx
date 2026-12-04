@@ -127,7 +127,7 @@ export function ReleasesLista({ lista }: { lista: ListaDeReleases }) {
       {/* Desktop. `overflow-x-auto` aqui, e não no container externo, para o
           recorte arredondado continuar no lugar. */}
       <div className="hidden overflow-x-auto lg:block">
-        <table className={cn(TABELA, 'min-w-[48rem]')}>
+        <table className={cn(TABELA, 'min-w-[40rem]')}>
           <caption className="sr-only">
             Versões do produto, {lista.linhas.length} no total, rascunho primeiro e as publicadas da
             mais recente para a mais antiga

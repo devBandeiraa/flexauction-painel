@@ -133,9 +133,11 @@ export function Relatorios({ relatorio, previsao, opcoes, caminho }: RelatoriosP
       {vazio ? (
         <Vazio relatorio={relatorio} caminho={caminho} />
       ) : (
-        // Coluna lateral de 340 px a partir de 1280, como a ficha do cliente e
-        // a lateral de contas a receber no canvas.
-        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        // Coluna lateral de 340 px, como a ficha do cliente e a lateral de
+        // contas a receber no canvas — mas só a partir de 1440: a 1280 ela
+        // deixava 614 px para tabelas de seis colunas de valor, que rolavam.
+        // Abaixo disso, os quadros laterais descem para depois das tabelas.
+        <div className="grid grid-cols-1 items-start gap-5 min-[1440px]:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col gap-5">
             <PorPeriodo relatorio={relatorio} caminho={caminho} />
             <PorCliente relatorio={relatorio} caminho={caminho} />
@@ -465,7 +467,7 @@ function PorPeriodo({
       </div>
 
       <div className="overflow-x-auto">
-        <table className={cn(TABELA, 'min-w-[42rem]')}>
+        <table className={cn(TABELA, 'min-w-[42rem] [&_td]:px-3 [&_th]:px-3')}>
           <caption className="sr-only">
             Receita por mês de {rotuloBase.toLowerCase()}, com cobrado, recebido, em aberto e
             vencido.
@@ -563,7 +565,7 @@ function PorCliente({
       </div>
 
       <div className="overflow-x-auto">
-        <table className={cn(TABELA, 'min-w-[46rem]')}>
+        <table className={cn(TABELA, 'min-w-[40rem] [&_td]:px-3 [&_th]:px-3')}>
           <caption className="sr-only">
             Receita por cliente, com cobrado, recebido, em aberto e vencido.
           </caption>
@@ -589,10 +591,10 @@ function PorCliente({
           <tbody>
             {porCliente.map((linha) => (
               <tr key={linha.chave} className={TR}>
-                {/* 16rem, e não 20: com o recuo de 16 px das células e a
-                    lateral de 340, a coluna larga empurrava "Em aberto" para
-                    fora do cartão em 1440. O nome inteiro fica no `title`. */}
-                <th scope="row" className={cn(TD, 'max-w-[16rem] py-3 text-left font-normal')}>
+                {/* A coluna do nome encolhe (`max-w-0` + porcentagem) em vez
+                    de empurrar "Em aberto" para fora do cartão; o nome
+                    inteiro fica no `title`. */}
+                <th scope="row" className={cn(TD, 'w-[30%] max-w-0 py-3 text-left font-normal')}>
                   <Link
                     href={urlDeRelatorio({ ...filtro, cliente: linha.chave }, caminho)}
                     className={cn(LINK_RECORTE, 'block font-semibold')}

@@ -423,7 +423,9 @@ export function ListaClientes({ pagina, filtro, caminho }: ListaClientesProps) {
           o `overflow-hidden` do pai cortava o excesso em silêncio, sem barra.
           `relative` prende o `sr-only` do cabeçalho ordenável aqui dentro, como
           na fila de interessados. */}
-      <div className="relative hidden overflow-x-auto lg:block">
+      {/* Tabela a partir de 1280: a 1024 sobram 718 px, pouco para estas
+          colunas sem esmagar a primeira. Abaixo disso, a lista. */}
+      <div className="relative hidden overflow-x-auto xl:block">
         <table className={cn(TABELA, 'min-w-[56rem]')}>
           <caption className="sr-only">
             Clientes, {pagina.primeiro} a {pagina.ultimo} de {pagina.total}, ordenados por{' '}
@@ -446,13 +448,13 @@ export function ListaClientes({ pagina, filtro, caminho }: ListaClientesProps) {
           <tbody>
             {pagina.linhas.map((linha) => (
               <tr key={linha.id} className={cn(TR, 'align-middle')}>
-                <td className={cn(TD, 'max-w-[24rem] pb-3 pt-4')}>
+                <td className={cn(TD, 'w-[34%] max-w-0 pb-3 pt-4')}>
                   <Empresa linha={linha} filtro={filtro} caminho={caminho} />
                 </td>
                 <td className={cn(TD, 'py-3')}>
                   <Etiqueta tom={tomDoEstadoCliente(linha.status)}>{linha.rotuloStatus}</Etiqueta>
                 </td>
-                <td className={cn(TD, 'max-w-[12rem] py-3')}>
+                <td className={cn(TD, 'w-[14%] max-w-0 py-3')}>
                   <Praca linha={linha} />
                 </td>
                 <td className={cn(TD, 'py-3')}>
@@ -474,7 +476,7 @@ export function ListaClientes({ pagina, filtro, caminho }: ListaClientesProps) {
       </div>
 
       {/* Celular e tablet */}
-      <ul className="divide-y divide-fx-border lg:hidden">
+      <ul className="divide-y divide-fx-border xl:hidden">
         {pagina.linhas.map((linha) => (
           <li key={linha.id} className="space-y-2 px-4 py-3 text-[14px] leading-5">
             <div className="flex items-start justify-between gap-3">
@@ -524,7 +526,7 @@ export function OrdenarCarteiraPor({
   caminho: string;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5 border-b border-fx-border px-4 py-2.5 lg:hidden">
+    <div className="flex flex-wrap items-center gap-1.5 border-b border-fx-border px-4 py-2.5 xl:hidden">
       <span className="mr-1 text-[12px] font-medium leading-4 text-fx-text-2">Ordenar por</span>
       {CHAVES_ORDENACAO_CARTEIRA.map((chave) => {
         const ativo = filtro.ordenarPor === chave;

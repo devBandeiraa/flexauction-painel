@@ -541,7 +541,7 @@ export function RelatoriosGestao({
               para o recorte arredondado continuar no lugar. */}
           <div className={cn(CARTAO_TABELA, 'hidden xl:block')}>
             <div className="overflow-x-auto">
-              <table className={cn(TABELA, 'min-w-[64rem]')}>
+              <table className={cn(TABELA, 'min-w-[52rem]')}>
                 <caption className="sr-only">
                   {definicao.titulo}: {definicao.resposta} Dia de referência:{' '}
                   {dataBR(relatorio.referencia)}.

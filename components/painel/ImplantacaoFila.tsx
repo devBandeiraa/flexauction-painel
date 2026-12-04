@@ -113,7 +113,9 @@ export function ImplantacaoFila({ lista }: { lista: ListaDeImplantacoes }) {
     <div className={CARTAO_TABELA}>
       {/* Desktop. `overflow-x-auto` aqui, e não no container externo, para o
           recorte arredondado continuar no lugar. */}
-      <div className="hidden overflow-x-auto lg:block">
+      {/* Tabela a partir de 1280: a 1024 sobram 718 px, pouco para estas
+          colunas sem esmagar a primeira. Abaixo disso, a lista. */}
+      <div className="hidden overflow-x-auto xl:block">
         <table className={cn(TABELA, 'min-w-[52rem]')}>
           <caption className="sr-only">
             Implantações dos clientes, {lista.linhas.length} no total, as não concluídas primeiro
@@ -140,13 +142,13 @@ export function ImplantacaoFila({ lista }: { lista: ListaDeImplantacoes }) {
           <tbody>
             {lista.linhas.map((linha) => (
               <tr key={linha.organizacaoId} className={TR}>
-                <td className={cn(TD, 'max-w-[24rem]')}>
+                <td className={cn(TD, 'w-[30%] max-w-0')}>
                   <Empresa linha={linha} />
                 </td>
                 <td className={TD}>
                   <EstadoDaLinha linha={linha} />
                 </td>
-                <td className={cn(TD, 'max-w-[14rem]')}>
+                <td className={cn(TD, 'w-[18%] max-w-0')}>
                   {linha.responsavel ? (
                     <span className="block truncate">{linha.responsavel}</span>
                   ) : (
@@ -169,7 +171,7 @@ export function ImplantacaoFila({ lista }: { lista: ListaDeImplantacoes }) {
       </div>
 
       {/* Celular e tablet */}
-      <ul className="divide-y divide-fx-border lg:hidden">
+      <ul className="divide-y divide-fx-border xl:hidden">
         {lista.linhas.map((linha) => (
           <li key={linha.organizacaoId} className="space-y-1.5 px-4 py-3">
             <div className="flex items-start justify-between gap-3">

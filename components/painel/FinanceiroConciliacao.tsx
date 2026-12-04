@@ -379,7 +379,9 @@ function Fila({ fila, filtro, caminho, podeEditar }: ConciliacaoProps) {
       </div>
 
       {/* `overflow-x-auto` no contêiner da tabela, nunca no corpo da página. */}
-      <div className="hidden overflow-x-auto lg:block">
+      {/* Tabela só a partir de 1440: a 1280 sobram 974 px, e oito colunas
+          não cabem sem esmagar a primeira. Abaixo disso, a lista. */}
+      <div className="hidden overflow-x-auto min-[1440px]:block">
         <table className={cn(TABELA, 'min-w-[56rem]')}>
           <caption className="sr-only">
             Faturas com saldo a receber, da mais antiga para a mais recente
@@ -423,7 +425,7 @@ function Fila({ fila, filtro, caminho, podeEditar }: ConciliacaoProps) {
                 )}
               >
                 <td
-                  className={cn(TD, 'max-w-[14rem] truncate font-semibold')}
+                  className={cn(TD, 'w-[20%] max-w-0 truncate font-semibold')}
                   title={linha.cliente}
                 >
                   {linha.cliente}
@@ -461,7 +463,7 @@ function Fila({ fila, filtro, caminho, podeEditar }: ConciliacaoProps) {
         </table>
       </div>
 
-      <ul className="divide-y divide-fx-border lg:hidden">
+      <ul className="divide-y divide-fx-border min-[1440px]:hidden">
         {fila.linhas.map((linha) => (
           <li
             key={linha.faturaId}
