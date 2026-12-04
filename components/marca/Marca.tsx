@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import Image from 'next/image';
 import { cn } from '@/lib/utils';
 
@@ -9,6 +10,14 @@ import { cn } from '@/lib/utils';
  * que é, e um leitor de tela não precisa ouvir duas vezes.
  */
 export function SimboloFlex({ className }: { className?: string }) {
+  // Um id de gradiente por instância. Com id fixo, a tela de entrada da Central
+  // (marca no cabeçalho do celular, escondida no desktop, e outra no painel
+  // escuro) fazia a segunda apontar para o gradiente da primeira: escondido,
+  // ele não pinta, e o símbolo sumia. Os dois-pontos do `useId` saem para o id
+  // valer dentro de `url(#…)`.
+  const id = useId().replace(/:/g, '');
+  const idB = `marca-b-${id}`;
+  const idF = `marca-f-${id}`;
   return (
     <svg
       viewBox="0 0 40 40"
@@ -17,11 +26,11 @@ export function SimboloFlex({ className }: { className?: string }) {
       focusable="false"
     >
       <defs>
-        <linearGradient id="marca-b" x1="6" y1="36" x2="26" y2="4" gradientUnits="userSpaceOnUse">
+        <linearGradient id={idB} x1="6" y1="36" x2="26" y2="4" gradientUnits="userSpaceOnUse">
           <stop offset="0" stopColor="#22B8D6" />
           <stop offset="1" stopColor="#E5295E" />
         </linearGradient>
-        <linearGradient id="marca-f" x1="16" y1="36" x2="34" y2="4" gradientUnits="userSpaceOnUse">
+        <linearGradient id={idF} x1="16" y1="36" x2="34" y2="4" gradientUnits="userSpaceOnUse">
           <stop offset="0" stopColor="#E5295E" />
           <stop offset="1" stopColor="#FF7A3D" />
         </linearGradient>
@@ -32,7 +41,7 @@ export function SimboloFlex({ className }: { className?: string }) {
         width="11"
         height="30"
         rx="5.5"
-        fill="url(#marca-b)"
+        fill={`url(#${idB})`}
         transform="rotate(18 20 20)"
       />
       <rect
@@ -41,7 +50,7 @@ export function SimboloFlex({ className }: { className?: string }) {
         width="11"
         height="30"
         rx="5.5"
-        fill="url(#marca-f)"
+        fill={`url(#${idF})`}
         transform="rotate(18 20 20)"
       />
     </svg>
@@ -55,9 +64,7 @@ export type MarcaProps = {
   tom?: 'escuro' | 'claro';
   /**
    * `painel` desenha o símbolo do Painel Administrativo, o mesmo do menu
-   * lateral (`public/marca/simbolo-flexauction.svg`). Fica em arquivo, e não
-   * embutido, porque o SVG embutido repete o id do gradiente: com duas marcas na
-   * tela e a primeira escondida, a segunda perde a cor.
+   * lateral (`public/marca/simbolo-flexauction.svg`), no mesmo arquivo.
    */
   simbolo?: 'flex' | 'painel';
   className?: string;
