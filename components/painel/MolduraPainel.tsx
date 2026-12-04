@@ -186,7 +186,12 @@ function Trilha({ navegacao, trilha }: { navegacao: readonly ItemNavegacao[]; tr
     <nav aria-label="Você está em" className="min-w-0 flex-1">
       <ol className="flex min-w-0 items-center gap-1.5 text-[13px] leading-[18px] text-fx-text-2">
         {passos.map((passo, indice) => (
-          <li key={`${indice}-${passo.rotulo}`} className="flex min-w-0 items-center gap-1.5">
+          // Só o passo atual encolhe: com o nome de uma empresa longa, os
+          // passos de cima ficavam em "O…" e "Im…" até a 1024 px.
+          <li
+            key={`${indice}-${passo.rotulo}`}
+            className={`flex min-w-0 items-center gap-1.5 ${passo.atual ? '' : 'shrink-0'}`}
+          >
             {indice > 0 ? (
               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-fx-text-3" aria-hidden="true" />
             ) : null}

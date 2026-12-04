@@ -103,7 +103,7 @@ export default function FichaClientePage({
   const voltarPara = urlDaCarteira(filtroDaCarteira(searchParams ?? {}), CARTEIRA);
 
   return (
-    <MolduraPainel {...moldura}>
+    <MolduraPainel {...moldura} trilha={ficha.razaoSocial}>
       <div className="flex flex-col gap-5">
         <CabecalhoFichaCliente ficha={ficha} voltarPara={voltarPara} />
 

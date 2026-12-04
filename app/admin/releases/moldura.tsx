@@ -23,7 +23,8 @@ export type AberturaDasReleases = {
   db: Banco;
   ctx: Contexto;
   tokenCsrf: string;
-  moldura: (conteudo: React.ReactNode) => React.ReactElement;
+  /** `trilha`: último passo da trilha da barra superior, o título da tela. */
+  moldura: (conteudo: React.ReactNode, trilha?: string) => React.ReactElement;
   /** Tela de recusa pronta, quando o perfil não vê as versões. */
   semPermissao: React.ReactElement | null;
 };
@@ -37,12 +38,13 @@ export function abrirTelaDasReleases(caminho: string): AberturaDasReleases {
   const tokenCsrf = tokenCsrfDaPagina('PAINEL', sessao.id);
   const nomeDoPapel = papel?.nome ?? ctx.papel;
 
-  const moldura = (conteudo: React.ReactNode) => (
+  const moldura = (conteudo: React.ReactNode, trilha?: string) => (
     <MolduraPainel
       usuario={{ nome: usuario?.nome ?? '—', papel: nomeDoPapel }}
       navegacao={navegacaoDoPainel(ctx, caminho)}
       acaoSair={sairDoPainel}
       tokenCsrf={tokenCsrf}
+      trilha={trilha}
     >
       {conteudo}
     </MolduraPainel>

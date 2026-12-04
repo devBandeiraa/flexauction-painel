@@ -49,6 +49,8 @@ export default function CobrancaAvulsaPage() {
     navegacao: navegacaoDoPainel(ctx, CAMINHO),
     acaoSair: sairDoPainel,
     tokenCsrf: tokenCsrfDaPagina('PAINEL', sessao.id),
+    // Último passo da trilha: o mesmo texto do título da página.
+    trilha: 'Nova cobrança avulsa',
   };
 
   if (!pode(ctx, 'financeiro.editar')) {

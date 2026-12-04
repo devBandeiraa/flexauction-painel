@@ -53,6 +53,7 @@ export default function AdminPage() {
       navegacao={navegacaoDoPainel(ctx, '/admin')}
       acaoSair={sairDoPainel}
       tokenCsrf={tokenCsrfDaPagina('PAINEL', sessao.id)}
+      trilha="Painel Administrativo"
     >
       <div className="flex w-full max-w-3xl flex-col gap-5">
         <div className={PAGINA_CABECALHO}>

@@ -79,5 +79,6 @@ export default function FichaDeReleasePage({ params }: Params) {
         }}
       />
     </div>,
+    `Versão ${ficha.versao}`,
   );
 }

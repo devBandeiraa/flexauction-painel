@@ -60,5 +60,6 @@ export default function ConhecimentoDoSuportePage() {
         tokenCsrf={tokenCsrf}
       />
     </div>,
+    'Base de conhecimento',
   );
 }

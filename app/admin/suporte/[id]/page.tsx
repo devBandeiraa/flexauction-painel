@@ -48,5 +48,6 @@ export default function ChamadoDoPainelPage({ params }: { params: { id: string }
       tamanhoMaximo={tamanhoLegivel(config.documentoTamanhoMaximoBytes)}
       prioridades={OPCOES_PRIORIDADE}
     />,
+    chamado.assunto,
   );
 }

@@ -172,7 +172,7 @@ export default function FichaInteressadoPage({
   const avisoDeAbertura = avisoDeAberturaDoPainel(searchParams?.aviso);
 
   return (
-    <MolduraPainel {...moldura}>
+    <MolduraPainel {...moldura} trilha={ficha.razaoSocial}>
       <div className="flex flex-col gap-5">
         <CabecalhoFicha ficha={ficha} voltarPara={voltarPara} hoje={hoje} />
 

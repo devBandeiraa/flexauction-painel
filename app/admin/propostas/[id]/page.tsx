@@ -124,7 +124,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
     : `/admin/clientes/${visao.empresa.id}`;
 
   return (
-    <MolduraPainel {...moldura}>
+    <MolduraPainel {...moldura} trilha={visao.proposta.titulo}>
       <div className="flex flex-col gap-5">
         <CabecalhoProposta visao={visao} voltarPara={voltarPara} />
 

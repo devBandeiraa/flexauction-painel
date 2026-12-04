@@ -59,5 +59,6 @@ export default function ComunicadosDoSuportePage() {
         tokenCsrf={tokenCsrf}
       />
     </div>,
+    'Comunicados',
   );
 }

@@ -89,5 +89,6 @@ export default function FichaDeImplantacaoPage({ params }: Params) {
         }}
       />
     </div>,
+    ficha.razaoSocial,
   );
 }

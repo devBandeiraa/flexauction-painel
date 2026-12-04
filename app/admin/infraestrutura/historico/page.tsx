@@ -63,6 +63,8 @@ export default function HistoricoDeInfraestruturaPage({ searchParams }: Params) 
     navegacao: navegacaoDoPainel(ctx, ROTA_INVENTARIO),
     acaoSair: sairDoPainel,
     tokenCsrf: tokenCsrfDaPagina('PAINEL', sessao.id),
+    // Último passo da trilha: o mesmo texto do título da página.
+    trilha: 'Histórico de infraestrutura',
   };
 
   // Escopo **e** permissão, na mesma ordem do porteiro do serviço: `infra.ler`

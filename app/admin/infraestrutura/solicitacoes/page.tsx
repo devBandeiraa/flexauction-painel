@@ -68,6 +68,8 @@ export default function SolicitacoesDeMudancaPage({ searchParams }: Params) {
     navegacao: navegacaoDoPainel(ctx, CAMINHO),
     acaoSair: sairDoPainel,
     tokenCsrf: tokenCsrfDaPagina('PAINEL', sessao.id),
+    // Último passo da trilha: o mesmo texto do título da página.
+    trilha: 'Solicitações de mudança',
   };
 
   if (!podeDecidirMudanca(ctx)) {

@@ -61,6 +61,8 @@ export default function ResponsabilidadePage({
     navegacao: navegacaoDoPainel(ctx, ROTA_INVENTARIO),
     acaoSair: sairDoPainel,
     tokenCsrf: tokenCsrfDaPagina('PAINEL', sessao.id),
+    // Último passo da trilha: o mesmo texto do título da página.
+    trilha: 'Responsabilidade financeira',
   };
 
   // Mesmo tratamento das outras telas do Painel: a pessoa está autenticada, só
