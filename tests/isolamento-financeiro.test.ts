@@ -398,12 +398,27 @@ async function duasEmpresasCheias(): Promise<{ c: Cenario; a: Massa; b: Massa }>
   return { c, a, b };
 }
 
+/**
+ * A agulha está no texto? Agulha só de dígitos (os últimos dígitos do cartão,
+ * a mensalidade em centavos) conta apenas inteira, sem letra ou dígito colado
+ * dos lados. Os últimos dígitos de Beta são fixos (`4208` e `0412`, do token
+ * de checkout), mas os ids da resposta são `prefixo_` + 32 hex sorteados, e
+ * quatro dígitos seguidos surgem por acaso dentro de um id de Alfa: a
+ * varredura acusava vazamento em rodada aleatória. Um cartão vazado aparece
+ * como valor próprio — `"4208"`, `•••• 4208`, `final 4208` — e continua
+ * achado; o id, o token e o cadastro no fornecedor seguem por substring.
+ */
+function contemAgulha(texto: string, agulha: string): boolean {
+  if (!/^\d+$/.test(agulha)) return texto.includes(agulha);
+  return new RegExp(`(?<![0-9A-Za-z])${agulha}(?![0-9A-Za-z])`).test(texto);
+}
+
 /** Nenhuma agulha da outra empresa em nenhum canto da resposta. */
 function semAgulhasDe(valor: unknown, perfil: Perfil, onde: string): void {
   const texto = JSON.stringify(valor ?? null);
   for (const agulha of perfil.agulhas) {
     assert.ok(
-      !texto.includes(agulha),
+      !contemAgulha(texto, agulha),
       `${onde}: "${agulha}" (da empresa ${perfil.org}) apareceu na resposta`,
     );
   }
@@ -413,7 +428,7 @@ function semAgulhasDe(valor: unknown, perfil: Perfil, onde: string): void {
 function comAlgumaAgulhaDe(valor: unknown, perfil: Perfil, onde: string): void {
   const texto = JSON.stringify(valor ?? null);
   assert.ok(
-    perfil.agulhas.some((agulha) => texto.includes(agulha)),
+    perfil.agulhas.some((agulha) => contemAgulha(texto, agulha)),
     `${onde}: nenhuma agulha da própria empresa ${perfil.org} apareceu — a varredura passaria com a leitura quebrada`,
   );
 }

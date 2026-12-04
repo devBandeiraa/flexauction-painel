@@ -53,6 +53,10 @@ import {
   CABECALHO_INSTANTE,
   criarPortaWebhookDev,
 } from '../../lib/integracoes/pagamento/index.ts';
+import {
+  DadoSensivelDeCartaoError,
+  validarEntradaDeCartao,
+} from '../../lib/integracoes/pagamento/porta.ts';
 import { assinarEventoDev } from '../../lib/integracoes/pagamento/webhook-dev.ts';
 import type { EventoBruto } from '../../lib/integracoes/pagamento/webhook-porta.ts';
 
@@ -916,8 +920,33 @@ describe('ignorar não é falhar', () => {
 // 6. Isolamento entre empresas
 // ---------------------------------------------------------------------------
 describe('isolamento entre empresas', () => {
+  /** O id da fatura, no `invoice_id` do corpo, seria acusado como cartão pela porta? */
+  function pareceCartaoNoCorpo(faturaId: string): boolean {
+    try {
+      validarEntradaDeCartao({ invoice_id: faturaId }, 'corpo');
+      return false;
+    } catch (erro) {
+      if (erro instanceof DadoSensivelDeCartaoError) return true;
+      throw erro;
+    }
+  }
+
   test('a empresa vem da fatura encontrada, não do corpo do evento', async () => {
-    const alfa = await comFaturaAberta('org_a', 'chg_alfa');
+    // A isca do corpo é o id **real** da fatura de Alfa, e esse id é aleatório
+    // (`fat_` + 32 hex). Em cerca de 2% das massas ele traz treze dígitos
+    // seguidos, a forma de um número de cartão, e a porta recusa o corpo
+    // inteiro como `corpo_ilegivel` antes de a regra deste teste rodar:
+    // `invoice_id` não está entre os identificadores que a varredura poupa.
+    // A massa é refeita até o id não ter essa forma. A varredura tem os testes
+    // dela; aqui ela só tiraria a isca do caminho, em rodada aleatória.
+    let alfa = await comFaturaAberta('org_a', 'chg_alfa');
+    for (let tentativa = 0; tentativa < 20 && pareceCartaoNoCorpo(alfa.faturaId); tentativa++) {
+      alfa = await comFaturaAberta('org_a', 'chg_alfa');
+    }
+    assert.ok(
+      !pareceCartaoNoCorpo(alfa.faturaId),
+      'toda massa saiu com id de fatura em forma de cartão',
+    );
     const beta = await comFaturaAberta('org_b', 'chg_beta', alfa.c);
 
     // Evento da cobrança de Beta, com o corpo declarando Alfa e a fatura de
