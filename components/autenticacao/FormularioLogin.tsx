@@ -46,7 +46,7 @@ export function FormularioLogin({
   const [estado, enviar] = useFormState(acao, ESTADO_LOGIN_INICIAL);
 
   return (
-    <form action={enviar} className="space-y-5" noValidate>
+    <form action={enviar} className="space-y-5 painel:space-y-4" noValidate>
       <input type="hidden" name="_csrf" value={tokenCsrf} />
       {destino ? <input type="hidden" name="destino" value={destino} /> : null}
 
@@ -85,7 +85,10 @@ export function FormularioLogin({
         acessorio={
           <Link
             href={rotaRecuperacao}
-            className="text-[0.8125rem] font-medium text-coral-text underline-offset-4 transition-colors hover:underline"
+            // Painel: 12/16 em magenta, como no canvas. O `after` estende o
+            // alvo a 36 px — 16 px para cima, no respiro entre os campos, e 4
+            // para baixo, sem chegar à borda do campo de senha.
+            className="text-[0.8125rem] font-medium text-coral-text underline-offset-4 transition-colors hover:underline painel:relative painel:text-[12px] painel:leading-4 painel:text-fx-brand-magenta painel:underline-offset-2 painel:hover:text-fx-brand-magenta-strong painel:after:absolute painel:after:inset-x-0 painel:after:-bottom-1 painel:after:-top-4"
           >
             Esqueci minha senha
           </Link>

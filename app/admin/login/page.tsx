@@ -43,8 +43,8 @@ export default function LoginPainelPage({
       tom="painel"
       nota="Acesso restrito à equipe FlexAuction. Perfis administrativos exigem segundo fator e toda ação fica registrada em auditoria."
     >
-      <div className="space-y-7">
-        <div className="space-y-2">
+      <div className="space-y-4">
+        <div className="space-y-1">
           <h1 className={TIPO.h1}>Entrar no Painel</h1>
           <p className={TIPO.corpo}>
             Acesso da equipe FlexAuction. Clientes entram pela Central.
@@ -69,7 +69,7 @@ export default function LoginPainelPage({
           exemploEmail="nome@flexauction.com.br"
         />
 
-        <p className={cn('border-t border-fx-border pt-6', TIPO.legenda)}>
+        <p className={cn('text-center', TIPO.legenda)}>
           É cliente da FlexAuction?{' '}
           <Link href="/central/login" className={LINK_PEQUENO}>
             Entre pela Central do Cliente

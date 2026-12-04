@@ -28,7 +28,7 @@ export default function PropostaNaoEncontrada() {
             className="inline-flex min-h-9 items-center rounded-fx-md transition-opacity hover:opacity-80"
             aria-label="Painel Administrativo da FlexAuction"
           >
-            <Marca area="Painel" />
+            <Marca area="Painel" simbolo="painel" />
           </Link>
         </div>
       </header>

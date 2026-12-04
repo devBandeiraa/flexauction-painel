@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import { cn } from '@/lib/utils';
 
 /**
@@ -52,22 +53,52 @@ export type MarcaProps = {
   area?: string;
   /** `claro` para fundo escuro. */
   tom?: 'escuro' | 'claro';
+  /**
+   * `painel` desenha o símbolo do Painel Administrativo, o mesmo do menu
+   * lateral (`public/marca/simbolo-flexauction.svg`). Fica em arquivo, e não
+   * embutido, porque o SVG embutido repete o id do gradiente: com duas marcas na
+   * tela e a primeira escondida, a segunda perde a cor.
+   */
+  simbolo?: 'flex' | 'painel';
   className?: string;
 };
 
 /**
  * Assinatura da marca: símbolo, nome e a área. Não é título de página — é o
  * selo de quem assina a tela, e por isso vive fora do bloco do cabeçalho.
+ *
+ * No Painel (classes `painel:`) segue o canvas: símbolo e nome na mesma linha,
+ * 17 px em peso 800, e a área embaixo dos dois, em caixa alta.
  */
-export function Marca({ area, tom = 'escuro', className }: MarcaProps) {
+export function Marca({ area, tom = 'escuro', simbolo = 'flex', className }: MarcaProps) {
   return (
-    <span className={cn('inline-flex items-center gap-2.5', className)}>
-      <SimboloFlex />
-      <span className="inline-flex flex-col leading-none">
+    <span
+      className={cn(
+        'inline-flex items-center gap-2.5',
+        // `auto_1fr`: a área, que ocupa as duas colunas, é mais larga que
+        // símbolo + nome; a sobra vai para a coluna do nome, não para o símbolo.
+        'painel:inline-grid painel:grid-cols-[auto_1fr] painel:gap-x-2',
+        className,
+      )}
+    >
+      {simbolo === 'painel' ? (
+        <Image
+          src="/marca/simbolo-flexauction.svg"
+          alt=""
+          width={26}
+          height={28}
+          unoptimized
+          className="h-7 w-[26px]"
+        />
+      ) : (
+        <SimboloFlex />
+      )}
+      <span className="inline-flex flex-col leading-none painel:contents">
         <span
           className={cn(
             'font-display text-[0.9375rem] font-semibold tracking-[-0.01em]',
-            tom === 'claro' ? 'text-white' : 'text-navy',
+            'painel:text-[17px] painel:font-extrabold painel:tracking-[-0.3px]',
+            tom === 'claro' ? 'text-white' : 'text-navy painel:text-fx-text-1',
           )}
         >
           FlexAuction
@@ -76,7 +107,10 @@ export function Marca({ area, tom = 'escuro', className }: MarcaProps) {
           <span
             className={cn(
               'mt-1 text-[0.6875rem] font-medium uppercase tracking-[0.1em]',
-              tom === 'claro' ? 'text-white/60' : 'text-muted',
+              'painel:col-span-2 painel:mt-1.5 painel:text-[12px] painel:font-normal painel:tracking-[0.08em]',
+              tom === 'claro'
+                ? 'text-white/60 painel:text-fx-sidebar-text'
+                : 'text-muted painel:text-fx-text-2',
             )}
           >
             {area}

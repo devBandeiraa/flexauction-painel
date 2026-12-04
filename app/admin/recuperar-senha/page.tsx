@@ -23,8 +23,8 @@ export default function RecuperarSenhaPainelPage() {
       tom="painel"
       nota="Por segurança, esta tela devolve sempre a mesma resposta — ela não informa se existe conta com o endereço digitado."
     >
-      <div className="space-y-7">
-        <div className="space-y-2">
+      <div className="space-y-4">
+        <div className="space-y-1">
           <h1 className={TIPO.h1}>Esqueci minha senha</h1>
           <p className={TIPO.corpo}>
             Informe seu e-mail da equipe FlexAuction. Enviaremos um link para você criar uma

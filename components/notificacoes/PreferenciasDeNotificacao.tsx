@@ -78,7 +78,7 @@ export function PreferenciasDeNotificacao({
     <form action={enviar} className="space-y-5">
       <input type="hidden" name={CAMPOS_NOTIFICACAO.csrf} value={tokenCsrf} />
 
-      <p className="max-w-prose text-sm leading-relaxed text-muted">
+      <p className="max-w-prose text-sm leading-relaxed text-muted painel:text-[14px] painel:leading-5 painel:text-fx-text-2">
         O aviso dentro da plataforma chega sempre e fica no histórico. O que você escolhe aqui é o
         que também sai por e-mail e por WhatsApp.
         {!painel.whatsappDisponivel
@@ -110,19 +110,28 @@ export function PreferenciasDeNotificacao({
       ) : null}
 
       {painel.grupos.map((grupo) => (
-        <fieldset key={grupo.grupo} className="rounded-lg border border-line bg-surface">
-          <legend className="float-left mb-0 w-full border-b border-line px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.06em] text-muted sm:px-5">
+        // Painel: cartão do canvas com o grupo no cabeçalho cinza da tabela
+        // (`--bg`, rótulo 11/600 em caixa alta).
+        <fieldset
+          key={grupo.grupo}
+          className="rounded-lg border border-line bg-surface painel:overflow-hidden painel:rounded-fx-lg painel:border-fx-border painel:bg-fx-surface painel:shadow-fx-card"
+        >
+          <legend className="float-left mb-0 w-full border-b border-line px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.06em] text-muted sm:px-5 painel:border-fx-border painel:bg-fx-bg painel:text-[11px] painel:leading-[14px] painel:tracking-[0.05em] painel:text-fx-text-2">
             {grupo.grupo}
           </legend>
-          <ul className="clear-both divide-y divide-line">
+          <ul className="clear-both divide-y divide-line painel:divide-fx-border">
             {grupo.linhas.map((linha) => (
               <li
                 key={linha.tipo}
                 className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6 sm:p-5"
               >
                 <div className="min-w-0 space-y-0.5">
-                  <p className="text-sm font-medium text-ink">{linha.rotulo}</p>
-                  <p className="max-w-prose text-xs leading-relaxed text-muted">{linha.quando}</p>
+                  <p className="text-sm font-medium text-ink painel:text-[14px] painel:leading-5 painel:text-fx-text-1">
+                    {linha.rotulo}
+                  </p>
+                  <p className="max-w-prose text-xs leading-relaxed text-muted painel:text-[12px] painel:leading-[18px] painel:text-fx-text-2">
+                    {linha.quando}
+                  </p>
                 </div>
 
                 <div className="flex shrink-0 flex-wrap gap-x-5 gap-y-2 sm:w-[16rem] sm:justify-end">
@@ -130,7 +139,9 @@ export function PreferenciasDeNotificacao({
                     const valor = `${linha.tipo}:${canal.canal}`;
                     const id = `pref-${valor.replace(/[^a-zA-Z0-9]/g, '-')}`;
                     return (
-                      <span key={canal.canal} className="inline-flex items-center gap-2">
+                      // Painel: o rótulo estica até 36 px de altura, e caixa mais
+                      // rótulo viram um alvo só, como no `Caixa`.
+                      <span key={canal.canal} className="inline-flex items-center gap-2 painel:min-h-9">
                         {/* O par `presentes` + `ligados` é o que permite ler
                             "desmarcado": caixa desmarcada não é enviada pelo
                             navegador, e sem a lista do que a tela desenhou ela
@@ -154,16 +165,16 @@ export function PreferenciasDeNotificacao({
                           defaultChecked={canal.ligado}
                           disabled={!canal.editavel}
                           aria-describedby={canal.motivo ? `${id}-motivo` : undefined}
-                          className="h-5 w-5 shrink-0 cursor-pointer appearance-none rounded border border-line-strong bg-surface transition-[background-color,border-color,box-shadow] duration-150 ease-out checked:border-coral-deep checked:bg-coral-deep checked:bg-[url('data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2020%2020%22%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%222.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2010.5l3.2%203.2L15%207%22%2F%3E%3C%2Fsvg%3E')] checked:bg-center checked:bg-no-repeat hover:border-ink/30 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20 disabled:cursor-not-allowed disabled:opacity-70"
+                          className="h-5 w-5 shrink-0 cursor-pointer appearance-none rounded border border-line-strong bg-surface transition-[background-color,border-color,box-shadow] duration-150 ease-out checked:border-coral-deep checked:bg-coral-deep checked:bg-[url('data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2020%2020%22%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%222.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2010.5l3.2%203.2L15%207%22%2F%3E%3C%2Fsvg%3E')] checked:bg-center checked:bg-no-repeat hover:border-ink/30 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-coral/20 disabled:cursor-not-allowed disabled:opacity-70 painel:rounded-fx-sm painel:border-fx-border-strong painel:bg-fx-surface painel:checked:border-fx-brand-magenta painel:checked:bg-fx-brand-magenta painel:focus-visible:ring-fx-brand-magenta-soft"
                         />
                         <label
                           htmlFor={id}
-                          className="inline-flex items-center gap-1 text-[0.8125rem] text-ink-soft"
+                          className="inline-flex items-center gap-1 text-[0.8125rem] text-ink-soft painel:cursor-pointer painel:self-stretch painel:pr-1 painel:text-[13px] painel:text-fx-text-1"
                         >
                           {ROTULO_CANAL[canal.canal] ?? canal.canal}
                           {canal.motivo ? (
                             <>
-                              <Lock className="h-3 w-3 text-muted" aria-hidden="true" />
+                              <Lock className="h-3 w-3 text-muted painel:text-fx-text-2" aria-hidden="true" />
                               <span id={`${id}-motivo`} className="sr-only">
                                 {canal.motivo}
                               </span>
@@ -180,7 +191,7 @@ export function PreferenciasDeNotificacao({
         </fieldset>
       ))}
 
-      <p className="max-w-prose text-xs leading-relaxed text-muted">
+      <p className="max-w-prose text-xs leading-relaxed text-muted painel:text-[12px] painel:leading-[18px] painel:text-fx-text-2">
         Alguns avisos por e-mail não podem ser desligados — eles têm prazo e consequência
         contratual, e a caixa deles aparece marcada com um cadeado.
       </p>
