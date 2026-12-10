@@ -298,7 +298,7 @@ export function MenuLateral({ itens, topo, rodape }: MenuLateralProps) {
         <nav
           id="menu-lateral-areas"
           aria-label="Áreas do Painel"
-          className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 [scrollbar-width:thin]"
+          className="min-h-0 flex-1 overflow-y-auto px-3 pb-4"
         >
           {grupos.map((grupo) => (
             <div key={grupo.chave}>
