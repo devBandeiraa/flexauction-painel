@@ -28,11 +28,10 @@ export const metadata: Metadata = {
   },
   description:
     'Painel Administrativo e Central do Cliente da FlexAuction: cadastro, contratos, financeiro, infraestrutura e suporte.',
+  // Só o PNG: é a marca oficial da FlexAuction. O `favicon.svg` traz o símbolo
+  // antigo de dois blocos e, listado antes, era o que o navegador escolhia.
   icons: {
-    icon: [
-      { url: '/favicon.svg', type: 'image/svg+xml' },
-      { url: '/favicon.png', type: 'image/png' },
-    ],
+    icon: [{ url: '/favicon.png', type: 'image/png' }],
     apple: '/favicon.png',
   },
   // Área autenticada não entra em índice de busca.
