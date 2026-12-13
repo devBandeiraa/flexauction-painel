@@ -51,3 +51,38 @@
 [data-area='painel'] [data-superficie='escura'] :is(a, button, input, [tabindex]):focus-visible {
   outline-color: var(--brand-orange);
 }
+
+/*
+ * Rolagem do menu lateral. A barra nativa (clara, com setas no Windows)
+ * destoava do fundo navy. Aqui ela é fina, sem trilho e sem setas, com o
+ * polegar num tom apagado do texto do menu, que clareia sob o ponteiro. Ele fica
+ * sempre visível: o Chrome não redesenha a pseudo-barra quando o `:hover` muda
+ * no elemento pai, então esconder até passar o mouse não funcionaria. Chrome e
+ * Safari leem as pseudo-regras; o Firefox, as propriedades padrão. As duas não
+ * vão no mesmo elemento porque,
+ * com `scrollbar-width` ou `scrollbar-color` definidos, o Chrome ignora as
+ * pseudo-regras e volta à barra nativa.
+ */
+@supports selector(::-webkit-scrollbar) {
+  [data-area='painel'] #menu-lateral-areas::-webkit-scrollbar {
+    width: 6px;
+  }
+  [data-area='painel'] #menu-lateral-areas::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
+  [data-area='painel'] #menu-lateral-areas::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--sidebar-text) 30%, transparent);
+    border: 0;
+    border-radius: var(--radius-pill);
+  }
+  [data-area='painel'] #menu-lateral-areas::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--sidebar-text) 50%, transparent);
+  }
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  [data-area='painel'] #menu-lateral-areas {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--sidebar-text) 30%, transparent) transparent;
+  }
+}
